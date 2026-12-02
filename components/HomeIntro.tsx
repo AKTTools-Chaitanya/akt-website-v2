@@ -14,6 +14,18 @@ const POPULAR: { label: string; href: string }[] = [
   { label: 'All categories', href: '/categories' },
 ];
 
+// Top brands by revenue (growth audit) — HTML links so the homepage feeds link equity to brand pages.
+const BRANDS: { label: string; href: string }[] = [
+  { label: 'Mechanic', href: '/product-category/popular-brands/mechanic' },
+  { label: '2UUL', href: '/product-category/popular-brands/2uul-brand' },
+  { label: 'Sunshine', href: '/product-category/popular-brands/sunshine' },
+  { label: 'Relife', href: '/product-category/popular-brands/relife' },
+  { label: 'MaAnt', href: '/product-category/popular-brands/maant' },
+  { label: 'Quick', href: '/product-category/popular-brands/quick' },
+  { label: 'Qianli', href: '/product-category/popular-brands/qianli' },
+  { label: 'All brands', href: '/categories#brands' },
+];
+
 export function HomeIntro() {
   return (
     <section className="container-x mt-12 border-t border-surface-border pt-8">
@@ -33,6 +45,19 @@ export function HomeIntro() {
             className="rounded-lg border border-surface-border px-3.5 py-2 text-[13px] font-medium text-ink transition hover:border-brand hover:text-brand"
           >
             {c.label}
+          </Link>
+        ))}
+      </nav>
+
+      <h3 className="mt-6 text-[12px] font-bold uppercase tracking-[0.1em] text-ink-muted">Popular brands</h3>
+      <nav aria-label="Popular brands" className="mt-3 flex flex-wrap gap-2.5">
+        {BRANDS.map((b) => (
+          <Link
+            key={b.href}
+            href={b.href}
+            className="rounded-lg border border-surface-border px-3.5 py-2 text-[13px] font-medium text-ink transition hover:border-brand hover:text-brand"
+          >
+            {b.label}
           </Link>
         ))}
       </nav>
