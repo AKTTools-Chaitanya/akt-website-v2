@@ -141,6 +141,24 @@ describe('submitCheckout', () => {
     expect(r.orderId).toBe('999');
   });
 
+  it('AKT-WALONLY: a fully wallet-funded reply (payment_type:Wallet, no session) is alreadyPaid', async () => {
+    // sendOrderByWallet reply: paid at placement, no Cashfree leg, amount is the settled total.
+    stub({ status: true, order_id: '2074841796234249', amount: 1097, payment_type: 'Wallet', message: 'Order 2074841796234249 Created Successfully' });
+    const r = await submitCheckout('T', { ...base, useWallet: true });
+    expect(r.alreadyPaid).toBe(true);
+    expect(r.paymentSessionId).toBeNull();        // nothing to open — no session exists
+    expect(r.orderId).toBe('2074841796234249');
+    expect(r.orderAmount).toBe(1097);             // backend's own `amount`, shown as the paid figure
+    expect(r.recovery).toBeNull();
+  });
+
+  it('AKT-WALONLY: a Cashfree reply (payment_type:Cashfree + order_reponse) is NOT wallet-paid', async () => {
+    stub({ status: true, payment_type: 'Cashfree', order_id: '1', order_reponse: { payment_session_id: 'sess_x', order_amount: 500 } });
+    const r = await submitCheckout('T', base);
+    expect(r.alreadyPaid).toBe(false);            // partial/online order still goes through the SDK
+    expect(r.paymentSessionId).toBe('sess_x');
+  });
+
   it('surfaces the explicit recovery signals', async () => {
     stub({ status: false, recovery: 'reconcile-required', order_id: '5', message: 'needs review' });
     const r = await submitCheckout('T', base);

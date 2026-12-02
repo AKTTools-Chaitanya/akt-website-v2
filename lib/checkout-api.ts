@@ -305,6 +305,18 @@ export async function submitCheckout(token: string, p: SubmitArgs): Promise<Subm
   }
   if (!r.status) throw new CheckoutUnavailableError(r.message || 'Your order could not be placed.');
 
+  // AKT-WALONLY — fully wallet-funded order (no Cashfree leg). The backend (`sendOrderByWallet`) takes
+  // this branch ONLY when the settled wallet balance covers the whole order; it has ALREADY debited the
+  // wallet and marked the order PAID (order_status=1, payment_status=1) at placement, and replies
+  // `{status:true, payment_type:'Wallet', amount, order_id}` with NO `order_reponse`/payment session
+  // (the Cashfree branch replies `payment_type:'Cashfree'` + `order_reponse`). Report it as paid using
+  // the backend's OWN `payment_type` signal — never inferred from client state — so the UI shows the
+  // success screen (not the no-session "payment not started" state), the cart clears and GA4 purchase
+  // fires once. There is no payment session to open because none exists.
+  if (str(r.raw.payment_type).toLowerCase() === 'wallet') {
+    return { orderId: str(r.raw.order_id ?? r.data.order_id), paymentSessionId: null, cfOrderId: null, orderAmount: safeAmount(r.raw.amount ?? r.data.amount), alreadyPaid: true, recovery: null, message: r.message };
+  }
+
   const orderResp = (r.data.order_reponse ?? r.raw.order_reponse) as Record<string, unknown> | undefined; // sic: 'order_reponse' is the production contract — do NOT "fix" the spelling
   return {
     orderId: str(r.data.order_id ?? r.raw.order_id),

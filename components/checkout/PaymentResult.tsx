@@ -51,11 +51,13 @@ export function PaymentBusyScreen({ label }: { label: string }) {
 }
 
 /** PAID — the only screen that claims success, and the only one that mounts PurchaseTracker. */
-export function PaidScreen({ ctx }: { ctx: PaymentCtx }) {
+export function PaidScreen({ ctx, confirmedPaid }: { ctx: PaymentCtx; confirmedPaid?: boolean }) {
   return (
     <Shell>
-      {/* GA4 purchase — PurchaseTracker re-reads the ownership-gated status and fires only on PAID, deduped. */}
-      <PurchaseTracker orderId={ctx.orderId} items={ctx.items} extras={ctx.extras} />
+      {/* GA4 purchase — PurchaseTracker re-reads the ownership-gated status and fires only on PAID, deduped.
+          confirmedPaid: a wallet-only/already-paid order the backend confirmed at placement (no Cashfree
+          order to re-read) — fire on that backend signal; dedup still prevents any double-count. */}
+      <PurchaseTracker orderId={ctx.orderId} items={ctx.items} extras={ctx.extras} confirmedPaid={confirmedPaid} />
       <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-brand/[0.08] text-brand">
         <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l4 4L19 7" /></svg>
       </div>

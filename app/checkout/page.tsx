@@ -23,10 +23,10 @@ const REASON: Record<string, string> = {
 };
 
 /** The payment leg's UI state after an order is placed. `outcome` is the backend-authoritative word. */
-type PayState = { ctx: PaymentCtx; phase: 'launching' | 'verifying' | 'session_missing' | 'result'; outcome: OrderOutcome | null };
+type PayState = { ctx: PaymentCtx; phase: 'launching' | 'verifying' | 'session_missing' | 'result'; outcome: OrderOutcome | null; confirmedPaid?: boolean };
 
 export default function CheckoutPage() {
-  const { mode, ready, summary: cart } = useCart();
+  const { mode, ready, summary: cart, refresh } = useCart();
   const { openLogin } = useAuthModal();
 
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -174,8 +174,15 @@ export default function CheckoutPage() {
       },
     };
     setPlacing(false);
-    // Already paid — the backend recognised a same-basket duplicate as PAID. Straight to the paid screen.
-    if (d.status === 'PAID') { setPay({ ctx, phase: 'result', outcome: 'PAID' }); return; }
+    // Already paid — a same-basket duplicate the backend recognised as PAID, OR a fully wallet-funded
+    // order settled at placement (AKT-WALONLY, no Cashfree leg). Straight to the paid screen, and
+    // re-sync the cart: the backend emptied it at placement, so this clears the client badge/drawer now
+    // rather than on the next navigation. The order identity was already cleared server-side (place route).
+    // confirmedPaid: the PAID came from the backend's place response (wallet-only settle or recognised-
+    // paid duplicate), which has no Cashfree order for the status endpoint to re-read — so PurchaseTracker
+    // fires on this authoritative placement-time signal. The normal Cashfree path leaves it unset and
+    // re-verifies via /api/payment/status, where the independent read still matters.
+    if (d.status === 'PAID') { void refresh(); setPay({ ctx, phase: 'result', outcome: 'PAID', confirmedPaid: true }); return; }
     // Order created but NO payment session returned → safe recoverable state. Preserve the order
     // identity; never auto-create another order.
     if (!d.payment.session_id) { setPay({ ctx, phase: 'session_missing', outcome: null }); return; }
@@ -187,7 +194,7 @@ export default function CheckoutPage() {
     if (pay.phase === 'launching') return <PaymentBusyScreen label="Opening secure payment…" />;
     if (pay.phase === 'verifying') return <PaymentBusyScreen label="Confirming your payment…" />;
     if (pay.phase === 'session_missing') return <SessionMissingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} />;
-    if (pay.outcome === 'PAID') return <PaidScreen ctx={pay.ctx} />;
+    if (pay.outcome === 'PAID') return <PaidScreen ctx={pay.ctx} confirmedPaid={pay.confirmedPaid} />;
     if (pay.outcome === 'TERMINATED') return <TerminalScreen ctx={pay.ctx} expired={false} />;
     if (pay.outcome === 'EXPIRED') return <TerminalScreen ctx={pay.ctx} expired />;
     return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} />; // ACTIVE / UNKNOWN

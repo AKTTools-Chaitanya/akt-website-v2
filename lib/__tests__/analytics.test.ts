@@ -46,6 +46,11 @@ describe('purchaseEligible — ONLY backend-confirmed PAID', () => {
   it('true only when ok && data.paid === true (order_status PAID)', () => {
     expect(purchaseEligible(resp({ order_status: 'PAID', paid: true }))).toBe(true);
   });
+  it('AKT-WALONLY: the placement-confirmed status PurchaseTracker builds (confirmedPaid) is eligible', () => {
+    // A wallet-only order has no Cashfree order, so /api/payment/status can\'t resolve it; the tracker
+    // fires on the backend\'s placement-time PAID instead, via exactly this synthetic envelope.
+    expect(purchaseEligible({ ok: true, data: { order_id: '2074841796236207', order_status: 'PAID', paid: true } })).toBe(true);
+  });
   it('false for ACTIVE, PENDING, TERMINATED, EXPIRED, USER_DROPPED (paid:false)', () => {
     for (const s of ['ACTIVE', 'PENDING', 'TERMINATED', 'EXPIRED', 'USER_DROPPED']) {
       expect(purchaseEligible(resp({ order_status: s, paid: false }))).toBe(false);
