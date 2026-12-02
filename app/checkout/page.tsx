@@ -286,7 +286,7 @@ function SuccessScreen({ orderId, amount, items, extras }: { orderId: string; am
         <p className="mt-1">You’ll get an order confirmation shortly. Online payment is being wired in the next release; your order is reserved.</p>
       </div>
       <div className="mt-6 flex w-full gap-2">
-        <Link href="/account/orders" className="flex-1 rounded-xl border border-surface-border py-3 text-center text-sm font-semibold text-ink active:border-brand">Track order</Link>
+        <Link href="/account" className="flex-1 rounded-xl border border-surface-border py-3 text-center text-sm font-semibold text-ink active:border-brand">My account</Link>
         <Link href="/categories" className="flex-1 rounded-xl bg-brand py-3 text-center text-sm font-semibold text-white active:scale-[0.98]">Keep shopping</Link>
       </div>
     </div>

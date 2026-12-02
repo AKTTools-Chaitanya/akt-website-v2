@@ -1,0 +1,40 @@
+/**
+ * Verified business facts for the information/policy pages (Phase 3), taken ONLY from AK Info Tools'
+ * own live site (akinfotools.com) and the project's `config.org`. Nothing here is invented.
+ *
+ * KNOWN DISCREPANCIES (flagged for owner confirmation — see the Phase 3 report, not silently resolved):
+ *  - Two addresses exist: the STORE/office in Karol Bagh (110005, from /contact & /about) and the
+ *    REGISTERED office in New Rajendra Nagar (110060, from /privacy & /terms). Presented separately.
+ *  - Contact email: config says support@akinfotools.com; the legal pages' grievance email is
+ *    akinfowebwork@gmail.com; the /contact page's address is Cloudflare-obfuscated (unreadable).
+ */
+
+export const LAST_UPDATED = '9 September 2026'; // from the legacy /privacy & /terms pages (as published)
+
+export const legal = {
+  legalName: 'Akinfo Tools Private Limited',
+  brand: 'AKTTOOLS',
+  phone: '+91 96400 57000',
+  whatsapp: '+91 88516 30600',
+  supportEmail: 'support@akinfotools.com', // config.org — AKT to confirm
+  grievanceEmail: 'akinfowebwork@gmail.com', // from the live /privacy & /terms pages
+  grievanceOfficer: 'MD Adnan Ansari, Website Administrator',
+  store: {
+    // from /contact (the store/office shown to customers)
+    lines: ['10567-69 WEA Karol Bagh', 'Landmark: Harnam Singh Charitable Medical Center', 'Delhi 110005, India'],
+  },
+  registeredOffice: {
+    // from /privacy & /terms (the legal "principal place of business")
+    lines: ['Akinfo Tools Private Limited', 'S/o Late Mr. K. L. Kapoor', '625/626/2, Double Storey, New Rajendra Nagar', 'Central Delhi, Delhi 110060, India'],
+  },
+};
+
+/** The six info/policy routes, for cross-linking and the footer. */
+export const POLICY_LINKS: { href: string; label: string }[] = [
+  { href: '/about-us', label: 'About us' },
+  { href: '/contact-us', label: 'Contact us' },
+  { href: '/shipping-payment-policy', label: 'Shipping & Payment' },
+  { href: '/return-policy', label: 'Returns & Refunds' },
+  { href: '/privacy-policy', label: 'Privacy Policy' },
+  { href: '/terms-conditions', label: 'Terms & Conditions' },
+];

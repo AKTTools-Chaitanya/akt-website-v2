@@ -3,6 +3,7 @@ import { config, productUrl, categoryUrl, brandUrl } from '@/lib/config';
 import { absoluteUrl } from '@/lib/seo';
 import { getAllProductSlugs } from '@/lib/search';
 import { getBrands, getCategoriesMeta } from '@/lib/catalog';
+import { POLICY_LINKS } from '@/lib/legal';
 
 // Rebuild hourly (ISR) so new products enter the sitemap without a redeploy.
 export const revalidate = 3600;
@@ -22,7 +23,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const staticPages: MetadataRoute.Sitemap = [
     { url: absoluteUrl('/'), lastModified: now, changeFrequency: 'daily', priority: 1 },
+    { url: absoluteUrl('/categories'), lastModified: now, changeFrequency: 'weekly', priority: 0.7 },
     { url: absoluteUrl('/search'), lastModified: now, changeFrequency: 'weekly', priority: 0.5 },
+    // Business information / policy pages (Phase 3).
+    ...POLICY_LINKS.map((l) => ({ url: absoluteUrl(l.href), lastModified: now, changeFrequency: 'yearly' as const, priority: 0.3 })),
   ];
 
   const categoryPages: MetadataRoute.Sitemap = cats.map((c) => ({

@@ -79,16 +79,6 @@ export function ProductBuyBox({
         >
           {!available ? 'Out of stock' : priceUnavailable ? 'Price unavailable' : added ? 'Added to cart ✓' : 'Add to cart'}
         </button>
-
-        <a
-          href="/wishlist"
-          aria-label="Wishlist"
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-surface-border text-ink-soft transition hover:border-brand hover:text-brand"
-        >
-          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M20.8 6.6a5 5 0 0 0-8.8-2.2A5 5 0 0 0 3.2 6.6c0 4.4 8.8 10 8.8 10s8.8-5.6 8.8-10Z" />
-          </svg>
-        </a>
       </div>
       {moqNote && <p className="mt-2 text-xs text-ink-muted">{moqNote}</p>}
     </div>
