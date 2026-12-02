@@ -1,0 +1,238 @@
+import { createHmac, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { cookies } from 'next/headers';
+import { config } from './config';
+
+/**
+ * The website's CHECKOUT IDENTITY — the server-side mirror of the New App's checkoutIdentity.ts
+ * (Phase 5A.2 restoration model). It is the `client_order_ref` that belongs to a BASKET (not a
+ * screen visit), plus the durable facts a resumed checkout prices from.
+ *
+ * WHY. api-submit-checkout already refuses a second order for a repeated `client_order_ref`
+ * (AKT-APPIDEM) and hands back the existing order + its ORIGINAL Cashfree session. So the ref must
+ * be stable per basket. On return, the same basket reuses the same order, its wallet HOLD and its
+ * coupon reservation — no sweeper wait, no manual reapplication.
+ *
+ * SECURITY (Phase 5B Group 1):
+ *   - F1: the signing key must be a REAL secret. In production a missing/empty/default secret FAILS
+ *     CLOSED — nothing is signed and no identity is trusted (the ownership gate denies rather than
+ *     trusting a forgeable cookie). The dev-only fallback is NEVER used in production.
+ *   - F2: the Cashfree `payment_session_id` is NOT persisted here (matching the New App, which keeps
+ *     it in-memory only). It is re-fetched from the backend on resume (Group 2).
+ *   - F7: the signed payload carries an `exp` and a `uid` binding. An expired or wrong-user cookie is
+ *     rejected even if replayed. Integrity (signature) and authentication (the session) stay
+ *     SEPARATE — a valid signature is never treated as proof the user is authenticated.
+ *   - F10: the basket key is stored as a stable SHA-256 hash, so the cookie cannot grow with cart
+ *     size. Identical baskets hash identically; any relevant change changes the hash.
+ *
+ * This cookie is httpOnly and holds no payment secret (ids, amounts, a key hash).
+ */
+
+const COOKIE = 'akt_checkout_identity';
+const MAX_AGE_SECONDS = 2 * 60 * 60; // a checkout session; the order outlives it and is re-read on resume
+const MAX_AGE_MS = MAX_AGE_SECONDS * 1000;
+const REF_PREFIX = 'web1'; // website-distinct namespace; accepted by app_order_idempotency /^[A-Za-z0-9._:-]{8,64}$/
+const DEV_FALLBACK = 'dev-only-insecure-secret'; // used ONLY outside production, and explicitly
+const MIN_SECRET_LEN = 16;
+
+export interface CheckoutIdentity {
+  /** basketKey fingerprint: SHA-256 of the canonical basket key (F10). A basket change changes it. */
+  key: string;
+  /** client_order_ref, one per basket. */
+  ref: string;
+  /** the AKT order id created under this ref (set after submit). */
+  orderId?: string;
+  /** wallet SELECTION this ref was submitted with. */
+  wallet?: boolean;
+  /** wallet ALLOCATION this order reserved (rupees), derived from the SERVER order_amount (AKT-CFAMT). */
+  walletAmount?: number;
+  /** the backend-authoritative Cashfree payable for this order (rupees) — server order_amount. */
+  orderAmount?: number;
+  /** set only on a CONFIRMED terminal verdict (Group 2); a terminal order fails same-basket restoration. */
+  terminal?: boolean;
+  /** F7: the authenticated user this identity is bound to. */
+  uid?: string;
+  /** F7: signed expiry (epoch ms). */
+  exp?: number;
+}
+
+export interface BasketKeyInput {
+  lines: Array<{ pid: number | string; qty: number }>;
+  addressId: string;
+  shippingId: string | null; // the selected courier option id, or null
+  useWallet: boolean;
+  couponId: string | null;   // used_coupon_id, or null
+  serverGrandTotal: number;  // the server's grand total (rupees) — a price change re-keys
+}
+
+/**
+ * The canonical basket string: sorted lines, address, delivery option, wallet-as-a-boolean, coupon
+ * identity, and the server's grand total. GST and billing are EXCLUDED (they change neither what is
+ * ordered nor its price). Hashed before storage (F10); exported raw for testing/derivation.
+ */
+export function basketKey(i: BasketKeyInput): string {
+  const lines = [...i.lines].map((l) => `${l.pid}:${l.qty}`).sort().join(',');
+  return [
+    `l=${lines}`,
+    `a=${i.addressId}`,
+    `s=${i.shippingId ?? ''}`,
+    `w=${i.useWallet ? 1 : 0}`,
+    `c=${i.couponId ?? ''}`,
+    `t=${i.serverGrandTotal}`,
+  ].join('|');
+}
+
+/** F10: a stable, collision-resistant fingerprint of the canonical basket key. */
+export function hashKey(canonical: string): string {
+  return createHash('sha256').update(canonical).digest('base64url');
+}
+
+/** A website-distinct, idempotency-regex-safe ref: web1-<base36 time>-<rand>. */
+export function newOrderRef(): string {
+  return `${REF_PREFIX}-${Date.now().toString(36)}-${randomBytes(5).toString('hex')}`;
+}
+
+/* ----------------------------------------------------------------------------- the signing secret */
+
+/**
+ * F1: the effective signing secret, or null when none is safe to use. A real secret must be present
+ * AND not the dev fallback AND long enough. Outside production the explicit dev fallback is allowed
+ * so local/staging dev keeps working; in production, null means FAIL CLOSED.
+ */
+function effectiveSecret(): string | null {
+  const s = (config.authCookieSecret ?? '').trim();
+  if (s && s !== DEV_FALLBACK && s.length >= MIN_SECRET_LEN) return s; // a real secret — any environment
+  // The explicit dev fallback is permitted ONLY in genuine local development (`next dev` →
+  // NODE_ENV='development'). Production, staging, test, an UNSET NODE_ENV, or any other value fails
+  // closed (null) without a real secret — a non-development deployment can never silently sign with
+  // the public fallback. (Staging + prod containers run NODE_ENV=production; see the staging audit.)
+  if (process.env.NODE_ENV === 'development') return DEV_FALLBACK;
+  return null;
+}
+
+/**
+ * True when checkout-identity signing cannot be done safely — no real secret AND not genuine local
+ * development (so: production, staging, an unset/unexpected NODE_ENV, …). Checkout placement gates
+ * on this and fails closed; `effectiveSecret()` returns null in exactly these cases.
+ */
+export function secretMisconfigured(): boolean {
+  return effectiveSecret() === null;
+}
+
+let warnedMissingSecret = false;
+function warnMissingSecretOnce(): void {
+  if (warnedMissingSecret) return;
+  warnedMissingSecret = true;
+  // Never log the secret itself — only that it is missing/invalid.
+  console.error(
+    '[checkout-identity] FATAL CONFIG: AUTH_COOKIE_SECRET is missing, empty, the dev fallback, or shorter than ' +
+      `${MIN_SECRET_LEN} chars outside local development (NODE_ENV!='development'). Checkout identity is ` +
+      'DISABLED (fail-closed): order placement is refused and resume/ownership are unavailable until a real secret is set.',
+  );
+}
+
+/* ----------------------------------------------------------------------------- signed cookie I/O */
+
+function sign(payload: string, key: string): string {
+  return createHmac('sha256', key).update(payload).digest('base64url');
+}
+
+function encode(id: CheckoutIdentity): string | null {
+  const key = effectiveSecret();
+  if (!key) return null; // fail closed — do not sign with an unsafe key
+  const payload = Buffer.from(JSON.stringify(id), 'utf8').toString('base64url');
+  return `${payload}.${sign(payload, key)}`;
+}
+
+function decode(cookieValue: string, now: number): CheckoutIdentity | null {
+  const key = effectiveSecret();
+  if (!key) return null; // fail closed — never trust a cookie we cannot safely verify
+  const dot = cookieValue.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const payload = cookieValue.slice(0, dot);
+  const mac = cookieValue.slice(dot + 1);
+  const expected = sign(payload, key);
+  try {
+    const a = Buffer.from(mac);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null; // constant-time
+  } catch {
+    return null;
+  }
+  let obj: unknown;
+  try {
+    obj = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!obj || typeof obj !== 'object') return null;
+  const o = obj as Record<string, unknown>;
+  if (typeof o.key !== 'string' || typeof o.ref !== 'string') return null;
+  // F7: reject expired, and reject any legacy cookie with no expiry (do not trust an unbounded one).
+  if (typeof o.exp !== 'number' || o.exp <= now) return null;
+  return o as unknown as CheckoutIdentity;
+}
+
+/**
+ * Read the signed checkout identity for this session, or null (absent / tampered / expired /
+ * unsigned-env / wrong user). When `expectedUid` is given, the identity must be bound to that user.
+ */
+export function readIdentity(expectedUid?: string): CheckoutIdentity | null {
+  const raw = cookies().get(COOKIE)?.value;
+  const id = raw ? decode(raw, Date.now()) : null;
+  if (!id) return null;
+  if (expectedUid !== undefined && id.uid !== expectedUid) return null; // F7: session binding
+  return id;
+}
+
+/**
+ * Persist the identity (signed, httpOnly) bound to `uid`, with a fresh expiry. Fails closed when no
+ * real secret is configured in production (logs a clear config error, writes nothing).
+ */
+export function writeIdentity(id: CheckoutIdentity, uid: string): void {
+  const value = encode({ ...id, uid, exp: Date.now() + MAX_AGE_MS });
+  if (!value) {
+    warnMissingSecretOnce();
+    return; // fail closed
+  }
+  cookies().set(COOKIE, value, {
+    httpOnly: true,
+    secure: config.cookieSecure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: MAX_AGE_SECONDS,
+  });
+}
+
+export function clearIdentity(): void {
+  // F7: delete with an EXPLICIT path '/' matching writeIdentity, so the browser clears the
+  // root-scoped cookie. A pathless `cookies().delete(name)` defaults to the request directory (e.g.
+  // /api/auth on logout) and would leave the '/'-scoped cookie in place. Mirrors the write's
+  // httpOnly/secure/sameSite; the guest `akt_device` cookie is untouched.
+  cookies().set(COOKIE, '', {
+    httpOnly: true,
+    secure: config.cookieSecure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+  });
+}
+
+/**
+ * Resolve the ref + restoration facts for the CURRENT basket, bound to `uid`.
+ *
+ * F5 / AKT-WRESUME: the MATCH is computed with the STORED wallet selection when an outstanding order
+ * exists, so a resumed order is not invalidated just because the live UI toggle reads differently.
+ * A fresh ref is MINTED with the LIVE toggle (AKT-KEYSYNC: the stored key and the stored wallet are
+ * built from the same allocation). A changed basket, a terminal order, or a wrong-user/expired
+ * identity all mint fresh.
+ */
+export function resolveIdentity(input: BasketKeyInput, uid: string): { identity: CheckoutIdentity; sameBasket: boolean } {
+  const existing = readIdentity(uid);
+  const useWalletForKey = existing?.orderId && existing.wallet !== undefined ? existing.wallet : input.useWallet;
+  const matchKey = hashKey(basketKey({ ...input, useWallet: useWalletForKey }));
+  if (existing && existing.key === matchKey && existing.terminal !== true) {
+    return { identity: existing, sameBasket: true };
+  }
+  const mintKey = hashKey(basketKey({ ...input, useWallet: input.useWallet }));
+  return { identity: { key: mintKey, ref: newOrderRef() }, sameBasket: false };
+}

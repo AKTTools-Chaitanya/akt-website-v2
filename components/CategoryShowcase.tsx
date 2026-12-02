@@ -4,41 +4,59 @@ import { mediaUrl } from '@/lib/media';
 import { categoryUrl } from '@/lib/config';
 import type { HomeCategory } from '@/lib/types';
 
-/** Shop by category — large photo cards. Real category imagery carries the richness. */
-export function CategoryShowcase({ categories }: { categories?: HomeCategory[] }) {
+/**
+ * Shop by category — a SINGLE horizontal row of small photo-plate tiles that scrolls, with an
+ * "All categories →" (View All) link in the heading. Small tiles, like the New App; the row bleeds
+ * to the right edge. Flat (no shadow), ink link.
+ */
+export function CategoryShowcase({
+  categories,
+  title = 'Shop by category',
+  seeAllHref = '/search',
+}: {
+  categories?: HomeCategory[];
+  title?: string;
+  seeAllHref?: string;
+}) {
   if (!categories?.length) return null;
-  const cats = categories.slice(0, 10);
 
   return (
-    <section id="categories" className="container-x mt-12 sm:mt-16">
-      <div className="mb-5 flex items-end justify-between gap-4">
-        <h2 className="font-display text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">Shop by category</h2>
-        <Link href="/search" className="shrink-0 text-[13px] font-semibold text-brand transition hover:underline">View all categories →</Link>
+    <section id="categories" className="mt-10 sm:mt-12">
+      <div className="container-x mb-4 flex items-end justify-between gap-3">
+        <div>
+          <div className="text-eyebrow font-bold uppercase text-ink-soft">Shop</div>
+          <h2 className="font-display text-[22px] font-bold leading-7 tracking-[-0.01em] text-ink sm:text-2xl">{title}</h2>
+        </div>
+        <Link href={seeAllHref} className="inline-flex shrink-0 items-center gap-1 pb-1 text-[13px] font-bold text-ink transition hover:text-brand">
+          View all
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+        </Link>
       </div>
 
-      <div className="scrollbar-hide flex gap-3 overflow-x-auto pb-2 sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible lg:grid-cols-5">
-        {cats.map((c) => {
+      <div className="scrollbar-hide container-x flex gap-3 overflow-x-auto pb-1 sm:gap-4">
+        {categories.map((c) => {
           const img = mediaUrl(c.image_path, c.image);
           return (
-            <Link
-              key={String(c.id)}
-              href={categoryUrl(c.slug)}
-              className="group flex w-[28%] min-w-[98px] shrink-0 flex-col overflow-hidden rounded-2xl border border-surface-border bg-surface shadow-card transition hover:-translate-y-0.5 hover:shadow-hover sm:w-auto sm:min-w-0"
-            >
-              <div className="relative aspect-square bg-surface-alt sm:aspect-[4/3]">
+            <Link key={String(c.id)} href={categoryUrl(c.slug)} className="group flex w-[80px] shrink-0 flex-col items-center gap-1.5 sm:w-[100px] lg:w-[112px]">
+              <div className="relative aspect-square w-full overflow-hidden rounded-[16px] border border-surface-border bg-surface">
                 {img ? (
-                  <Image src={img} alt={c.title} fill sizes="(max-width:640px) 120px, 220px" className="object-contain p-3 mix-blend-multiply transition duration-300 group-hover:scale-[1.04] sm:p-5" />
-                ) : null}
+                  <Image src={img} alt={c.title} fill sizes="100px" className="object-contain p-2 transition duration-200 group-hover:scale-[1.04]" />
+                ) : (
+                  <div className="flex h-full items-center justify-center px-1 text-center text-[11px] font-bold text-ink">{c.title}</div>
+                )}
               </div>
-              <div className="flex items-center justify-between gap-1.5 px-3 py-2.5 sm:px-4 sm:py-3.5">
-                <span className="line-clamp-2 text-[12px] font-semibold leading-tight text-ink group-hover:text-brand sm:text-[13.5px]">{c.title}</span>
-                <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand/[0.08] text-brand transition group-hover:bg-brand group-hover:text-white sm:flex">
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-                </span>
-              </div>
+              <span className="line-clamp-2 text-center text-[11.5px] leading-[14px] text-ink">{c.title}</span>
             </Link>
           );
         })}
+
+        {/* "More" tile at the end of the row. */}
+        <Link href={seeAllHref} className="group flex w-[80px] shrink-0 flex-col items-center gap-1.5 sm:w-[100px] lg:w-[112px]">
+          <div className="flex aspect-square w-full items-center justify-center rounded-[16px] bg-surface-alt transition group-hover:bg-surface-strong">
+            <svg className="h-6 w-6 text-ink-soft" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+          </div>
+          <span className="text-center text-[11.5px] leading-[14px] text-ink">More</span>
+        </Link>
       </div>
     </section>
   );

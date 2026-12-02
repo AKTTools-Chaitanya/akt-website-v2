@@ -10,53 +10,60 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // AKT Red — the registered brand color (red badge logo). Primary action, brand, focus.
+        // AKT Red — mirrors the New App design tokens (src/design-system/tokens). Mark, one word,
+        // CTA, selected tab, badges, savings — never navigation links (those are ink).
         brand: {
-          DEFAULT: '#E4002B',
-          50: '#FCE7EC',
-          100: '#F7B8C4',
-          400: '#FF3B5C', // legible red on ink/black surfaces
-          600: '#E4002B',
-          700: '#B80022', // hover / pressed
+          DEFAULT: '#E3170D', // color.primary
+          50: '#FDECEA', // color.primarySoft — the one tinted surface (hero) + soft add
+          100: '#F3A39E', // color.primaryDisabled
+          400: '#ED6D67', // color.primaryOutline — resting outline of a primary control
+          600: '#E3170D',
+          700: '#C21309', // color.primaryPressed
           900: '#7A0018',
         },
         ink: {
-          DEFAULT: '#141210', // near-black, warm — the logo's black + drama bands/footer
-          soft: '#5F5A55',
-          muted: '#A39C94',
+          DEFAULT: '#111111', // color.text
+          soft: '#5B5B5B', // color.textSecondary
+          muted: '#8A8F98', // color.textMuted
         },
         surface: {
-          DEFAULT: '#ffffff',
-          alt: '#FAF8F6', // warm paper ground
-          border: '#ECE7E2',
+          DEFAULT: '#FFFFFF', // color.bg — white page ground
+          alt: '#F5F2EF', // color.surface — warm plate under controls/tiles
+          strong: '#ECE7E2', // color.surfaceStrong
+          border: '#EDE7E2', // color.border — hairline around plates
         },
-        danger: '#C1121F',
-        success: '#141210', // in-stock shown neutral (palette stays red/black/white — no green)
-        // Signal amber — the "workbench warning LED": dispatch cut-off + low-stock urgency only.
+        danger: '#E3170D', // color.danger
+        // The New App DOES use green for success/stock (color.success / successBg).
+        success: {
+          DEFAULT: '#15803D',
+          soft: '#DCFCE7',
+        },
+        // Signal amber — low-stock / dispatch urgency (color.warning / warningBg).
         signal: {
-          DEFAULT: '#C67C09',
-          ink: '#1a1205', // legible text on an amber chip
-          soft: '#F4E7CE',
+          DEFAULT: '#B45309', // color.warning
+          ink: '#1a1205',
+          soft: '#FEF3C7', // color.warningBg
         },
       },
       fontFamily: {
-        // Barlow (body) + Barlow Semi Condensed (display) — an industrial, license-plate grotesque
-        // that rhymes with the logo's heavy condensed weight. Loaded via next/font.
+        // Lato — the New App's typeface (src/design-system/tokens: Lato 400/700/900). Loaded via next/font.
         sans: ['var(--font-sans)', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
         display: ['var(--font-sans)', 'system-ui', 'sans-serif'],
-        // Instrument-readout numerics: prices, SKUs, stock counts, dispatch timer.
         mono: ['ui-monospace', 'SFMono-Regular', 'SF Mono', 'Menlo', 'monospace'],
       },
       fontSize: {
-        eyebrow: ['0.6875rem', { lineHeight: '1', letterSpacing: '0.14em' }],
-        display: ['clamp(2rem, 5vw, 3.25rem)', { lineHeight: '1.02', letterSpacing: '-0.03em' }],
+        // Mirrors the New App type scale (type.eyebrow 11/14, type.display 32/36).
+        eyebrow: ['0.6875rem', { lineHeight: '0.875rem', letterSpacing: '0.11em' }],
+        display: ['clamp(1.75rem, 4vw, 2rem)', { lineHeight: '1.08', letterSpacing: '-0.019em' }],
       },
       borderRadius: {
-        card: '14px',
+        // New App radius scale: sm 8, md 12, lg 16, xl 20.
+        card: '20px', // radius.xl — the product card / editorial block
       },
       boxShadow: {
-        card: '0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)',
-        hover: '0 6px 20px rgba(0,0,0,0.10)',
+        // The New App has ONE elevation (elevation.pinned): only the pinned search floats. Cards are
+        // flat (hairline borders carry them). Kept for the pinned search block only.
+        pinned: '0 4px 12px rgba(42,26,20,0.07)',
       },
       maxWidth: {
         container: '1280px',

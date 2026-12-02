@@ -55,7 +55,8 @@ async function apiPost<T>(
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
-      ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+      // RAW token, NO "Bearer" — the react-api matches the Authorization header verbatim.
+      ...(opts.token ? { Authorization: opts.token } : {}),
     },
     body: form.toString(),
     // ISR-style caching for public content; auth calls pass revalidate: 0.
@@ -97,14 +98,5 @@ export async function getProducts(params: {
   return Array.isArray(d) ? d : (d.products ?? d.product ?? []);
 }
 
-/** ---- Auth (OTP). These are the pieces the auth bridge (server routes) call. ---- */
-export async function sendPhoneOtp(phone: string) {
-  return apiPost('api-mobile-login', { phone }, { revalidate: 0 });
-}
-export async function verifyPhoneOtp(phone: string, otp_code: string) {
-  return apiPost<{ access_token?: string; token?: string; [k: string]: unknown }>(
-    'api-verify-otp',
-    { phone, otp_code },
-    { revalidate: 0 }
-  );
-}
+/* Auth (OTP) lives in `lib/auth-api.ts` — the single central server-side auth client that knows the
+   raw-token header contract and the OTP/email-gate flow. Do not add auth calls here. */

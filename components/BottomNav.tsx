@@ -1,4 +1,7 @@
+'use client';
+
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 
 /** Mobile-only sticky bottom navigation — one-tap shortcuts to the core destinations. */
 const ITEMS = [
@@ -9,7 +12,12 @@ const ITEMS = [
   { href: '/account', label: 'Account', icon: 'user' },
 ] as const;
 
+// Hidden during checkout flows — a focused funnel with a sticky action bar, no exit ramps.
+const HIDE_ON = ['/cart', '/checkout'];
+
 export function BottomNav() {
+  const pathname = usePathname();
+  if (HIDE_ON.some((p) => pathname === p || pathname.startsWith(p + '/'))) return null;
   return (
     <nav
       aria-label="Primary"

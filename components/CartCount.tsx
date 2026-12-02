@@ -1,15 +1,15 @@
 'use client';
 
-import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 
-/** Live cart button — an ink pill with the value in mono and a red count badge. */
+/** Live cart button — opens the mini-cart drawer. Ink pill with value in mono + red count badge. */
 export function CartCount() {
-  const { count, subtotal, ready } = useCart();
+  const { count, subtotal, ready, openDrawer } = useCart();
   return (
-    <Link
-      href="/cart"
-      aria-label="Cart"
+    <button
+      type="button"
+      onClick={openDrawer}
+      aria-label="Open cart"
       className="relative flex items-center gap-2 rounded-lg bg-ink px-3 py-2 text-white transition hover:bg-black"
     >
       <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -24,6 +24,6 @@ export function CartCount() {
           {count}
         </span>
       )}
-    </Link>
+    </button>
   );
 }

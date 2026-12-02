@@ -46,7 +46,7 @@ export interface SearchArgs {
 }
 
 export interface SearchResult {
-  hits: ProductDoc[];
+  hits: Product[];
   total: number;
   page: number;
   totalPages: number;

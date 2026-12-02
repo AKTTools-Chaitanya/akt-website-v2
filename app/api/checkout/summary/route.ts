@@ -1,0 +1,133 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { validatedSession } from '@/lib/session';
+import { getOrCreateDeviceId } from '@/lib/device';
+import { sharedCart } from '@/lib/shared-cart';
+import { listAddresses } from '@/lib/addresses-api';
+import { viewCheckout, courierCharges, toPaise, type CourierOption, CheckoutUnavailableError } from '@/lib/checkout-api';
+import { resolveIdentity } from '@/lib/checkout-identity';
+import type { CheckoutSummary } from '@/lib/cart-types';
+
+/**
+ * Checkout summary — the shared commerce leg. Composes:
+ *   - items  : sharedCart.get()     (the already-proven cart→CartLine mapping, in paise)
+ *   - totals : api-view-checkout     (the SERVER's authoritative money — coupon, GST, wallet balance, MOV)
+ *   - shipping: api-show-courier-charges (the selected delivery option)
+ * The browser never computes an authoritative amount. Wallet allocation on a RESUMED order is
+ * restored from the stored identity (AKT-CMTAMT), never from the hold-unaware settled balance.
+ */
+export const dynamic = 'force-dynamic';
+const NO_STORE = { 'Cache-Control': 'no-store' };
+const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
+
+/** Pick the option the customer chose, else the cheapest standard, else the first, else null. */
+function pickOption(options: CourierOption[], method: string | null): CourierOption | null {
+  if (options.length === 0) return null;
+  if (method) { const m = options.find((o) => o.id === method); if (m) return m; }
+  const standard = options.filter((o) => o.kind === 'standard').sort((a, b) => a.charge - b.charge);
+  return standard[0] ?? options[0];
+}
+
+export async function GET(req: NextRequest) {
+  const session = await validatedSession();
+  if (!session) return NextResponse.json({ ok: false, code: 'unauthorized', message: 'Please sign in to continue.' }, { status: 401, headers: NO_STORE });
+
+  const q = req.nextUrl.searchParams;
+  const addressId = (q.get('address_id') ?? '').trim();
+  const useWallet = q.get('use_wallet') === '1';
+  const gstNumber = (q.get('gst_number') ?? '').trim().toUpperCase();
+  const gstCompany = (q.get('gst_company') ?? '').trim();
+  const shippingMethod = q.get('shipping_method');
+  const passedCartHash = (q.get('cart_hash') ?? '').trim();
+
+  const deviceId = getOrCreateDeviceId();
+
+  try {
+    const [cart, totals, addresses] = await Promise.all([
+      sharedCart.get(deviceId, session.token),
+      viewCheckout(session.token, deviceId),
+      listAddresses(session.token),
+    ]);
+
+    const address = addressId ? (addresses.find((a) => String(a.id) === addressId) ?? null) : null;
+
+    // Delivery options need a pincode + the account phone; only fetch when we have a delivery address.
+    let options: CourierOption[] = [];
+    if (address && address.pincode) {
+      options = await courierCharges({
+        weightKg: totals.weightKg,
+        pincode: address.pincode,
+        address: address.address1,
+        phone: session.user.phone || '',
+      });
+    }
+    const option = pickOption(options, shippingMethod);
+    const shipCharge = option?.charge ?? 0;
+
+    // Money, all from the server's own figures. Grand is rounded ONCE over (grand + shipping),
+    // matching Product.php's order_value rounding (AKT-CFAMT).
+    const grand = Math.round(totals.grandTotal + shipCharge);
+
+    // Wallet restoration: a resumed same-basket order prices from its STORED allocation (AKT-CMTAMT).
+    // F5 / AKT-WRESUME: matching uses the stored wallet selection (bound to this user), so a resumed
+    // wallet order is not invalidated just because the live toggle reads differently.
+    const uid = String(session.user.id);
+    const { identity, sameBasket } = resolveIdentity({
+      lines: cart.items.map((l) => ({ pid: l.pid, qty: l.qty })),
+      addressId, shippingId: option?.id ?? null, useWallet, couponId: totals.coupon?.id ?? null, serverGrandTotal: totals.grandTotal,
+    }, uid);
+    const committed = sameBasket && identity.orderId && typeof identity.walletAmount === 'number' && identity.walletAmount > 0
+      ? Math.min(identity.walletAmount, grand)
+      : null;
+    const walletApplied = committed ?? (useWallet ? Math.min(totals.walletBalance, grand) : 0);
+    const payable = Math.max(0, grand - walletApplied);
+
+    const reasons: string[] = [];
+    if (!address) reasons.push('no_address');
+    if (cart.items.length === 0) reasons.push('cart_empty');
+    if (cart.unavailable.length > 0 || cart.items.some((l) => !l.in_stock)) reasons.push('out_of_stock');
+    if (totals.minimumOrder && !totals.minimumOrder.met) reasons.push('below_mov');
+    if (address && options.length === 0) reasons.push('no_delivery');
+    const gstValid = gstNumber.length === 0 || GSTIN.test(gstNumber);
+    if (gstNumber.length > 0 && !gstValid) reasons.push('gst_invalid');
+
+    const summary: CheckoutSummary = {
+      changed: passedCartHash !== '' && cart.cart_hash !== '' && passedCartHash !== cart.cart_hash,
+      ready: reasons.length === 0,
+      reasons,
+      cart_hash: cart.cart_hash,
+      items: cart.items,
+      unavailable: cart.unavailable,
+      coupon: totals.coupon || totals.couponDropped
+        ? { code: totals.coupon?.code ?? null, discount_paise: toPaise(totals.coupon?.amount ?? 0), invalidated: totals.couponDropped !== null }
+        : undefined,
+      address,
+      shipping: option ? { id: option.id, name: option.courier, rate_paise: toPaise(option.charge), eta: option.eta } : null,
+      gst: { company: gstCompany, number: gstNumber, valid: gstValid },
+      wallet: {
+        available_paise: toPaise(totals.walletBalance),
+        enabled: useWallet || committed !== null,
+        applied_paise: toPaise(walletApplied),
+        online_paise: toPaise(payable),
+        combined_enabled: walletApplied > 0 && walletApplied < grand,
+      },
+      mov: totals.minimumOrder
+        ? { required_paise: toPaise(totals.minimumOrder.value), met: totals.minimumOrder.met, shortfall_paise: toPaise(totals.minimumOrder.shortfall) }
+        : { required_paise: 0, met: true, shortfall_paise: 0 },
+      totals: {
+        subtotal_paise: toPaise(totals.itemsTotal),
+        discount_paise: toPaise(totals.coupon?.amount ?? 0),
+        shipping_paise: toPaise(shipCharge),
+        tax_paise: toPaise(totals.gst),
+        grand_paise: toPaise(grand),
+      },
+      display: { subtotal: totals.itemsTotal, discount: totals.coupon?.amount ?? 0, shipping: shipCharge, tax: totals.gst, grand },
+    };
+    return NextResponse.json({ ok: true, data: summary }, { headers: NO_STORE });
+  } catch (err) {
+    if (err instanceof CheckoutUnavailableError) {
+      return NextResponse.json({ ok: false, code: 'checkout_unavailable', message: err.message }, { status: 502, headers: NO_STORE });
+    }
+    console.error('[checkout/summary]', err instanceof Error ? err.message : err);
+    return NextResponse.json({ ok: false, code: 'checkout_unavailable', message: 'Checkout is temporarily unavailable.' }, { status: 502, headers: NO_STORE });
+  }
+}

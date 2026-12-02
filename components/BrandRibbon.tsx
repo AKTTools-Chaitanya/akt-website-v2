@@ -4,35 +4,43 @@ import { mediaUrl } from '@/lib/media';
 import { brandUrl } from '@/lib/config';
 import type { HomeBrand } from '@/lib/types';
 
-/** "Trusted by professionals" — same card treatment as Shop by category. Brands shown clearly. */
-export function BrandRibbon({ brands }: { brands?: HomeBrand[] }) {
+/**
+ * Popular brands — the New App BrandsSection: the SAME tile family and size as Shop by Category,
+ * logo-first, in a single scrolling row with an "All brands →" (View all) link. Flat, ink link.
+ */
+export function BrandRibbon({
+  brands,
+  title = 'Popular brands',
+  seeAllHref = '/search',
+}: {
+  brands?: HomeBrand[];
+  title?: string;
+  seeAllHref?: string;
+}) {
   if (!brands?.length) return null;
   return (
-    <section className="container-x mt-12 sm:mt-16">
-      <div className="mb-5 flex items-end justify-between gap-4">
-        <h2 className="font-display text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">Trusted Brands</h2>
-        <Link href="/search" className="shrink-0 text-[13px] font-semibold text-brand transition hover:underline">All brands →</Link>
+    <section className="mt-10 sm:mt-12">
+      <div className="container-x mb-4 flex items-end justify-between gap-3">
+        <h2 className="font-display text-[22px] font-bold leading-7 tracking-[-0.01em] text-ink sm:text-2xl">{title}</h2>
+        <Link href={seeAllHref} className="inline-flex shrink-0 items-center gap-1 pb-1 text-[13px] font-bold text-ink transition hover:text-brand">
+          View all
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+        </Link>
       </div>
 
-      <div className="scrollbar-hide flex gap-3 overflow-x-auto pb-2 sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible lg:grid-cols-6">
-        {brands.slice(0, 12).map((b) => {
+      <div className="scrollbar-hide container-x flex gap-3 overflow-x-auto pb-1 sm:gap-4">
+        {brands.map((b) => {
           const img = mediaUrl(b.brand_image_path, b.brand_image);
           return (
-            <Link
-              key={String(b.brand_id)}
-              href={brandUrl(b.slug)}
-              className="group flex w-[28%] min-w-[98px] shrink-0 flex-col overflow-hidden rounded-2xl border border-surface-border bg-surface shadow-card transition hover:-translate-y-0.5 hover:shadow-hover sm:w-auto sm:min-w-0"
-            >
-              <div className="relative aspect-square bg-surface-alt sm:aspect-[4/3]">
+            <Link key={String(b.brand_id)} href={brandUrl(b.slug)} className="group flex w-[80px] shrink-0 flex-col items-center gap-1.5 sm:w-[100px] lg:w-[112px]">
+              <div className="relative aspect-square w-full overflow-hidden rounded-[16px] border border-surface-border bg-surface">
                 {img ? (
-                  <Image src={img} alt={b.brand_name} fill sizes="(max-width:640px) 110px, 200px" className="object-contain p-3.5 transition duration-300 group-hover:scale-[1.04] sm:p-6" />
+                  <Image src={img} alt={b.brand_name} fill sizes="112px" className="object-contain p-2.5 transition duration-200 group-hover:scale-[1.04]" />
                 ) : (
-                  <div className="flex h-full items-center justify-center px-2 text-center text-[13px] font-bold text-ink">{b.brand_name}</div>
+                  <div className="flex h-full items-center justify-center px-1 text-center text-[11px] font-bold text-ink">{b.brand_name}</div>
                 )}
               </div>
-              <div className="px-3 py-2.5 sm:px-4 sm:py-3.5">
-                <span className="line-clamp-1 text-[12px] font-semibold leading-tight text-ink group-hover:text-brand sm:text-[13.5px]">{b.brand_name}</span>
-              </div>
+              <span className="line-clamp-2 text-center text-[11.5px] leading-[14px] text-ink">{b.brand_name}</span>
             </Link>
           );
         })}

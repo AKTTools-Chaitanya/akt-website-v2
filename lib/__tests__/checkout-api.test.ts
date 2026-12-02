@@ -1,0 +1,217 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Mutable mocked config so the read-only guard can be toggled per test.
+vi.mock('../config', () => ({ config: { apiBase: 'https://test.local', readOnly: false, authCookieSecret: 'test-secret', cookieSecure: false } }));
+
+import { config } from '../config';
+import {
+  viewCheckout, applyCoupon, removeCoupon, submitCheckout, paymentStatus, courierCharges,
+  isCouponExpired, shippingRateParam, toPaise, CheckoutUnavailableError,
+} from '../checkout-api';
+
+type Call = { url: string; init: RequestInit };
+let calls: Call[] = [];
+
+function stub(body: unknown, status = 200) {
+  const fn = vi.fn(async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return { status, json: async () => body } as Response;
+  });
+  vi.stubGlobal('fetch', fn);
+}
+function lastBody(): URLSearchParams {
+  return new URLSearchParams(String(calls[calls.length - 1].init.body ?? ''));
+}
+function lastHeaders(): Record<string, string> {
+  return (calls[calls.length - 1].init.headers ?? {}) as Record<string, string>;
+}
+
+beforeEach(() => { calls = []; config.readOnly = false; });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('viewCheckout', () => {
+  it('maps the server totals and computes couponBasis = round(cart_taxable + cart_gst)', async () => {
+    stub({ status: true, data: {
+      cart_sub_total: 900, cart_grand_total: 900, cart_discount: 100, cart_gst: 137.29, cart_taxable: 762.71,
+      cart_total_weight: 1.5, coupon_name: 'SAVE50', coupon_amount: 50, used_coupon_id: '6637', wallet_amount: 200,
+      mov: 699, mov_satisfied: true, mov_shortfall: 0,
+    } });
+    const t = await viewCheckout('TKN', 'w_dev');
+    expect(t.couponBasis).toBe(Math.round(762.71 + 137.29)); // 900 — the PRE-coupon basis, not the discounted grand
+    expect(t.coupon).toEqual({ code: 'SAVE50', amount: 50, id: '6637' });
+    expect(t.itemsTotal).toBe(950); // cart_sub_total(900, coupon-netted) + coupon amount(50)
+    expect(t.grandTotal).toBe(900);
+    expect(t.walletBalance).toBe(200);
+    expect(t.minimumOrder).toEqual({ value: 699, met: true, shortfall: 0 });
+    // request carries the raw token + device_id
+    expect(lastHeaders().Authorization).toBe('TKN');
+    expect(lastBody().get('device_id')).toBe('w_dev');
+  });
+
+  it('treats a coupon with zero amount or no code as "no coupon"', async () => {
+    stub({ status: true, data: { cart_grand_total: 500, coupon_name: 'X', coupon_amount: 0 } });
+    expect((await viewCheckout('T', 'd')).coupon).toBeNull();
+  });
+
+  it('surfaces a dropped coupon reason without a live coupon', async () => {
+    stub({ status: true, data: { cart_grand_total: 500, coupon_dropped_reason: 'below_minimum', coupon_dropped_name: 'SAVE50', coupon_dropped_id: '77' } });
+    const t = await viewCheckout('T', 'd');
+    expect(t.couponDropped).toBe('below_minimum');
+    expect(t.droppedCoupon).toEqual({ code: 'SAVE50', id: '77' });
+  });
+
+  it('returns a zeroed view for an empty cart (not an error)', async () => {
+    stub({ status: false, message: 'No items in the cart.' });
+    const t = await viewCheckout('T', 'd');
+    expect(t.grandTotal).toBe(0);
+    expect(t.coupon).toBeNull();
+  });
+});
+
+describe('applyCoupon / removeCoupon', () => {
+  it('posts total_value = couponBasis (the pre-coupon basket), the code and the user id', async () => {
+    stub({ status: true, message: 'Coupon applied.' });
+    const r = await applyCoupon('TKN', '227263', 'SAVE50', 900);
+    expect(r.ok).toBe(true);
+    const b = lastBody();
+    expect(b.get('coupon_code')).toBe('SAVE50');
+    expect(b.get('total_value')).toBe('900'); // couponBasis, NOT a discounted grand
+    expect(b.get('user_id')).toBe('227263');
+    expect(lastHeaders().Authorization).toBe('TKN');
+  });
+
+  it('remove posts the used_coupon_id (the reservation), never the code', async () => {
+    stub({ status: true, message: 'Removed.' });
+    await removeCoupon('T', '227263', '6637');
+    expect(lastBody().get('used_coupon_id')).toBe('6637');
+  });
+
+  it('a business rejection comes back ok:false with the server message', async () => {
+    stub({ status: false, message: 'Coupon code is expired' });
+    const r = await applyCoupon('T', '1', 'OLD', 900);
+    expect(r).toEqual({ ok: false, message: 'Coupon code is expired' });
+  });
+
+  it('is blocked by the read-only guard', async () => {
+    config.readOnly = true;
+    stub({ status: true });
+    await expect(applyCoupon('T', '1', 'X', 900)).rejects.toThrow(/read-only/);
+  });
+});
+
+describe('submitCheckout', () => {
+  const base = {
+    userId: '227263', email: 'a@b.com', deviceId: 'w_dev', addressId: '59301',
+    serverGrandTotal: 900, shippingRate: '99-Delhivery', useWallet: false, clientOrderRef: 'web1-abc-deadbeef',
+  };
+
+  it('builds the exact wire body; payment_type reflects the wallet toggle', async () => {
+    stub({ status: true, data: { order_id: '2272631796', order_reponse: { payment_session_id: 'sess_123', cf_order_id: 'cf_1' } } });
+    const r = await submitCheckout('TKN', { ...base, useWallet: true, couponName: 'SAVE50', usedCouponId: '6637' });
+    const b = lastBody();
+    expect(b.get('total')).toBe('900');
+    expect(b.get('shippingrate')).toBe('99-Delhivery');
+    expect(b.get('payment_type')).toBe('wallet');
+    expect(b.get('client_order_ref')).toBe('web1-abc-deadbeef');
+    expect(b.get('customaddress')).toBe('59301');
+    expect(b.get('used_coupon_name')).toBe('SAVE50');
+    expect(b.get('used_coupon_id')).toBe('6637');
+    expect(r.orderId).toBe('2272631796');
+    expect(r.paymentSessionId).toBe('sess_123'); // reads order_reponse (sic) — the production spelling
+    expect(r.alreadyPaid).toBe(false);
+  });
+
+  it('payment_type is cashfree when the wallet is off', async () => {
+    stub({ status: true, data: { order_id: '1', order_reponse: { payment_session_id: 's' } } });
+    await submitCheckout('T', base);
+    expect(lastBody().get('payment_type')).toBe('cashfree');
+  });
+
+  it('omits GST unless BOTH company and number are present (half a pair never ships)', async () => {
+    stub({ status: true, data: { order_id: '1', order_reponse: {} } });
+    await submitCheckout('T', { ...base, gstCompany: 'Acme', gstNumber: null });
+    expect(lastBody().has('company_name')).toBe(false);
+    expect(lastBody().has('gst_number')).toBe(false);
+  });
+
+  it('reads the duplicate reply as alreadyPaid, not an error', async () => {
+    stub({ status: false, duplicate: true, order_id: '999' });
+    const r = await submitCheckout('T', base);
+    expect(r.alreadyPaid).toBe(true);
+    expect(r.orderId).toBe('999');
+  });
+
+  it('surfaces the explicit recovery signals', async () => {
+    stub({ status: false, recovery: 'reconcile-required', order_id: '5', message: 'needs review' });
+    const r = await submitCheckout('T', base);
+    expect(r.recovery).toBe('reconcile-required');
+    expect(r.orderId).toBe('5');
+  });
+
+  it('a plain status:false is a real failure', async () => {
+    stub({ status: false, message: 'boom' });
+    await expect(submitCheckout('T', base)).rejects.toBeInstanceOf(CheckoutUnavailableError);
+  });
+});
+
+describe('submitCheckout — authoritative order_amount (F4 / AKT-CFAMT)', () => {
+  const base = { userId: '1', email: 'a@b.com', deviceId: 'd', addressId: '5', serverGrandTotal: 900, shippingRate: '99-X', useWallet: true, clientOrderRef: 'web1-a-b' };
+  it('parses a valid order_amount (incl. a genuine 0 for a full-wallet order)', async () => {
+    stub({ status: true, data: { order_id: '1', order_reponse: { payment_session_id: 's', order_amount: 400 } } });
+    expect((await submitCheckout('T', base)).orderAmount).toBe(400);
+    stub({ status: true, data: { order_id: '1', order_reponse: { payment_session_id: 's', order_amount: 0 } } });
+    expect((await submitCheckout('T', base)).orderAmount).toBe(0); // 0 is a real amount, not "missing"
+  });
+  it('returns null for a MISSING amount (caller must not fabricate one)', async () => {
+    stub({ status: true, data: { order_id: '1', order_reponse: { payment_session_id: 's' } } });
+    expect((await submitCheckout('T', base)).orderAmount).toBeNull();
+  });
+  it('returns null for a MALFORMED or NEGATIVE amount', async () => {
+    stub({ status: true, data: { order_id: '1', order_reponse: { payment_session_id: 's', order_amount: 'abc' } } });
+    expect((await submitCheckout('T', base)).orderAmount).toBeNull();
+    stub({ status: true, data: { order_id: '1', order_reponse: { payment_session_id: 's', order_amount: -50 } } });
+    expect((await submitCheckout('T', base)).orderAmount).toBeNull();
+  });
+  it('reads order_amount from a duplicate reply when present', async () => {
+    stub({ status: false, duplicate: true, order_id: '9', order_reponse: { order_amount: 611 } });
+    const r = await submitCheckout('T', base);
+    expect(r.alreadyPaid).toBe(true);
+    expect(r.orderAmount).toBe(611);
+  });
+});
+
+describe('paymentStatus', () => {
+  it('keys on the AKT order_id and upper-cases the status', async () => {
+    stub({ status: true, data: { order_status: 'active' } });
+    const r = await paymentStatus('2272631796');
+    expect(lastBody().get('cashfree_order_id')).toBe('2272631796');
+    expect(lastBody().get('type')).toBe('order');
+    expect(r.orderStatus).toBe('ACTIVE');
+  });
+});
+
+describe('courierCharges + helpers', () => {
+  it('maps fast + common options', async () => {
+    stub({ status: true, data: {
+      fast_delivery_charges: { courier_name: 'Borzo', shippingrate: 150, etd: 'Today' },
+      common_shipping_charges: [{ courier_name: 'Delhivery', shippingrate: 99, etd: '2-3 days' }],
+    } });
+    const opts = await courierCharges({ weightKg: 1, pincode: '110001', address: 'x', phone: '9' });
+    expect(opts).toHaveLength(2);
+    expect(opts[0]).toMatchObject({ courier: 'Borzo', charge: 150, kind: 'fast' });
+    expect(opts[1]).toMatchObject({ courier: 'Delhivery', charge: 99, kind: 'standard' });
+    expect(shippingRateParam(opts[1])).toBe('99-Delhivery');
+  });
+
+  it('isCouponExpired mirrors the server <= rule (TODAY is expired; blank is expired)', () => {
+    expect(isCouponExpired('2020-01-01', '2026-12-01')).toBe(true);
+    expect(isCouponExpired('2026-12-01', '2026-12-01')).toBe(true); // <=
+    expect(isCouponExpired('2027-01-01', '2026-12-01')).toBe(false);
+    expect(isCouponExpired('', '2026-12-01')).toBe(true);
+  });
+
+  it('toPaise rounds to the nearest paisa', () => {
+    expect(toPaise(99)).toBe(9900);
+    expect(toPaise(1046.72)).toBe(104672);
+  });
+});

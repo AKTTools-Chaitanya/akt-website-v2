@@ -140,50 +140,62 @@ export function faqSchema(qa: { question: string; answer: string }[]) {
  * Product + Offer schema. Ready for reviews (AggregateRating) the moment review data exists,
  * and carries shipping/return policy so it qualifies for Google's merchant-listing rich results.
  */
-export function productSchema(p: Product) {
+export function productSchema(
+  p: Product,
+  opts: {
+    /** Resolved brand name (api-product-detail returns brand_id only). */
+    brandName?: string;
+    /** Real spec table rows → Product.additionalProperty (verified data, never invented). */
+    specs?: { label: string; value: string }[];
+    /** Plain-text product description (from the sanitizing adapter). */
+    description?: string;
+    /** Both prices 0 → do NOT publish a ₹0 Offer. */
+    priceUnavailable?: boolean;
+  } = {},
+) {
   const pv = priceView(p);
   const images = allImages(p.pro_image);
-  const brand = (p as any).brand_name as string | undefined;
+  const brand = opts.brandName || ((p as any).brand_name as string | undefined);
   const rating = Number((p as any).rating) || 0;
   const reviews = Number((p as any).total_review) || 0;
+  const desc = (opts.description || String(p.pro_short_description || '') || p.pro_name).slice(0, 500);
+  const specs = (opts.specs ?? []).filter((s) => s.label && s.value).slice(0, 30);
 
   const schema: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: p.pro_name,
     image: images.length ? images : [absoluteUrl(org.logo)],
-    description: String(p.pro_short_description || p.pro_name || '').slice(0, 500),
+    description: desc,
     sku: p.sku || String(p.pro_id),
+    mpn: p.sku || String(p.pro_id),
     ...(brand ? { brand: { '@type': 'Brand', name: brand } } : {}),
-    offers: {
+    ...(specs.length
+      ? { additionalProperty: specs.map((s) => ({ '@type': 'PropertyValue', name: s.label, value: s.value })) }
+      : {}),
+  };
+
+  /**
+   * Offer — only with a REAL price. Shipping & returns are intentionally OMITTED: the live policy
+   * pages (akinfotools.com/refund-policy, /terms, /faq) do NOT state shipping charges, a free-shipping
+   * threshold, or a return window, and inventing them would publish inaccurate structured data.
+   * Those belong in Merchant Center account settings once AKT confirms the real values. A product
+   * with no price (both price fields 0) emits NO Offer rather than a ₹0 one.
+   */
+  if (!opts.priceUnavailable && pv.price > 0) {
+    schema.offers = {
       '@type': 'Offer',
       priceCurrency: 'INR',
       price: pv.price,
       availability: inStock(p) ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       url: absoluteUrl(productUrl(p.pro_url)),
       seller: { '@id': `${config.siteUrl}/#organization` },
-      // Merchant-listing eligibility (values are business policy — AKT confirms exacts):
-      shippingDetails: {
-        '@type': 'OfferShippingDetails',
-        shippingRate: { '@type': 'MonetaryAmount', value: '0', currency: 'INR' },
-        shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'IN' },
-      },
-      hasMerchantReturnPolicy: {
-        '@type': 'MerchantReturnPolicy',
-        applicableCountry: 'IN',
-        returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
-        merchantReturnDays: 7,
-        returnMethod: 'https://schema.org/ReturnByMail',
-      },
-    },
-  };
-  // Only emit ratings when real data exists (0-review stars are a spam-policy risk).
-  if (rating > 0 && reviews > 0) {
-    schema.aggregateRating = {
-      '@type': 'AggregateRating',
-      ratingValue: rating,
-      reviewCount: reviews,
     };
+  }
+
+  // Only emit ratings when real data exists (0-review stars are a spam-policy risk). AKT has none.
+  if (rating > 0 && reviews > 0) {
+    schema.aggregateRating = { '@type': 'AggregateRating', ratingValue: rating, reviewCount: reviews };
   }
   return schema;
 }

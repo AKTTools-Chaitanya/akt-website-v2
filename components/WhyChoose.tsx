@@ -1,7 +1,7 @@
 /** "Why choose AKT" — five reasons, quietly stated on a warm band. Trust the pro buyer weighs. */
 const ITEMS = [
   { t: '100% Genuine Products', d: 'Only original & authentic', icon: 'shield' },
-  { t: 'Fastest Shipping', d: 'Same-day dispatch from Delhi', icon: 'truck' },
+  { t: 'Fast Shipping', d: 'Quick dispatch, pan-India', icon: 'truck' },
   { t: 'Expert Guidance', d: 'We know repairs inside out', icon: 'award' },
   { t: 'After-Sales Support', d: 'Always here for you', icon: 'chat' },
   { t: 'Trusted by 10,000+', d: 'Professionals across India', icon: 'users' },
