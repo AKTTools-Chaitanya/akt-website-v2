@@ -31,4 +31,23 @@ describe('Phase 5 SEO overrides', () => {
     for (const d of descs) expect(d.length).toBeGreaterThan(80);
     expect(new Set(descs).size).toBe(descs.length); // no duplicate descriptions
   });
+
+  it('Batch 3: top-revenue brand pages have factual descriptions', () => {
+    const brands = ['mechanic', '2uul-brand', 'sunshine', 'relife', 'maant', 'jtx', 'amaoe', 'oss-team', 'liulon-brand', 'quick', 'ifixes', 'maxx-pamma', 'sugon', 'qianli', 'rf4'];
+    for (const b of brands) {
+      const o = seoOverride(`/product-category/popular-brands/${b}`);
+      expect(o?.description, b).toBeDefined();
+      expect(o!.description!.length).toBeGreaterThan(80);
+    }
+  });
+
+  it('Batch 3: the no-CMS-description subcategory gaps are covered', () => {
+    for (const p of [
+      '/product-category/mobile-phone-ic/power-ic',
+      '/product-category/mobile-repairing-tools/others-professional-tools',
+      '/product-category/mobile-spare-parts/speaker-jali',
+    ]) {
+      expect(seoOverride(p)?.description).toBeDefined();
+    }
+  });
 });
