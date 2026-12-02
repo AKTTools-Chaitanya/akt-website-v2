@@ -1,5 +1,16 @@
+import type { Metadata } from 'next';
+import { buildMetadata } from '@/lib/seo';
 import { getHomeView } from '@/lib/home';
 import { HeroBanner } from '@/components/HeroBanner';
+
+// Homepage SEO — self-canonical + a descriptive, non-stuffed title/description. The global
+// Organization / WebSite (SearchAction) / Store JSON-LD is emitted once in the root layout.
+export const metadata: Metadata = buildMetadata({
+  title: 'Mobile & Laptop Repair Tools & Genuine Spare Parts',
+  description:
+    'Buy genuine mobile and laptop repair tools and spare parts at AKTTOOLS (Akinfo Tools) — microscopes, soldering and rework stations, OCA and screen machines, power supplies and more, from Mechanic, Sunshine, RELIFE, 2UUL and Quick. GST invoice, all-inclusive pricing, dispatched across India.',
+  path: '/',
+});
 import { HomeSections } from '@/components/HomeSections';
 import { LearnGrow } from '@/components/LearnGrow';
 import { WhyChoose } from '@/components/WhyChoose';

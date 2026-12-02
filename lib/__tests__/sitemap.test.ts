@@ -1,0 +1,33 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../search', () => ({ getAllProductSlugs: vi.fn(async () => ['solder-wire', 'screwdriver-set']) }));
+vi.mock('../catalog', () => ({
+  getCategoriesMeta: vi.fn(async () => [{ cat_id: '7', cat_name: 'Mobile Repairing Tools', slug: 'mobile-repairing-tools' }]),
+  getBrands: vi.fn(async () => [{ brand_id: '1', brand_name: 'Relife', slug: 'relife' }]),
+}));
+
+import sitemap from '../../app/sitemap';
+
+afterEach(() => vi.clearAllMocks());
+
+describe('sitemap inclusion / exclusion', () => {
+  it('includes home, /categories, info pages, products, categories and brands — and EXCLUDES noindex /search', async () => {
+    const entries = await sitemap();
+    const urls = entries.map((e) => e.url);
+
+    // included
+    expect(urls.some((u) => u.endsWith('/'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/categories'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/about-us'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/privacy-policy'))).toBe(true);
+    expect(urls.some((u) => u.includes('/product/details/solder-wire'))).toBe(true);
+    expect(urls.some((u) => u.includes('/product-category/mobile-repairing-tools'))).toBe(true);
+    expect(urls.some((u) => u.includes('/product-category/popular-brands/relife'))).toBe(true);
+
+    // excluded — /search is noindex,follow
+    expect(urls.some((u) => /\/search(\?|$)/.test(u))).toBe(false);
+
+    // every url is absolute
+    for (const u of urls) expect(u.startsWith('https://')).toBe(true);
+  });
+});
