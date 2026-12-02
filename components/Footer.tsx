@@ -6,11 +6,11 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
   {
     heading: 'Shop',
     links: [
-      { label: 'All categories', href: '/search' },
-      { label: 'Best sellers', href: '/search?sort=discount' },
-      { label: 'New arrivals', href: '/search?sort=newest' },
-      { label: 'Brands', href: '/search' },
-      { label: "Today's deals", href: '/search?sort=discount' },
+      { label: 'All categories', href: '/categories' },
+      { label: 'Best sellers', href: '/collections/best-sellers' },
+      { label: 'New arrivals', href: '/collections/new-arrivals' },
+      { label: 'Brands', href: '/categories#brands' },
+      { label: "Today's deals", href: '/collections/deals' },
     ],
   },
   {

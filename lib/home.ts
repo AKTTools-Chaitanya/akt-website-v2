@@ -151,10 +151,10 @@ function intentHref(intent: Intent | null | undefined, maps: SlugMaps, fallbackL
     case 'search':
       return intent.q ? searchUrl(intent.q) : undefined;
     case 'new-arrivals':
-      return '/search?sort=newest';
+      return '/collections/new-arrivals';
     case 'deals':
     case 'discount':
-      return '/search?sort=discount';
+      return '/collections/deals';
     case 'category': {
       const slug = id ? maps.cat.get(id) : undefined;
       return slug ? categoryUrl(slug) : fallbackLabel ? searchUrl(fallbackLabel) : undefined;

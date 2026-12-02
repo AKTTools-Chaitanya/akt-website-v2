@@ -43,7 +43,7 @@ export function HomeSections({ sections }: { sections: NormalizedSection[] }) {
     key: k,
     label: HOT_LABEL[k]!,
     products: hotBySrc.get(k)?.products ?? [],
-    viewAllHref: hotBySrc.get(k)?.seeAllHref ?? '/search?sort=discount',
+    viewAllHref: hotBySrc.get(k)?.seeAllHref ?? '/collections/best-sellers',
   }));
   const bisTabs: ProductTab[] = bis.map((s) => ({ key: s.key, label: BIS_LABEL[s.key] ?? s.title ?? 'Tools', products: s.products ?? [], viewAllHref: s.seeAllHref }));
   const mosaicCards: MosaicCard[] = mosaic.map((s) => ({
@@ -62,9 +62,9 @@ export function HomeSections({ sections }: { sections: NormalizedSection[] }) {
 
         switch (s.kind) {
           case 'categories':
-            return <CategoryShowcase key={s.renderKey} title={s.title} categories={s.categories} seeAllHref={s.seeAllHref} />;
+            return <CategoryShowcase key={s.renderKey} title={s.title} categories={s.categories} seeAllHref="/categories" />;
           case 'brands':
-            return <BrandRibbon key={s.renderKey} title={s.title} brands={s.brands} seeAllHref={s.seeAllHref} />;
+            return <BrandRibbon key={s.renderKey} title={s.title} brands={s.brands} seeAllHref={s.seeAllHref ?? '/categories#brands'} />;
           case 'products':
             return <ProductRail key={s.renderKey} title={s.title ?? 'Featured'} eyebrow={EYEBROW[s.key]} products={s.products} viewAllHref={s.seeAllHref} />;
           case 'banner':
