@@ -22,7 +22,7 @@ export default function CartPage() {
         </div>
         <h1 className="text-lg font-semibold text-ink">Your cart is empty</h1>
         <p className="mt-1.5 text-sm text-ink-muted">Add the parts you need — dispatched same day from Delhi.</p>
-        <Link href="/search" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">
+        <Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">
           Browse parts
         </Link>
       </div>

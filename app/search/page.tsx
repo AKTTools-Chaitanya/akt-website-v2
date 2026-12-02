@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import { CatalogView } from '@/components/CatalogView';
 import { CatalogError } from '@/components/CatalogError';
 import { appSearch, SearchUnavailableError } from '@/lib/app-search';
-import { parseCatalogParams } from '@/lib/query';
+import { parseCatalogParams, isEmptyBrowse } from '@/lib/query';
 import type { SearchResult } from '@/lib/search';
 
 type SP = Record<string, string | string[] | undefined>;
@@ -16,6 +17,12 @@ export function generateMetadata({ searchParams }: { searchParams: SP }): Metada
 
 export default async function SearchPage({ searchParams }: { searchParams: SP }) {
   const params = parseCatalogParams(searchParams);
+
+  // ED-1 guard: the shared search endpoint has no unfiltered placeholder search, so an empty browse
+  // can only ever render "No products found". Redirect any such intent (incl. sort-only links) to
+  // the category directory — a real destination.
+  if (isEmptyBrowse(params)) redirect('/categories');
+
   const heading = params.q ? `Results for “${params.q}”` : 'All products';
 
   let result: SearchResult;

@@ -11,6 +11,17 @@ export interface CatalogParams {
 
 type SP = Record<string, string | string[] | undefined>;
 
+/**
+ * True when the request carries no query and no brand/category/in-stock refinement — a bare "browse
+ * the store" intent (incl. `?sort=…`-only links). The shared `api-app-search` has no unfiltered
+ * placeholder search, so such a request can only ever render "No products found"; the search page
+ * redirects these to the category directory instead (ED-1). `sort` alone is intentionally NOT a
+ * qualifying refinement, since an empty query with a sort still returns nothing.
+ */
+export function isEmptyBrowse(p: CatalogParams): boolean {
+  return !p.q && p.brands.length === 0 && p.categories.length === 0 && !p.instock;
+}
+
 export function parseCatalogParams(sp: SP): CatalogParams {
   const one = (k: string) => {
     const v = sp[k];
