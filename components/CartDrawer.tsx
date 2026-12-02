@@ -21,14 +21,16 @@ export function CartDrawer() {
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen, closeDrawer]);
 
-  // GA4 view_cart — once each time the drawer opens with items (not on every render while open).
-  const wasOpen = useRef(false);
+  // GA4 view_cart — once per drawer open, once items are present. Resets on close. A ref latch (not a
+  // was-open flag) avoids the race where the drawer opens a render BEFORE the optimistic add lands.
+  const firedForOpen = useRef(false);
   useEffect(() => {
-    if (drawerOpen && !wasOpen.current && items.length > 0) {
+    if (!drawerOpen) { firedForOpen.current = false; return; }
+    if (!firedForOpen.current && items.length > 0) {
+      firedForOpen.current = true;
       const value = summary?.totals ? summary.totals.grand_paise / 100 : subtotal;
       track.viewCart(items.map(itemFromCartItem), value);
     }
-    wasOpen.current = drawerOpen;
   }, [drawerOpen, items, subtotal, summary]);
 
   const removeItem = (it: { id: string; name: string; price: number; qty: number }) => {
