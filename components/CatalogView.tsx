@@ -10,6 +10,7 @@ import type { Crumb } from '@/lib/catalog';
  *  Only the four api-app-search dimensions are surfaced: brand, category, in-stock and sort. */
 export function CatalogView({
   heading,
+  description,
   crumbs,
   result,
   basePath,
@@ -18,6 +19,7 @@ export function CatalogView({
   showCategoryFacet = false,
 }: {
   heading: string;
+  description?: string;
   crumbs?: Crumb[];
   result: SearchResult;
   basePath: string;
@@ -54,6 +56,7 @@ export function CatalogView({
         <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{heading}</h1>
         <span className="text-sm text-ink-muted">{result.total.toLocaleString('en-IN')} products</span>
       </div>
+      {description && <p className="mt-1.5 max-w-3xl text-sm text-ink-muted">{description}</p>}
 
       <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr] lg:gap-8">
         {/* Filters */}

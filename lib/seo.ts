@@ -124,6 +124,26 @@ export function breadcrumbSchema(items: Crumb[]) {
   };
 }
 
+/**
+ * ItemList for a listing page (category / brand / search) — the products actually rendered, by
+ * position, each pointing at its canonical PDP URL. Helps Google and AI engines understand the page
+ * as a product collection. Names/URLs are real catalog data; nothing is invented.
+ */
+export function itemListSchema(items: { name: string; url: string }[], opts: { name?: string } = {}) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    ...(opts.name ? { name: opts.name } : {}),
+    numberOfItems: items.length,
+    itemListElement: items.map((it, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: it.name,
+      url: absoluteUrl(it.url),
+    })),
+  };
+}
+
 export function faqSchema(qa: { question: string; answer: string }[]) {
   return {
     '@context': 'https://schema.org',

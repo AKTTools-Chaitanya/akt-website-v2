@@ -24,7 +24,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticPages: MetadataRoute.Sitemap = [
     { url: absoluteUrl('/'), lastModified: now, changeFrequency: 'daily', priority: 1 },
     { url: absoluteUrl('/categories'), lastModified: now, changeFrequency: 'weekly', priority: 0.7 },
-    { url: absoluteUrl('/search'), lastModified: now, changeFrequency: 'weekly', priority: 0.5 },
+    // /search is intentionally EXCLUDED — it is noindex,follow (infinite query/filter permutations).
     // Business information / policy pages (Phase 3).
     ...POLICY_LINKS.map((l) => ({ url: absoluteUrl(l.href), lastModified: now, changeFrequency: 'yearly' as const, priority: 0.3 })),
   ];
