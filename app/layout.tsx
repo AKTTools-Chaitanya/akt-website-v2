@@ -9,6 +9,7 @@ import { LoginModal } from '@/components/LoginModal';
 import { CartProvider } from '@/lib/cart';
 import { AuthModalProvider } from '@/lib/auth-modal';
 import { Analytics, AnalyticsNoScript } from '@/components/Analytics';
+import { ConsentBanner } from '@/components/ConsentBanner';
 import { JsonLd } from '@/components/JsonLd';
 import { organizationSchema, websiteSchema, localBusinessSchema } from '@/lib/seo';
 import './globals.css';
@@ -61,6 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <BottomNav />
             <CartDrawer />
             <LoginModal />
+            <ConsentBanner />
           </AuthModalProvider>
         </CartProvider>
       </body>

@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { mediaUrl } from '@/lib/media';
+import { track } from '@/lib/gtm';
+import { itemFromCartItem } from '@/lib/analytics';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -18,6 +20,21 @@ export function CartDrawer() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen, closeDrawer]);
+
+  // GA4 view_cart — once each time the drawer opens with items (not on every render while open).
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (drawerOpen && !wasOpen.current && items.length > 0) {
+      const value = summary?.totals ? summary.totals.grand_paise / 100 : subtotal;
+      track.viewCart(items.map(itemFromCartItem), value);
+    }
+    wasOpen.current = drawerOpen;
+  }, [drawerOpen, items, subtotal, summary]);
+
+  const removeItem = (it: { id: string; name: string; price: number; qty: number }) => {
+    track.removeFromCart(itemFromCartItem(it));
+    remove(it.id);
+  };
 
   return (
     <div
@@ -82,7 +99,7 @@ export function CartDrawer() {
                         </div>
                         <div className="text-right">
                           <div className="text-[13px] font-semibold tabular-nums text-ink">{inr(it.price * it.qty)}</div>
-                          <button onClick={() => remove(it.id)} className="text-[11px] text-ink-muted underline hover:text-brand">Remove</button>
+                          <button onClick={() => removeItem(it)} className="text-[11px] text-ink-muted underline hover:text-brand">Remove</button>
                         </div>
                       </div>
                     </div>

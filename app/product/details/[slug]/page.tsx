@@ -9,6 +9,7 @@ import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl } from '@/lib/config';
 import { buildMetadata, productSchema, breadcrumbSchema } from '@/lib/seo';
 import { JsonLd } from '@/components/JsonLd';
+import { ViewItemTracker } from '@/components/ViewItemTracker';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductBuyBox } from '@/components/ProductBuyBox';
 import { ProductInfoTabs } from '@/components/ProductInfoTabs';
@@ -80,6 +81,16 @@ export default async function ProductPage({ params }: Params) {
 
   const cartItem = { id: String(p.pro_id), name: p.pro_name, price: pv.price, image: firstImage(p.pro_image), slug: p.pro_url };
 
+  // GA4 view_item payload — server-resolved, so brand/category NAMES are included (not fabricated).
+  const analyticsItem = {
+    item_id: String(p.pro_id),
+    item_name: p.pro_name,
+    price: pv.price,
+    quantity: 1,
+    ...(brand?.name ? { item_brand: brand.name } : {}),
+    ...(category?.name ? { item_category: category.name } : {}),
+  };
+
   // Additional-information attributes — only real, present values (never invented).
   const attrs: PdpSpec[] = [];
   if (brand) attrs.push({ label: 'Brand', value: brand.name });
@@ -119,6 +130,7 @@ export default async function ProductPage({ params }: Params) {
   return (
     <div className="container-x py-6 lg:py-10">
       <JsonLd data={jsonLd} />
+      <ViewItemTracker item={analyticsItem} />
 
       <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
         {crumbs.map((c, i) => (

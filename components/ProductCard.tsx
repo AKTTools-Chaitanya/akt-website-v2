@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import Link from 'next/link';
+import { SelectItemLink } from './SelectItemLink';
 import type { Product } from '@/lib/types';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl, bench } from '@/lib/config';
@@ -15,17 +15,19 @@ export type Badge = { label: string; tone?: 'brand' | 'green' | 'amber' | 'ink' 
  *
  * The optional `badge` (e.g. a "New" tag) maps to the plate's tag slot when the card is not on sale.
  */
-export function ProductCard({ p, badge }: { p: Product; badge?: Badge }) {
+export function ProductCard({ p, badge, listName }: { p: Product; badge?: Badge; listName?: string }) {
   const pv = priceView(p);
   const img = firstImage(p.pro_image);
   const available = inStock(p);
   const qty = Number(p.qty) || 0;
   const lowStock = available && qty <= bench.lowStockThreshold;
   const savings = pv.onSale && pv.mrp > pv.price ? pv.mrp - pv.price : 0;
+  // GA4 select_item payload (no brand/category name on a listing Product — omitted, not fabricated).
+  const selItem = { item_id: String(p.pro_id), item_name: p.pro_name, price: pv.price };
 
   return (
     <div className="group flex h-full flex-col rounded-card border border-surface-border bg-surface p-1.5">
-      <Link href={productUrl(p.pro_url)} className="flex flex-1 flex-col">
+      <SelectItemLink href={productUrl(p.pro_url)} className="flex flex-1 flex-col" item={selItem} listName={listName}>
         {/* Photo plate — square, NO border of its own (the card's one border encloses it, like the
             New App: two nested outlines read as heavy). Keeps only its rounded corners. */}
         <div className="relative aspect-square overflow-hidden rounded-[10px] bg-surface">
@@ -67,7 +69,7 @@ export function ProductCard({ p, badge }: { p: Product; badge?: Badge }) {
           <span className="text-[14px] font-bold leading-[16px] text-ink">{formatINR(pv.price)}</span>
           {pv.onSale && <span className="text-[14px] leading-[16px] text-ink-muted line-through">{formatINR(pv.mrp)}</span>}
         </div>
-      </Link>
+      </SelectItemLink>
 
       {/* Saving (red) + add — one row, matching the app's action row. */}
       <div className="mt-1 flex items-center justify-between gap-1.5 px-0.5 pb-0.5">

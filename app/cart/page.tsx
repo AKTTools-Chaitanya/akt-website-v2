@@ -5,12 +5,26 @@ import { useCart } from '@/lib/cart';
 import { mediaUrl } from '@/lib/media';
 import { CouponBox } from '@/components/CouponBox';
 import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
+import { track } from '@/lib/gtm';
+import { itemFromCartItem, useTrackOnce } from '@/lib/analytics';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 /** Cart — mobile-first, single column, sticky checkout bar. Desktop gets a pinned summary. */
 export default function CartPage() {
   const { items, subtotal, summary, ready, mode, syncing, setQty, remove } = useCart();
+
+  // GA4 view_cart — once per page view, when the cart is loaded and non-empty.
+  useTrackOnce(ready && items.length > 0, () => {
+    const value = summary?.totals ? summary.totals.grand_paise / 100 : subtotal;
+    track.viewCart(items.map(itemFromCartItem), value);
+  });
+
+  // GA4 remove_from_cart — the full line is removed (quantity = its current qty).
+  const removeItem = (it: { id: string; name: string; price: number; qty: number }) => {
+    track.removeFromCart(itemFromCartItem(it));
+    remove(it.id);
+  };
 
   if (!ready) return <CartSkeleton />;
 
@@ -67,7 +81,7 @@ export default function CartPage() {
                       <Link href={`/product/details/${it.slug}`} className="line-clamp-2 text-[13.5px] font-medium leading-snug text-ink">
                         {it.name}
                       </Link>
-                      <button onClick={() => remove(it.id)} aria-label={`Remove ${it.name}`} className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition active:text-brand">
+                      <button onClick={() => removeItem(it)} aria-label={`Remove ${it.name}`} className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition active:text-brand">
                         <Trash />
                       </button>
                     </div>
