@@ -24,7 +24,10 @@ const nextConfig = {
     const scriptSrc =
       "script-src 'self' 'unsafe-inline'" +
       (isDev ? " 'unsafe-eval'" : '') +
-      ' https://www.googletagmanager.com';
+      // GTM, and the Cashfree Web SDK loader (sdk.cashfree.com) — the hosted checkout runs in its own
+      // iframe (frame-src payments/sandbox.cashfree.com) under Cashfree's own CSP, so only the loader
+      // host is needed here. No wildcard; all other protections unchanged.
+      ' https://www.googletagmanager.com https://sdk.cashfree.com';
     const csp = [
       "default-src 'self'",
       "img-src 'self' https: data:",

@@ -5,7 +5,7 @@ vi.mock('../config', () => ({ config: { apiBase: 'https://test.local', readOnly:
 
 import { config } from '../config';
 import {
-  viewCheckout, applyCoupon, removeCoupon, submitCheckout, paymentStatus, courierCharges,
+  viewCheckout, applyCoupon, removeCoupon, submitCheckout, paymentStatus, pickOrderStatus, courierCharges,
   isCouponExpired, shippingRateParam, toPaise, CheckoutUnavailableError,
 } from '../checkout-api';
 
@@ -182,11 +182,44 @@ describe('submitCheckout — authoritative order_amount (F4 / AKT-CFAMT)', () =>
 
 describe('paymentStatus', () => {
   it('keys on the AKT order_id and upper-cases the status', async () => {
-    stub({ status: true, data: { order_status: 'active' } });
+    stub({ status: true, data: { order_status: 'active' } }); // legacy top-level fallback
     const r = await paymentStatus('2272631796');
     expect(lastBody().get('cashfree_order_id')).toBe('2272631796');
     expect(lastBody().get('type')).toBe('order');
     expect(r.orderStatus).toBe('ACTIVE');
+  });
+
+  it('P1b: reads the REAL backend contract — nested order_reponse.order_status (raw top level)', async () => {
+    // The live backend returns { status, message, order_reponse: { order_status } } with NO data wrapper.
+    stub({ status: true, message: '', order_reponse: { order_id: '1', order_status: 'PAID' } });
+    const r = await paymentStatus('2074841796225428');
+    expect(r.orderStatus).toBe('PAID'); // before the fix this was '' → PAID never detected
+  });
+});
+
+describe('pickOrderStatus (P1b) — nested-first, with legacy fallbacks', () => {
+  const ro = (s: unknown) => ({ status: true, message: '', order_reponse: { order_id: '1', order_status: s } });
+  it('reads nested ACTIVE/PAID/TERMINATED/EXPIRED from raw.order_reponse, upper-cased', () => {
+    expect(pickOrderStatus(ro('active'))).toBe('ACTIVE');
+    expect(pickOrderStatus(ro('PAID'))).toBe('PAID');
+    expect(pickOrderStatus(ro('Terminated'))).toBe('TERMINATED');
+    expect(pickOrderStatus(ro('expired'))).toBe('EXPIRED');
+  });
+  it('reads nested status when it arrives data-wrapped too', () => {
+    expect(pickOrderStatus({}, { order_reponse: { order_status: 'PAID' } })).toBe('PAID');
+  });
+  it('falls back to the legacy top-level data/raw order_status', () => {
+    expect(pickOrderStatus({}, { order_status: 'active' })).toBe('ACTIVE');
+    expect(pickOrderStatus({ order_status: 'paid' })).toBe('PAID');
+  });
+  it('nested wins over the top-level fallback', () => {
+    expect(pickOrderStatus(ro('PAID'), { order_status: 'active' })).toBe('PAID');
+  });
+  it('missing / unknown / malformed → empty string (classified UNKNOWN, never a verdict)', () => {
+    expect(pickOrderStatus({})).toBe('');
+    expect(pickOrderStatus({ status: true, message: 'x' })).toBe('');
+    expect(pickOrderStatus({ order_reponse: null as unknown as Record<string, unknown> })).toBe('');
+    expect(pickOrderStatus({ order_reponse: {} })).toBe('');
   });
 });
 

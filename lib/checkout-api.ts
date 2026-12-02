@@ -334,9 +334,25 @@ export interface PaymentStatusView {
  * (Phase 5A.2 §10). The client must treat the backend as the sole authority and must never read a
  * client cancellation or USER_DROPPED as proof of failure.
  */
+/**
+ * Extract the backend order status from an api-cashfree-payment-status response. The authoritative
+ * value is nested at `order_reponse.order_status` (the misspelling is the production contract); the
+ * endpoint returns `order_reponse` at the raw top level (there is no `data` wrapper for this call),
+ * but we also check a `data`-wrapped shape and the legacy top-level keys for compatibility. Pure +
+ * total; returns an UPPERCASED string, or '' when absent/unknown. NEVER maps to a verdict here.
+ */
+export function pickOrderStatus(raw: Record<string, unknown>, data: Record<string, unknown> = {}): string {
+  const nested = (o: Record<string, unknown> | undefined): unknown =>
+    o && typeof o.order_reponse === 'object' && o.order_reponse !== null
+      ? (o.order_reponse as Record<string, unknown>).order_status
+      : undefined;
+  return str(nested(raw) ?? nested(data) ?? data.order_status ?? raw.order_status ?? '').toUpperCase();
+}
+
 export async function paymentStatus(aktOrderId: string): Promise<PaymentStatusView> {
   // Status lookups key on the AKT order_id, NOT the cf_order_id (which returns "Order not found.").
   const r = await call('api-cashfree-payment-status', { cashfree_order_id: aktOrderId, type: 'order' }, { auth: false });
-  const orderStatus = str((r.data.order_status ?? r.raw.order_status ?? '')).toUpperCase();
+  // The backend nests the real status under `order_reponse.order_status`; read that first (P1b fix).
+  const orderStatus = pickOrderStatus(r.raw, r.data);
   return { orderStatus, raw: r.raw };
 }
