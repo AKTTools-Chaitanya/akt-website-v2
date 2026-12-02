@@ -1,0 +1,138 @@
+'use client';
+
+import Link from 'next/link';
+import { PurchaseTracker } from '@/components/PurchaseTracker';
+import type { AnalyticsItem, EcommerceExtras } from '@/lib/gtm';
+
+/**
+ * Payment result screens — G2.2. The checkout page decides WHICH screen to show from the
+ * backend-authoritative `/api/payment/status`; these are presentational only. Crucially:
+ *   - PAID is the ONLY screen that claims success, and it is also the ONLY place PurchaseTracker is
+ *     mounted — so GA4 `purchase` can fire only after backend-confirmed PAID (and PurchaseTracker
+ *     re-verifies independently before firing, deduped by order id).
+ *   - ACTIVE/processing never says "paid"; it offers a safe way to re-check or come back, and never
+ *     starts another payment while the attempt is unresolved.
+ *   - TERMINATED/EXPIRED shows a neutral terminal state; it never claims payment succeeded.
+ */
+
+const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+export interface PaymentCtx {
+  orderId: string;
+  amount: number; // display payable (rupees) — NOT a proof of payment
+  items: AnalyticsItem[];
+  extras: EcommerceExtras;
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto flex max-w-md flex-col items-center px-4 py-16 text-center">{children}</div>;
+}
+
+function Actions({ primaryHref, primaryLabel, secondaryHref, secondaryLabel }: { primaryHref: string; primaryLabel: string; secondaryHref: string; secondaryLabel: string }) {
+  return (
+    <div className="mt-6 flex w-full gap-2">
+      <Link href={secondaryHref} className="flex-1 rounded-xl border border-surface-border py-3 text-center text-sm font-semibold text-ink active:border-brand">{secondaryLabel}</Link>
+      <Link href={primaryHref} className="flex-1 rounded-xl bg-brand py-3 text-center text-sm font-semibold text-white active:scale-[0.98]">{primaryLabel}</Link>
+    </div>
+  );
+}
+
+/** A busy state shown while the Cashfree modal is open or the backend status is being verified. */
+export function PaymentBusyScreen({ label }: { label: string }) {
+  return (
+    <Shell>
+      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-brand/[0.08] text-brand">
+        <svg className="h-8 w-8 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M12 3a9 9 0 1 0 9 9" /></svg>
+      </div>
+      <h1 className="text-xl font-semibold text-ink">{label}</h1>
+      <p className="mt-1.5 text-sm text-ink-muted">Please don’t close or refresh this page.</p>
+    </Shell>
+  );
+}
+
+/** PAID — the only screen that claims success, and the only one that mounts PurchaseTracker. */
+export function PaidScreen({ ctx }: { ctx: PaymentCtx }) {
+  return (
+    <Shell>
+      {/* GA4 purchase — PurchaseTracker re-reads the ownership-gated status and fires only on PAID, deduped. */}
+      <PurchaseTracker orderId={ctx.orderId} items={ctx.items} extras={ctx.extras} />
+      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-brand/[0.08] text-brand">
+        <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l4 4L19 7" /></svg>
+      </div>
+      <h1 className="text-xl font-semibold text-ink">Payment successful</h1>
+      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span> · {inr(ctx.amount)} paid</p>
+      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-[13px] text-ink-soft">
+        <p className="font-medium text-ink">What’s next</p>
+        <p className="mt-1">Your payment is confirmed and your order is being processed. You’ll receive an order confirmation shortly; track it anytime from My account.</p>
+      </div>
+      <Actions secondaryHref="/account" secondaryLabel="My account" primaryHref="/categories" primaryLabel="Keep shopping" />
+    </Shell>
+  );
+}
+
+/**
+ * ACTIVE — payment not yet confirmed. Never says "paid". Offers a re-check (focus/return also
+ * re-checks) and a safe way to come back. Does NOT start another payment while unresolved.
+ */
+export function ProcessingScreen({ ctx, onRecheck, rechecking }: { ctx: PaymentCtx; onRecheck: () => void; rechecking: boolean }) {
+  return (
+    <Shell>
+      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-signal-soft text-signal">
+        <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+      </div>
+      <h1 className="text-xl font-semibold text-ink">Payment processing</h1>
+      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span></p>
+      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-[13px] text-ink-soft">
+        <p className="font-medium text-ink">We’re confirming your payment</p>
+        <p className="mt-1">This can take a moment if your bank or UPI app is still finishing up. We’ll update your order as soon as the payment is confirmed — you don’t need to pay again. You can safely leave this page and check My account later.</p>
+      </div>
+      <button onClick={onRecheck} disabled={rechecking} className="mt-5 w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
+        {rechecking ? 'Checking…' : 'Check payment status'}
+      </button>
+      <Link href="/account" className="mt-3 text-[13px] font-medium text-ink-muted underline active:text-brand">Go to My account</Link>
+    </Shell>
+  );
+}
+
+/** TERMINATED / EXPIRED — neutral terminal state. Never claims payment succeeded. */
+export function TerminalScreen({ ctx, expired }: { ctx: PaymentCtx; expired: boolean }) {
+  return (
+    <Shell>
+      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-ink/[0.06] text-ink-muted">
+        <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M15 9l-6 6M9 9l6 6" /></svg>
+      </div>
+      <h1 className="text-xl font-semibold text-ink">{expired ? 'Payment session expired' : 'Order closed'}</h1>
+      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span></p>
+      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-[13px] text-ink-soft">
+        <p className="mt-0">{expired
+          ? 'This payment session is no longer active. If you were charged, it will be reconciled automatically — no action is needed from you. To order again, add the items to your cart and check out.'
+          : 'This order is no longer open for payment. If you were charged, it will be reconciled automatically. To order again, add the items to your cart and check out.'}</p>
+      </div>
+      <Actions secondaryHref="/account" secondaryLabel="My account" primaryHref="/cart" primaryLabel="Back to cart" />
+    </Shell>
+  );
+}
+
+/**
+ * Order created but the backend returned no payment session. SAFE recoverable state — the order
+ * identity is preserved and NOT re-placed. The customer can re-check status (a late session/settlement
+ * may still resolve) or come back via My orders. We never silently create a second order.
+ */
+export function SessionMissingScreen({ ctx, onRecheck, rechecking }: { ctx: PaymentCtx; onRecheck: () => void; rechecking: boolean }) {
+  return (
+    <Shell>
+      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-signal-soft text-signal">
+        <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
+      </div>
+      <h1 className="text-xl font-semibold text-ink">Order reserved — payment not started</h1>
+      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span></p>
+      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-[13px] text-ink-soft">
+        <p className="mt-0">Your order is reserved, but we couldn’t start the online payment just now. <span className="font-medium text-ink">Please don’t place the order again.</span> Check the payment status in a moment, or continue from My account — your order and its total are safe.</p>
+      </div>
+      <button onClick={onRecheck} disabled={rechecking} className="mt-5 w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
+        {rechecking ? 'Checking…' : 'Check payment status'}
+      </button>
+      <Link href="/account" className="mt-3 text-[13px] font-medium text-ink-muted underline active:text-brand">Go to My account</Link>
+    </Shell>
+  );
+}

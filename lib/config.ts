@@ -40,6 +40,14 @@ export const config = {
   indexable: process.env.NEXT_PUBLIC_INDEXABLE === 'true',
   /** GTM container id (empty = analytics off, e.g. staging). GA4/Ads/Merchant tags live inside GTM. */
   gtmId: process.env.NEXT_PUBLIC_GTM_ID ?? '',
+  /**
+   * Cashfree Web SDK mode — selects the SDK environment only. It is NOT a credential: the Cashfree
+   * keys live entirely in the shared backend (which mints the payment session); nothing secret is
+   * ever exposed to the browser. DEFAULT is `sandbox` (safe — no real money) so staging and any
+   * un-configured build can only transact against the sandbox. A production deployment must set
+   * `NEXT_PUBLIC_CASHFREE_MODE=production` explicitly; any other/unset value stays `sandbox`.
+   */
+  cashfreeMode: (process.env.NEXT_PUBLIC_CASHFREE_MODE === 'production' ? 'production' : 'sandbox') as 'production' | 'sandbox',
 };
 
 /** Organization/brand identity — powers Organization + LocalBusiness schema, OG, footer. */

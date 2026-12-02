@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@cashfreepayments/cashfree-js": "^1.0.7",
     "meilisearch": "^0.41.0",
     "next": "14.2.5",
     "react": "18.3.1",
