@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { track, type AnalyticsItem } from './gtm';
+import { track, type AnalyticsItem, type EcommerceExtras, type ConsentState } from './gtm';
 import type { CartLine } from './cart-types';
 
 /**
@@ -75,41 +75,44 @@ export function firePurchaseIfPaid(args: {
   status: PaymentStatusResp | null | undefined;
   orderId: string;
   items: AnalyticsItem[];
-  value: number;
+  extras?: EcommerceExtras; // shipping/tax/coupon — value is computed from items (Σ price×qty)
 }): boolean {
   if (!purchaseEligible(args.status)) return false;
   if (!args.orderId || wasPurchaseFired(args.orderId)) return false;
   markPurchaseFired(args.orderId);
-  track.purchase(args.orderId, args.items, args.value);
+  track.purchase(args.orderId, args.items, args.extras);
   return true;
 }
 
 /* ----------------------------------------------- consent (Consent Mode v2) ----------------------- */
 
-export type ConsentChoice = 'granted' | 'denied' | null;
-
-/** The customer's stored choice, if any. Default (no choice) is null → banner shown, consent DENIED. */
-export function readStoredConsent(): ConsentChoice {
+/**
+ * The customer's stored choice, if any. Default (no choice) is null → banner shown, consent DENIED.
+ * Accepts the current JSON shape and the legacy 'granted'/'denied' strings (older grants, where both
+ * analytics and ads moved together).
+ */
+export function readStoredConsent(): ConsentState | null {
   try {
     const v = localStorage.getItem('akt_consent');
-    return v === 'granted' || v === 'denied' ? v : null;
+    if (!v) return null;
+    if (v === 'granted') return { analytics: true, ads: true };
+    if (v === 'denied') return { analytics: false, ads: false };
+    const p = JSON.parse(v) as Partial<ConsentState>;
+    if (typeof p?.analytics === 'boolean' && typeof p?.ads === 'boolean') return { analytics: p.analytics, ads: p.ads };
+    return null;
   } catch {
     return null;
   }
 }
 
 /** Re-apply a previously stored choice to Consent Mode on load (so the choice persists across visits). */
-export function applyStoredConsent(): ConsentChoice {
+export function applyStoredConsent(): ConsentState | null {
   const choice = readStoredConsent();
   if (!choice) return null;
-  const w = window as unknown as { gtag?: (...a: unknown[]) => void; dataLayer?: unknown[] };
-  const state = choice;
-  w.gtag?.('consent', 'update', {
-    ad_storage: state,
-    ad_user_data: state,
-    ad_personalization: state,
-    analytics_storage: state,
-  });
+  const analytics = choice.analytics ? 'granted' : 'denied';
+  const ads = choice.ads ? 'granted' : 'denied';
+  const w = window as unknown as { gtag?: (...a: unknown[]) => void };
+  w.gtag?.('consent', 'update', { ad_storage: ads, ad_user_data: ads, ad_personalization: ads, analytics_storage: analytics });
   return choice;
 }
 

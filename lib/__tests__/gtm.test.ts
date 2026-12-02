@@ -46,16 +46,39 @@ describe('GA4 event payloads (lib/gtm track.*)', () => {
     expect((last().ecommerce as any).items[0].item_id).toBe('8853');
   });
 
-  it('view_cart / begin_checkout — value is the passed grand total', () => {
-    track.viewCart([item], 227);
-    expect(last()).toMatchObject({ event: 'view_cart', ecommerce: { currency: 'INR', value: 227 } });
-    track.beginCheckout([item], 811);
-    expect(last()).toMatchObject({ event: 'begin_checkout', ecommerce: { currency: 'INR', value: 811 } });
+  it('view_cart — value = Σ price×qty (69×2), no shipping/tax', () => {
+    track.viewCart([item]);
+    const e = last().ecommerce as any;
+    expect(last().event).toBe('view_cart');
+    expect(e.value).toBe(138);
+    expect(e.shipping).toBeUndefined();
+    expect(e.tax).toBeUndefined();
   });
 
-  it('purchase — transaction_id + value + items', () => {
-    track.purchase('1700000001', [item], 811);
-    expect(last()).toMatchObject({ event: 'purchase', ecommerce: { transaction_id: '1700000001', currency: 'INR', value: 811 } });
+  it('begin_checkout — value = Σ price×qty; shipping/tax/coupon SEPARATE (never folded into value)', () => {
+    track.beginCheckout([item], { shipping: 99, tax: 10, coupon: 'AKTREW2K' });
+    const e = last().ecommerce as any;
+    expect(e.value).toBe(138); // 69×2 — NOT 138+99+10
+    expect(e.shipping).toBe(99);
+    expect(e.tax).toBe(10);
+    expect(e.coupon).toBe('AKTREW2K');
+  });
+
+  it('purchase — value = Σ price×qty; transaction_id + shipping + tax separate', () => {
+    track.purchase('1700000001', [item], { shipping: 99, tax: 10 });
+    const e = last().ecommerce as any;
+    expect(e.transaction_id).toBe('1700000001');
+    expect(e.value).toBe(138);
+    expect(e.shipping).toBe(99);
+    expect(e.tax).toBe(10);
+  });
+
+  it("the ₹69 items + ₹99 delivery case → value 69, shipping 99 (NOT 168)", () => {
+    track.beginCheckout([{ item_id: '1', item_name: 'P', price: 69, quantity: 1 }], { shipping: 99 });
+    const e = last().ecommerce as any;
+    expect(e.value).toBe(69);
+    expect(e.shipping).toBe(99);
+    expect(e.value).not.toBe(168);
   });
 
   it('search — term only, no ecommerce block, no PII', () => {
@@ -64,7 +87,7 @@ describe('GA4 event payloads (lib/gtm track.*)', () => {
   });
 
   it('no event payload carries PII keys (email/phone/token/name of a person)', () => {
-    track.viewItem(item); track.addToCart(item); track.purchase('t1', [item], 100); track.search('x');
+    track.viewItem(item); track.addToCart(item); track.purchase('t1', [item], { shipping: 99 }); track.search('x');
     const banned = /email|phone|mobile|token|password|auth|otp|card|customer_name|user_id/i;
     for (const ev of dl()) {
       for (const k of Object.keys(ev)) expect(k).not.toMatch(banned);
@@ -74,19 +97,28 @@ describe('GA4 event payloads (lib/gtm track.*)', () => {
   });
 });
 
-describe('Consent Mode v2 (updateConsent)', () => {
-  it('granted → all four signals granted + persisted', () => {
-    updateConsent(true);
-    const c = (last().consent as any);
-    expect(c).toEqual({ ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted', analytics_storage: 'granted' });
-    expect(store['akt_consent']).toBe('granted');
+describe('Consent Mode v2 (updateConsent) — analytics and ads are SEPARATE', () => {
+  it('accept all → analytics + all three ad signals granted; persisted as JSON', () => {
+    updateConsent({ analytics: true, ads: true });
+    expect(last().consent).toEqual({ ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted', analytics_storage: 'granted' });
+    expect(JSON.parse(store['akt_consent'])).toEqual({ analytics: true, ads: true });
   });
 
-  it('denied → all four signals denied + persisted (never auto-granted)', () => {
-    updateConsent(false);
-    const c = (last().consent as any);
+  it('analytics only → analytics_storage granted but ALL ad signals stay denied (no silent ad grant)', () => {
+    updateConsent({ analytics: true, ads: false });
+    const c = last().consent as any;
+    expect(c.analytics_storage).toBe('granted');
+    expect(c.ad_storage).toBe('denied');
+    expect(c.ad_user_data).toBe('denied');
+    expect(c.ad_personalization).toBe('denied');
+    expect(JSON.parse(store['akt_consent'])).toEqual({ analytics: true, ads: false });
+  });
+
+  it('decline → everything denied (never auto-granted)', () => {
+    updateConsent({ analytics: false, ads: false });
+    const c = last().consent as any;
     expect(c.analytics_storage).toBe('denied');
     expect(c.ad_storage).toBe('denied');
-    expect(store['akt_consent']).toBe('denied');
+    expect(JSON.parse(store['akt_consent'])).toEqual({ analytics: false, ads: false });
   });
 });

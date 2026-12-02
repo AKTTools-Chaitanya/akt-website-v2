@@ -14,10 +14,10 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigi
 export default function CartPage() {
   const { items, subtotal, summary, ready, mode, syncing, setQty, remove } = useCart();
 
-  // GA4 view_cart — once per page view, when the cart is loaded and non-empty.
+  // GA4 view_cart — once per page view, when the cart is loaded and non-empty. value = Σ price×qty
+  // (computed inside track.viewCart); the cart carries no shipping.
   useTrackOnce(ready && items.length > 0, () => {
-    const value = summary?.totals ? summary.totals.grand_paise / 100 : subtotal;
-    track.viewCart(items.map(itemFromCartItem), value);
+    track.viewCart(items.map(itemFromCartItem));
   });
 
   // GA4 remove_from_cart — the full line is removed (quantity = its current qty).

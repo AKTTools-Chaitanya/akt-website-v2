@@ -62,53 +62,62 @@ describe('firePurchaseIfPaid — fires once on PAID, deduped across refresh/navi
   const items = [{ item_id: '8853', item_name: 'Solder', price: 69, quantity: 2 }];
   const paid: PaymentStatusResp = { ok: true, data: { order_status: 'PAID', paid: true } };
 
-  it('fires purchase exactly once for a PAID order, then dedups', () => {
-    const fired1 = firePurchaseIfPaid({ status: paid, orderId: '1700000001', items, value: 138 });
+  it('fires purchase once; value = Σ price×qty (138), shipping/tax separate; then dedups', () => {
+    const fired1 = firePurchaseIfPaid({ status: paid, orderId: '1700000001', items, extras: { shipping: 99, tax: 10 } });
     expect(fired1).toBe(true);
     const purchases = dl().filter((e) => e.event === 'purchase');
     expect(purchases).toHaveLength(1);
-    expect((purchases[0].ecommerce as any).transaction_id).toBe('1700000001');
+    const e = purchases[0].ecommerce as any;
+    expect(e.transaction_id).toBe('1700000001');
+    expect(e.value).toBe(138); // 69×2, NOT 138+99+10
+    expect(e.shipping).toBe(99);
+    expect(e.tax).toBe(10);
     expect(wasPurchaseFired('1700000001')).toBe(true);
 
     // Simulate a refresh/navigation: the persisted mark blocks a second send.
-    const fired2 = firePurchaseIfPaid({ status: paid, orderId: '1700000001', items, value: 138 });
+    const fired2 = firePurchaseIfPaid({ status: paid, orderId: '1700000001', items, extras: { shipping: 99, tax: 10 } });
     expect(fired2).toBe(false);
     expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(1);
   });
 
   it('never fires for a non-PAID status (ACTIVE/PENDING/TERMINATED/EXPIRED/USER_DROPPED)', () => {
     for (const s of ['ACTIVE', 'PENDING', 'TERMINATED', 'EXPIRED', 'USER_DROPPED']) {
-      const r = firePurchaseIfPaid({ status: { ok: true, data: { order_status: s, paid: false } }, orderId: `o-${s}`, items, value: 100 });
+      const r = firePurchaseIfPaid({ status: { ok: true, data: { order_status: s, paid: false } }, orderId: `o-${s}`, items, extras: {} });
       expect(r).toBe(false);
     }
     expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(0);
   });
 
   it('never fires for an unreadable status', () => {
-    expect(firePurchaseIfPaid({ status: { ok: false }, orderId: 'o-err', items, value: 100 })).toBe(false);
+    expect(firePurchaseIfPaid({ status: { ok: false }, orderId: 'o-err', items, extras: {} })).toBe(false);
     expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(0);
   });
 });
 
-describe('consent defaults + restore', () => {
+describe('consent defaults + restore (granular analytics/ads)', () => {
   it('readStoredConsent is null when the customer has made no choice (→ denied by default)', () => {
     expect(readStoredConsent()).toBeNull();
   });
-  it('reads a stored granted/denied choice', () => {
-    store['akt_consent'] = 'granted';
-    expect(readStoredConsent()).toBe('granted');
-    store['akt_consent'] = 'denied';
-    expect(readStoredConsent()).toBe('denied');
+  it('reads the granular JSON choice, incl. analytics-only', () => {
+    store['akt_consent'] = JSON.stringify({ analytics: true, ads: false });
+    expect(readStoredConsent()).toEqual({ analytics: true, ads: false });
   });
-  it('applyStoredConsent re-applies a prior choice via gtag, or no-ops when none', () => {
+  it('maps legacy "granted"/"denied" strings to both-true / both-false', () => {
+    store['akt_consent'] = 'granted';
+    expect(readStoredConsent()).toEqual({ analytics: true, ads: true });
+    store['akt_consent'] = 'denied';
+    expect(readStoredConsent()).toEqual({ analytics: false, ads: false });
+  });
+  it('applyStoredConsent re-applies a prior choice via gtag (analytics granted, ads denied), or no-ops when none', () => {
     const calls: unknown[][] = [];
     (globalThis as any).window.gtag = (...a: unknown[]) => calls.push(a);
     expect(applyStoredConsent()).toBeNull(); // no choice → nothing applied
     expect(calls).toHaveLength(0);
-    store['akt_consent'] = 'granted';
-    expect(applyStoredConsent()).toBe('granted');
+    store['akt_consent'] = JSON.stringify({ analytics: true, ads: false });
+    expect(applyStoredConsent()).toEqual({ analytics: true, ads: false });
     expect(calls[0][0]).toBe('consent');
     expect(calls[0][1]).toBe('update');
     expect((calls[0][2] as any).analytics_storage).toBe('granted');
+    expect((calls[0][2] as any).ad_storage).toBe('denied');
   });
 });

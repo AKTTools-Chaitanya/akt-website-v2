@@ -28,8 +28,7 @@ export function CartDrawer() {
     if (!drawerOpen) { firedForOpen.current = false; return; }
     if (!firedForOpen.current && items.length > 0) {
       firedForOpen.current = true;
-      const value = summary?.totals ? summary.totals.grand_paise / 100 : subtotal;
-      track.viewCart(items.map(itemFromCartItem), value);
+      track.viewCart(items.map(itemFromCartItem)); // value = Σ price×qty (computed in track.viewCart)
     }
   }, [drawerOpen, items, subtotal, summary]);
 

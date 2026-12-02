@@ -7,7 +7,7 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { mediaUrl } from '@/lib/media';
 import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
 import { PurchaseTracker } from '@/components/PurchaseTracker';
-import { track, type AnalyticsItem } from '@/lib/gtm';
+import { track, type AnalyticsItem, type EcommerceExtras } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import type { Address } from '@/lib/addresses-api';
 import type { CheckoutSummary } from '@/lib/cart-types';
@@ -36,11 +36,16 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
   const [placeErr, setPlaceErr] = useState('');
-  const [placed, setPlaced] = useState<{ order_id: string; amount: number; items: AnalyticsItem[]; value: number } | null>(null);
+  const [placed, setPlaced] = useState<{ order_id: string; amount: number; items: AnalyticsItem[]; extras: EcommerceExtras } | null>(null);
 
   // GA4 begin_checkout — once per checkout entry, when the server summary first resolves with items.
+  // value = Σ item price×qty (in track.beginCheckout); shipping/tax/coupon travel separately.
   useTrackOnce(!!summary && summary.items.length > 0, () => {
-    track.beginCheckout(summary!.items.map(itemFromCartLine), summary!.totals.grand_paise / 100);
+    track.beginCheckout(summary!.items.map(itemFromCartLine), {
+      shipping: summary!.totals.shipping_paise / 100,
+      tax: summary!.totals.tax_paise / 100,
+      coupon: summary!.coupon?.code ?? undefined,
+    });
   });
   const [idemKey] = useState(() => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`));
 
@@ -89,17 +94,20 @@ export default function CheckoutPage() {
       else setPlaceErr(j.message || 'Could not place the order.');
       return;
     }
-    // Capture the item set + server grand total NOW (the cart clears after placing) — used by the
-    // purchase event, which only fires once the backend confirms PAID.
+    // Capture the item set + shipping/tax/coupon NOW (the cart clears after placing) — used by the
+    // purchase event, which only fires once the backend confirms PAID. value = Σ item price×qty.
     setPlaced({
       order_id: j.data.order_id,
       amount: j.data.payable.amount_paise / 100,
       items: (summary?.items ?? []).map(itemFromCartLine),
-      value: summary?.totals ? summary.totals.grand_paise / 100 : j.data.payable.amount_paise / 100,
+      extras: {
+        ...(summary?.totals ? { shipping: summary.totals.shipping_paise / 100, tax: summary.totals.tax_paise / 100 } : {}),
+        ...(summary?.coupon?.code ? { coupon: summary.coupon.code } : {}),
+      },
     });
   }
 
-  if (placed) return <SuccessScreen orderId={placed.order_id} amount={placed.amount} items={placed.items} value={placed.value} />;
+  if (placed) return <SuccessScreen orderId={placed.order_id} amount={placed.amount} items={placed.items} extras={placed.extras} />;
   if (ready && mode !== 'server') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Sign in to continue to a secure checkout.</p><button onClick={openLogin} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">Sign in</button></Gate>;
   if (ready && mode === 'server' && cart && cart.count === 0) return <Gate title="Checkout"><p className="text-sm text-ink-muted">Your cart is empty.</p><Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white">Browse parts</Link></Gate>;
   if (loading) return <CheckoutSkeleton />;
@@ -263,11 +271,11 @@ function Gate({ title, children }: { title: string; children: React.ReactNode })
 }
 function Secure() { return (<svg className="h-4 w-4 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>); }
 
-function SuccessScreen({ orderId, amount, items, value }: { orderId: string; amount: number; items: AnalyticsItem[]; value: number }) {
+function SuccessScreen({ orderId, amount, items, extras }: { orderId: string; amount: number; items: AnalyticsItem[]; extras: EcommerceExtras }) {
   return (
     <div className="mx-auto flex max-w-md flex-col items-center px-4 py-16 text-center">
       {/* GA4 purchase — fires only on backend-confirmed PAID, deduped by order id. Reserved/unpaid → nothing. */}
-      <PurchaseTracker orderId={orderId} items={items} value={value} />
+      <PurchaseTracker orderId={orderId} items={items} extras={extras} />
       <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-brand/[0.08] text-brand">
         <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l4 4L19 7" /></svg>
       </div>
