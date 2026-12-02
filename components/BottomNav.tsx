@@ -5,10 +5,9 @@ import { usePathname } from 'next/navigation';
 
 /** Mobile-only sticky bottom navigation — one-tap shortcuts to the core destinations. */
 const ITEMS = [
+  { href: '/categories', label: 'Categories', icon: 'grid' },
   { href: '/', label: 'Home', icon: 'home' },
-  { href: '/search', label: 'Categories', icon: 'grid' },
   { href: '/search', label: 'Search', icon: 'search' },
-  { href: '/wishlist', label: 'Wishlist', icon: 'heart' },
   { href: '/account', label: 'Account', icon: 'user' },
 ] as const;
 
@@ -23,7 +22,7 @@ export function BottomNav() {
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-surface-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
     >
-      <ul className="grid grid-cols-5">
+      <ul className="grid grid-cols-4">
         {ITEMS.map((it) => (
           <li key={it.label}>
             <Link href={it.href} className="flex h-14 flex-col items-center justify-center gap-1 text-ink-soft transition active:text-brand">

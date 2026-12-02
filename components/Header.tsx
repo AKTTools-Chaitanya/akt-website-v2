@@ -24,7 +24,6 @@ export function Header() {
 
         <nav className="flex shrink-0 items-center gap-1 sm:gap-2">
           <AccountButton />
-          <IconLink href="/wishlist" label="Wishlist" icon={<HeartIcon className="h-5 w-5" />} />
           <CartCount />
         </nav>
       </div>
@@ -37,15 +36,3 @@ export function Header() {
   );
 }
 
-function IconLink({ href, label, icon }: { href: string; label: string; icon: React.ReactNode }) {
-  return (
-    <Link href={href} aria-label={label} className="flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-ink-soft transition hover:text-brand">
-      {icon}
-      <span className="hidden text-[10px] font-medium sm:block">{label}</span>
-    </Link>
-  );
-}
-
-function HeartIcon({ className }: { className?: string }) {
-  return (<svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><path d="M20.8 6.6a5 5 0 0 0-8.8-2.2A5 5 0 0 0 3.2 6.6c0 4.4 8.8 10 8.8 10s8.8-5.6 8.8-10Z" /></svg>);
-}

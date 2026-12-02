@@ -27,8 +27,8 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
   {
     heading: 'Help & support',
     links: [
-      { label: 'Track order', href: '/account/orders' },
-      { label: 'Bulk orders', href: '/account/orders' },
+      { label: 'My account', href: '/account' },
+      { label: 'Bulk orders', href: '/contact-us' },
       { label: 'Repair guide', href: '/contact-us' },
       { label: 'Privacy policy', href: '/privacy-policy' },
       { label: 'Contact us', href: '/contact-us' },
