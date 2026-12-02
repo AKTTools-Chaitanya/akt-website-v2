@@ -1,0 +1,83 @@
+import { z } from 'zod';
+import { NextResponse } from 'next/server';
+
+/**
+ * One place to validate untrusted input at the BFF boundary. Every /api route that
+ * takes a body parses it through a Zod schema here before it reaches the money service —
+ * so malformed/hostile input is rejected early with a clean 422, and downstream code
+ * receives typed, trusted values.
+ *
+ * NOTE: this is input-shape validation only. Prices, stock, discounts, wallet and totals
+ * are ALWAYS recomputed server-side in storefront_v2 — the BFF never trusts client money.
+ */
+
+/** Parse `data` with `schema`. Returns a typed value or a ready-to-return 422 response. */
+export function parse<T extends z.ZodTypeAny>(
+  schema: T,
+  data: unknown
+): { ok: true; value: z.infer<T> } | { ok: false; response: NextResponse } {
+  const r = schema.safeParse(data);
+  if (r.success) return { ok: true, value: r.data };
+  const first = r.error.issues[0];
+  return {
+    ok: false,
+    response: NextResponse.json(
+      { ok: false, code: 'invalid_input', message: first?.message ?? 'Invalid input', field: first?.path?.join('.') },
+      { status: 422 }
+    ),
+  };
+}
+
+/* ------------------------------- shared field schemas ------------------------------- */
+
+export const phoneSchema = z
+  .string()
+  .transform((s) => s.replace(/\D+/g, ''))
+  .refine((s) => /^[6-9]\d{9}$/.test(s.length > 10 ? s.slice(-10) : s), 'Enter a valid 10-digit mobile number.')
+  .transform((s) => (s.length > 10 ? s.slice(-10) : s));
+
+export const otpSchema = z.string().regex(/^\d{4,8}$/, 'Enter the OTP sent to your phone.');
+
+export const positiveIntSchema = z.number().int().positive();
+
+/* ------------------------------- route body schemas ------------------------------- */
+
+export const sendOtpBody = z.object({ phone: phoneSchema });
+export const verifyOtpBody = z.object({ phone: phoneSchema, otp: otpSchema });
+
+// Email-gate completion (new customer / no email on file). The backend remembers the prior OTP
+// verification for a short window, so this step carries no OTP code — only phone + email.
+export const emailSchema = z.string().trim().toLowerCase().email('Enter a valid email address.').max(190);
+export const completeEmailBody = z.object({ phone: phoneSchema, email: emailSchema });
+
+// Cart (P5.1) — client sends product + qty ONLY; never price.
+export const addToCartBody = z.object({
+  pid: positiveIntSchema,
+  qty: z.number().int().min(1).max(9999),
+});
+export const updateCartBody = z.object({ qty: z.number().int().min(0).max(9999) });
+export const applyCouponBody = z.object({ code: z.string().trim().min(1).max(64) });
+export const removeCouponBody = z.object({ used_coupon_id: z.union([z.string(), z.number()]).transform(String).refine((s) => s.length > 0, 'Missing coupon reference.') });
+
+// Place order (P5B). The browser sends a SELECTION only — never a price. `total`/`shippingrate` are
+// read back from the server at submit time. `idempotency_key` is advisory; the stable client_order_ref
+// (per basket) is the real duplicate guard.
+export const placeOrderBody = z.object({
+  address_id: z.union([z.string(), z.number()]).transform(String).refine((s) => s.length > 0, 'Select a delivery address.'),
+  shipping_method: z.string().trim().min(1).max(64),
+  cart_hash: z.string().trim().max(128).optional(),
+  use_wallet: z.boolean().optional().default(false),
+  idempotency_key: z.string().trim().max(128).optional(),
+  gst_number: z.string().trim().max(20).optional(),
+  gst_company: z.string().trim().max(190).optional(),
+});
+
+// Address (P5.3). State is derived server-side from the pincode; the client never sends it.
+export const addressBody = z.object({
+  name: z.string().trim().min(1).max(255),
+  address1: z.string().trim().min(1).max(255),
+  address2: z.string().trim().max(255).optional().default(''),
+  city: z.string().trim().min(1).max(255),
+  pincode: z.string().regex(/^\d{6}$/, 'Enter a valid 6-digit pincode.'),
+  is_default: z.boolean().optional(),
+});

@@ -1,25 +1,52 @@
-import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import Image from 'next/image';
+import type { ReactNode } from 'react';
+import type { Metadata } from 'next';
+import Link from 'next/link';
 import { getProductBySlug } from '@/lib/api';
-import { priceView, formatINR, firstImage, allImages, inStock } from '@/lib/price';
+import { getBrands, getCategoriesMeta } from '@/lib/catalog';
+import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-detail';
+import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl } from '@/lib/config';
 import { buildMetadata, productSchema, breadcrumbSchema } from '@/lib/seo';
 import { JsonLd } from '@/components/JsonLd';
+import { ProductGallery } from '@/components/ProductGallery';
+import { ProductBuyBox } from '@/components/ProductBuyBox';
+import { ProductInfoTabs } from '@/components/ProductInfoTabs';
+import { SpecTable, FeatureList, Prose, BlockList, AttrTable, BuyBoxHighlights } from '@/components/ProductContent';
+import { ProductCard } from '@/components/ProductCard';
 
 type Params = { params: { slug: string } };
 
-// SSR metadata (title/description/canonical/OG/Twitter/robots) via the shared helper.
+async function resolveBrand(brandId: number | null): Promise<{ name: string; slug: string } | null> {
+  if (!brandId) return null;
+  const brands = await getBrands().catch(() => []);
+  const b = brands.find((x) => Number(x.brand_id) === brandId);
+  return b ? { name: b.brand_name, slug: b.slug } : null;
+}
+
+async function resolveCategory(catId: unknown): Promise<{ name: string; href: string } | null> {
+  const id = Number(catId) || 0;
+  if (!id) return null;
+  const cats = await getCategoriesMeta().catch(() => []);
+  const c = cats.find((x) => Number(x.cat_id) === id);
+  return c ? { name: c.cat_name, href: `/product-category/${c.slug}` } : null;
+}
+
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const data = await getProductBySlug(params.slug);
   if (!data) return { title: 'Product not found', robots: { index: false, follow: false } };
   const p = data.product;
+  const view = toProductDetailView(data);
+  const brand = await resolveBrand(view.brandId);
+  const desc = (toPlainText(p.pro_description) || p.pro_name || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const discontinued = Number((p as { status?: unknown }).status) !== 1;
   return buildMetadata({
-    title: p.pro_name,
-    description: (p.pro_short_description || p.pro_name || '').toString().slice(0, 160),
+    title: brand ? `${p.pro_name} — ${brand.name}` : p.pro_name,
+    description: desc,
     path: productUrl(p.pro_url),
-    images: allImages(p.pro_image).slice(0, 4),
+    images: view.gallery.slice(0, 4),
     type: 'product',
+    noindex: discontinued,
   });
 }
 
@@ -28,76 +55,140 @@ export default async function ProductPage({ params }: Params) {
   if (!data) notFound();
 
   const p = data.product;
+  const view = toProductDetailView(data);
   const pv = priceView(p);
-  const images = allImages(p.pro_image);
-  const main = images[0] ?? '';
   const available = inStock(p);
+  const [brand, category] = await Promise.all([
+    resolveBrand(view.brandId),
+    resolveCategory((p as { cat_id?: unknown }).cat_id),
+  ]);
 
-  // Product + Offer (shipping/returns, reviews-ready) and BreadcrumbList structured data.
-  const catName = (p as any).cat as string | undefined;
-  const jsonLd = [
-    productSchema(p),
-    breadcrumbSchema([
-      { name: 'Home', url: '/' },
-      ...(catName ? [{ name: catName, url: '/search?q=' }] : []),
-      { name: p.pro_name, url: productUrl(p.pro_url) },
-    ]),
+  const crumbs = [
+    { name: 'Home', url: '/' },
+    ...(category ? [{ name: category.name, url: category.href }] : []),
+    { name: p.pro_name, url: productUrl(p.pro_url) },
   ];
+  const jsonLd = [
+    productSchema(p, {
+      brandName: brand?.name,
+      specs: view.specs,
+      description: view.description || toPlainText(p.pro_description) || undefined,
+      priceUnavailable: view.priceUnavailable,
+    }),
+    breadcrumbSchema(crumbs),
+  ];
+
+  const cartItem = { id: String(p.pro_id), name: p.pro_name, price: pv.price, image: firstImage(p.pro_image), slug: p.pro_url };
+
+  // Additional-information attributes — only real, present values (never invented).
+  const attrs: PdpSpec[] = [];
+  if (brand) attrs.push({ label: 'Brand', value: brand.name });
+  if (view.categoryPath.length) attrs.push({ label: 'Category', value: view.categoryPath.join(' › ') });
+  if (p.sku) attrs.push({ label: 'SKU', value: String(p.sku) });
+  const weight = Number((p as { weight?: unknown }).weight) || 0;
+  if (weight > 0) attrs.push({ label: 'Weight', value: `${weight} kg` });
+  const dims = ['length', 'width', 'height'].map((k) => Number((p as Record<string, unknown>)[k]) || 0);
+  if (dims.every((n) => n > 0)) attrs.push({ label: 'Dimensions (L×W×H)', value: `${dims[0]} × ${dims[1]} × ${dims[2]} cm` });
+
+  // Tabs — only sections that actually have content.
+  const hasDescription = !!view.description || view.features.length > 0 || view.sections.length > 0;
+  const tabs = [
+    hasDescription && {
+      id: 'description',
+      label: 'Description',
+      content: (
+        <div className="space-y-6">
+          <Prose text={view.description} />
+          {view.features.length > 0 && (
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-ink">Key features</h3>
+              <FeatureList items={view.features} />
+            </div>
+          )}
+          <BlockList blocks={view.sections} />
+        </div>
+      ),
+    },
+    view.specs.length > 0 && { id: 'specifications', label: 'Specifications', content: <SpecTable specs={view.specs} /> },
+    attrs.length > 0 && { id: 'additional', label: 'Additional information', content: <AttrTable rows={attrs} /> },
+  ].filter(Boolean) as { id: string; label: string; content: ReactNode }[];
+
+  const morePreview = view.specs.length > 0 ? <SpecTable specs={view.specs.slice(0, 6)} /> : <FeatureList items={view.features.slice(0, 6)} />;
+  const hasMore = view.specs.length > 0 || view.features.length > 0;
 
   return (
     <div className="container-x py-6 lg:py-10">
       <JsonLd data={jsonLd} />
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-        {/* Gallery (full gallery UX lands in Phase 4; Phase 1 = main image + thumbs) */}
-        <div>
-          <div className="relative aspect-square overflow-hidden rounded-card bg-surface shadow-card">
-            {main ? (
-              <Image
-                src={main}
-                alt={p.pro_name}
-                fill
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                className="object-contain p-4"
-                priority
-              />
+      <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
+        {crumbs.map((c, i) => (
+          <span key={c.url} className="flex items-center gap-1.5">
+            {i > 0 && <span aria-hidden>/</span>}
+            {i === crumbs.length - 1 ? (
+              <span className="text-ink-soft">{c.name}</span>
             ) : (
-              <div className="flex h-full items-center justify-center text-ink-muted">No image</div>
+              <Link href={c.url} className="hover:text-brand">{c.name}</Link>
             )}
-          </div>
-          {images.length > 1 && (
-            <div className="mt-3 flex gap-2 overflow-x-auto">
-              {images.slice(0, 6).map((src, i) => (
-                <div
-                  key={i}
-                  className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-surface-border bg-surface"
-                >
-                  <Image src={src} alt={`${p.pro_name} ${i + 1}`} fill sizes="64px" className="object-contain p-1" />
-                </div>
-              ))}
-            </div>
-          )}
+          </span>
+        ))}
+      </nav>
+
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:gap-12">
+        <div className="lg:sticky lg:top-24 lg:self-start">
+          <ProductGallery images={view.gallery} name={p.pro_name} />
         </div>
 
-        {/* Buy box */}
+        {/* Buy box — grouped, informative, not crowded */}
         <div>
-          <h1 className="text-2xl font-semibold leading-snug tracking-tight lg:text-3xl">
-            {p.pro_name}
-          </h1>
+          <h1 className="text-2xl font-semibold leading-snug tracking-tight lg:text-[28px]">{p.pro_name}</h1>
 
-          <div className="mt-4 flex items-baseline gap-3">
-            <span className="text-3xl font-semibold text-ink">{formatINR(pv.price)}</span>
-            {pv.onSale && (
-              <>
-                <span className="text-lg text-ink-muted line-through">{formatINR(pv.mrp)}</span>
-                <span className="rounded-md bg-brand-50 px-2 py-0.5 text-sm font-medium text-brand-700">
-                  {pv.discountPct}% off
-                </span>
-              </>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
+            {brand && (
+              <Link href={`/product-category/popular-brands/${brand.slug}`} className="font-medium text-ink hover:text-brand">
+                {brand.name}
+              </Link>
             )}
+            {brand && p.sku ? <span aria-hidden className="text-ink-muted">·</span> : null}
+            {p.sku ? <span>SKU {p.sku}</span> : null}
           </div>
-          <p className="mt-1 text-xs text-ink-muted">Inclusive of all taxes</p>
 
+          {/* Price */}
+          {view.priceUnavailable ? (
+            <p className="mt-4 text-lg font-semibold text-ink">Price unavailable — please contact us</p>
+          ) : (
+            <>
+              <div className="mt-4 flex items-baseline gap-3">
+                <span className="text-[32px] font-bold leading-none text-ink">{formatINR(pv.price)}</span>
+                {pv.onSale && (
+                  <>
+                    <span className="text-lg text-ink-muted line-through">{formatINR(pv.mrp)}</span>
+                    <span className="rounded-md bg-brand-50 px-2 py-0.5 text-sm font-semibold text-brand-700">{pv.discountPct}% off</span>
+                  </>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-ink-muted">Inclusive of all taxes</p>
+            </>
+          )}
+
+          {/* Up to three concise highlights (verbatim from product data) */}
+          <BuyBoxHighlights items={view.highlights} />
+
+          {/* Expandable "More product details" — quick spec/feature peek without scrolling */}
+          {hasMore && (
+            <details className="group mt-4 border-t border-surface-border pt-4">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-brand">
+                More product details
+                <svg className="h-4 w-4 transition group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </summary>
+              <div className="mt-3">{morePreview}</div>
+            </details>
+          )}
+
+          <ProductBuyBox item={cartItem} pack={view.pack} available={available} priceUnavailable={view.priceUnavailable} />
+
+          {/* Stock */}
           <div className="mt-4">
             {available ? (
               <span className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
@@ -110,64 +201,45 @@ export default async function ProductPage({ params }: Params) {
             )}
           </div>
 
-          {/* Add-to-cart wiring lands in Phase 5 (reuses api-add-to-cart). Phase 1 = static. */}
-          <div className="mt-6 flex gap-3">
-            <button
-              disabled={!available}
-              className="flex-1 rounded-card bg-brand py-3 font-medium text-white shadow-card transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Add to cart
-            </button>
-            <button className="rounded-card border border-surface-border bg-surface px-5 font-medium text-ink transition hover:shadow-hover">
-              ♥
-            </button>
-          </div>
-
-          {p.sku ? (
-            <p className="mt-4 text-sm text-ink-soft">
-              SKU: <span className="font-medium">{p.sku}</span>
-            </p>
-          ) : null}
-
-          {p.pro_description ? (
-            <div className="mt-8">
-              <h2 className="text-lg font-semibold">Description</h2>
-              <div
-                className="prose mt-2 max-w-none text-sm text-ink-soft"
-                dangerouslySetInnerHTML={{ __html: String(p.pro_description) }}
-              />
-            </div>
-          ) : null}
+          {/* Verified-only reassurance — delivery time is FAQ-stated; no invented shipping cost or return window */}
+          <ul className="mt-6 grid gap-3 rounded-xl border border-surface-border bg-surface p-4 text-[13px] text-ink-soft sm:grid-cols-3">
+            <li className="flex items-center gap-2">
+              <TruckIcon /> Usually ships in 5–7 working days
+            </li>
+            <li className="flex items-center gap-2">
+              <ShieldIcon /> Secure payments
+            </li>
+            <li className="flex items-center gap-2">
+              <ReturnIcon /> <Link href="https://akinfotools.com/refund-policy" className="hover:text-brand">Returns per our policy</Link>
+            </li>
+          </ul>
         </div>
       </div>
 
-      {/* Related products — grid proof (full cards in Phase 3) */}
+      {/* Full-width product information — tabs on desktop, accordions on mobile */}
+      <ProductInfoTabs tabs={tabs} />
+
+      {/* Related — shared ProductCard */}
       {data.related_products?.length > 0 && (
         <section className="mt-14">
-          <h2 className="text-xl font-semibold">Related products</h2>
-          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-            {data.related_products.slice(0, 5).map((rp) => {
-              const rpv = priceView(rp);
-              const img = firstImage(rp.pro_image);
-              return (
-                <a
-                  key={String(rp.pro_id)}
-                  href={productUrl(rp.pro_url)}
-                  className="group rounded-card bg-surface p-3 shadow-card transition hover:shadow-hover"
-                >
-                  <div className="relative aspect-square overflow-hidden rounded-lg bg-surface-alt">
-                    {img && (
-                      <Image src={img} alt={rp.pro_name} fill sizes="20vw" className="object-contain p-2" />
-                    )}
-                  </div>
-                  <p className="mt-2 line-clamp-2 text-sm text-ink">{rp.pro_name}</p>
-                  <p className="mt-1 text-sm font-semibold">{formatINR(rpv.price)}</p>
-                </a>
-              );
-            })}
+          <h2 className="text-xl font-semibold tracking-tight">Related products</h2>
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {data.related_products.slice(0, 5).map((rp) => (
+              <ProductCard key={String(rp.pro_id)} p={rp} />
+            ))}
           </div>
         </section>
       )}
     </div>
   );
+}
+
+function TruckIcon() {
+  return (<svg className="h-4 w-4 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 6h11v9H3zM14 9h4l3 3v3h-7z" /><circle cx="7" cy="18" r="1.6" /><circle cx="17.5" cy="18" r="1.6" /></svg>);
+}
+function ShieldIcon() {
+  return (<svg className="h-4 w-4 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3 5 6v5c0 4.4 3 8 7 10 4-2 7-5.6 7-10V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></svg>);
+}
+function ReturnIcon() {
+  return (<svg className="h-4 w-4 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 7h13a4 4 0 0 1 0 8H8" /><path d="m6 4-3 3 3 3" /></svg>);
 }

@@ -62,7 +62,12 @@ export interface ResolvedListing {
   kind: 'category' | 'subcategory' | 'subsubcategory' | 'brand';
   name: string;
   slug: string;
-  filter: string; // Meili filter fragment
+  filter: string; // Meili filter fragment (retained for the feed/sitemap path only)
+  /** api-app-search listing pins — exactly one is set. The endpoint has cat_id/scat_id/brand_id but
+   *  NO sub-subcategory param, so a sub-subcategory listing pins to its PARENT subcategory (scatId). */
+  catId?: number;
+  scatId?: number;
+  brandId?: number;
   seoTitle?: string;
   seoDescription?: string;
   crumbs: Crumb[];
@@ -81,6 +86,7 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
       kind: 'brand',
       name: b.brand_name,
       slug: b.slug,
+      brandId: Number(b.brand_id) || undefined,
       filter: `brand_slug = "${b.slug}"`,
       seoTitle: `${b.brand_name} — Buy online`,
       crumbs: [
@@ -101,6 +107,7 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
       kind: 'category',
       name: cat.category_name,
       slug: last,
+      catId: Number(cat.category_id) || undefined,
       filter: `cat_slug = "${last}"`,
       seoTitle: meta?.seo_title || `${cat.category_name} — AKTTOOLS`,
       seoDescription: meta?.seo_description,
@@ -119,6 +126,7 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
           kind: 'subcategory',
           name: s.subcategory_name,
           slug: last,
+          scatId: Number(s.subcategory_id) || undefined,
           filter: `scat_slug = "${last}"`,
           seoTitle: `${s.subcategory_name} — ${c.category_name}`,
           crumbs: [
@@ -134,6 +142,8 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
             kind: 'subsubcategory',
             name: ss.subsubcategory_name,
             slug: last,
+            // No sub-subcategory param on api-app-search → pin the PARENT subcategory (closest supported).
+            scatId: Number(s.subcategory_id) || undefined,
             filter: `sscat_slug = "${last}"`,
             seoTitle: `${ss.subsubcategory_name} — ${c.category_name}`,
             crumbs: [

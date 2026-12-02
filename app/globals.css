@@ -12,13 +12,14 @@ html {
 }
 
 body {
-  @apply bg-surface-alt font-sans text-ink antialiased;
+  @apply font-sans text-ink antialiased;
+  background: #FFFFFF; /* white page ground — mirrors the New App (color.bg). Photography carries the warmth. */
 }
 
-/* Headings carry the industrial condensed display face. */
+/* Headings in Lato, matching the New App type scale (letter-spacing tightens with size). */
 h1, h2, h3 {
   font-family: theme('fontFamily.display');
-  letter-spacing: -0.01em;
+  letter-spacing: -0.012em;
 }
 
 /* The black "drama band" — trust strip + footer. The one place black earns its weight; a faint
@@ -36,7 +37,7 @@ h1, h2, h3 {
   top: -60px;
   width: 340px;
   height: 340px;
-  background: radial-gradient(circle, rgba(228, 0, 43, 0.22), transparent 62%);
+  background: radial-gradient(circle, rgba(227, 23, 13, 0.22), transparent 62%);
   pointer-events: none;
 }
 

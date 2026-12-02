@@ -11,8 +11,25 @@ export const config = {
   apiBase: process.env.API_BASE_URL ?? 'https://mrtechnobaba.co.in',
   /** Canonical public origin of this V2 site. */
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://v2.mrtechnobaba.co.in',
-  authCookieName: 'akt_v2_auth',
-  authCookieSecret: process.env.AUTH_COOKIE_SECRET ?? 'dev-only-insecure-secret',
+  // Holds the shared react-api `app_access_token` (Phase 4B.2). Renamed from the old storefront_v2
+  // cookie `akt_v2_auth` at the auth cutover — any stale `akt_v2_auth` cookie is simply ignored.
+  authCookieName: 'akt_app_token',
+  legacyAuthCookieName: 'akt_v2_auth',
+  // F1: NO source-visible fallback here. Empty when unset; the signer (lib/checkout-identity.ts)
+  // allows an explicit dev-only fallback OUTSIDE production and FAILS CLOSED in production when this
+  // is missing/empty/too short — a missing production secret never yields a signed/trusted identity.
+  authCookieSecret: process.env.AUTH_COOKIE_SECRET ?? '',
+  /**
+   * Whether session/device cookies carry `Secure`. Browsers DROP a `Secure` cookie over plain HTTP,
+   * which breaks login on a non-HTTPS origin (localhost / LAN dev) — the confirmed 2026-12-01 defect.
+   * Default: `Secure` ONLY in a production build (HTTPS staging/prod); OFF in development (HTTP
+   * localhost/LAN). A deployment may override explicitly via `COOKIE_SECURE` (trusted SERVER config —
+   * NEVER derived from a browser-supplied `X-Forwarded-Proto`). `httpOnly`/`SameSite`/`Path`/expiry
+   * are unchanged and independent of this — the auth token is never exposed to JS either way.
+   */
+  cookieSecure: process.env.COOKIE_SECURE
+    ? process.env.COOKIE_SECURE === 'true'
+    : process.env.NODE_ENV === 'production',
   /**
    * When true, the API client REFUSES any write endpoint (cart/checkout/auth/address/…) so we
    * can safely point at PROD for read-only catalog development without ever mutating prod data.

@@ -31,6 +31,7 @@ export interface ProductImage {
   pro_id: number | string;
   image?: string;
   pro_image?: string;
+  image_name?: string; // api-product-detail gallery image (already a full URL)
   [key: string]: unknown;
 }
 

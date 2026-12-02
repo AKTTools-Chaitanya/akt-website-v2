@@ -1,16 +1,21 @@
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
+import { Lato } from 'next/font/google';
 import { config, org } from '@/lib/config';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
+import { BottomNav } from '@/components/BottomNav';
+import { CartDrawer } from '@/components/CartDrawer';
+import { LoginModal } from '@/components/LoginModal';
 import { CartProvider } from '@/lib/cart';
+import { AuthModalProvider } from '@/lib/auth-modal';
 import { Analytics, AnalyticsNoScript } from '@/components/Analytics';
 import { JsonLd } from '@/components/JsonLd';
 import { organizationSchema, websiteSchema, localBusinessSchema } from '@/lib/seo';
 import './globals.css';
 
 // Clean, quiet, premium — the UI stays neutral so the red logo is the brand.
-const sans = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-sans', display: 'swap' });
+// Lato — the New App's typeface (400 Regular / 700 Bold / 900 Black), matching src/design-system/tokens.
+const sans = Lato({ subsets: ['latin'], weight: ['400', '700', '900'], variable: '--font-sans', display: 'swap' });
 
 const title = 'AKTTOOLS — Mobile, Laptop & Repair Tools';
 const description =
@@ -46,11 +51,17 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <AnalyticsNoScript />
         <CartProvider>
-          <div className="flex min-h-screen flex-col">
-            <Header />
-            <main className="flex-1 pb-4">{children}</main>
-            <Footer />
-          </div>
+          <AuthModalProvider>
+            <div className="flex min-h-screen flex-col">
+              <Header />
+              <main className="flex-1 pb-4">{children}</main>
+              <Footer />
+              <div className="h-14 sm:hidden" aria-hidden />
+            </div>
+            <BottomNav />
+            <CartDrawer />
+            <LoginModal />
+          </AuthModalProvider>
         </CartProvider>
       </body>
     </html>

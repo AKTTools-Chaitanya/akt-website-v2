@@ -1,8 +1,9 @@
-/** Parse/serialize catalog listing & search URL params, and assemble Meili filters. */
+/** Parse/serialize catalog listing & search URL params for the shared `api-app-search` adapter. */
 
 export interface CatalogParams {
   q: string;
-  brands: string[]; // brand_name values (multi-select)
+  brands: string[]; // brand facet values (multi-select)
+  categories: string[]; // category facet values (multi-select)
   instock: boolean;
   sort: string; // SORT_OPTIONS key
   page: number;
@@ -16,24 +17,21 @@ export function parseCatalogParams(sp: SP): CatalogParams {
     return (Array.isArray(v) ? v[0] : v) ?? '';
   };
   const brandRaw = one('brand');
+  const catRaw = one('category');
   return {
     q: one('q'),
     brands: brandRaw ? brandRaw.split(',').filter(Boolean) : [],
+    categories: catRaw ? catRaw.split(',').filter(Boolean) : [],
     instock: one('instock') === '1',
     sort: one('sort') || 'relevance',
     page: Math.max(1, parseInt(one('page') || '1', 10) || 1),
   };
 }
 
-/** Build the Meili filter array from a base filter (category/brand page) + active facets. */
-export function buildFilter(base: string | undefined, p: CatalogParams): string[] {
-  const parts: string[] = [];
-  if (base) parts.push(base);
-  if (p.brands.length) {
-    parts.push('(' + p.brands.map((b) => `brand_name = "${b.replace(/"/g, '')}"`).join(' OR ') + ')');
-  }
-  if (p.instock) parts.push('in_stock = true');
-  return parts;
+/** True when the user has narrowed a listing (any facet, sort, or page beyond the first). Drives the
+ *  noindex decision so the thousands of filter permutations never become low-value indexed URLs. */
+export function hasActiveRefinement(p: CatalogParams): boolean {
+  return p.brands.length > 0 || p.categories.length > 0 || p.instock || p.page > 1 || (p.sort !== '' && p.sort !== 'relevance');
 }
 
 export function catalogHref(basePath: string, p: CatalogParams, changes: Partial<CatalogParams>): string {
@@ -41,6 +39,7 @@ export function catalogHref(basePath: string, p: CatalogParams, changes: Partial
   const usp = new URLSearchParams();
   if (m.q) usp.set('q', m.q);
   if (m.brands.length) usp.set('brand', m.brands.join(','));
+  if (m.categories.length) usp.set('category', m.categories.join(','));
   if (m.instock) usp.set('instock', '1');
   if (m.sort && m.sort !== 'relevance') usp.set('sort', m.sort);
   if (m.page > 1) usp.set('page', String(m.page));
@@ -48,8 +47,17 @@ export function catalogHref(basePath: string, p: CatalogParams, changes: Partial
   return qs ? `${basePath}?${qs}` : basePath;
 }
 
+/** The cleared state shared by "Clear all" / empty-state links (keeps q + sort, drops facets + page). */
+export const CLEARED_FILTERS: Partial<CatalogParams> = { brands: [], categories: [], instock: false, page: 1 };
+
 /** Toggle a brand facet value and reset to page 1. */
 export function toggleBrand(p: CatalogParams, brand: string): CatalogParams {
   const has = p.brands.includes(brand);
   return { ...p, brands: has ? p.brands.filter((b) => b !== brand) : [...p.brands, brand], page: 1 };
+}
+
+/** Toggle a category facet value and reset to page 1. */
+export function toggleCategory(p: CatalogParams, category: string): CatalogParams {
+  const has = p.categories.includes(category);
+  return { ...p, categories: has ? p.categories.filter((c) => c !== category) : [...p.categories, category], page: 1 };
 }

@@ -1,0 +1,72 @@
+import type { Address } from './addresses-api';
+
+/**
+ * Shared cart/checkout view types, consumed by the react-api adapters and the UI. These describe the
+ * SHAPES the website renders; they are backend-agnostic (the storefront_v2 client that originally
+ * declared them has been removed). Amounts are paise unless a `display.*` field says otherwise.
+ */
+
+export interface CartLine {
+  pid: number;
+  parent_id: number;
+  qty: number;
+  name: string;
+  slug: string;
+  image: string;
+  unit_paise: number;
+  mrp_paise: number;
+  line_total_paise: number;
+  line_gst_paise: number;
+  available: number;
+  in_stock: boolean;
+  low_stock: boolean;
+  min_order: number;
+  max_order: number;
+  jump_value: number;
+  status: number;
+}
+
+export interface CartSummary {
+  items: CartLine[];
+  unavailable: Array<{ pid: number; qty: number; reason: string }>;
+  notices: Array<{ pid: number; from: number; to: number; reason: string }>;
+  totals: {
+    subtotal_paise: number; promo_paise: number; coupon_paise: number; shipping_paise: number;
+    taxable_paise: number; gst_paise: number; goods_paise: number; grand_paise: number;
+    mrp_paise: number; savings_paise: number;
+  };
+  display: { subtotal: number; discount: number; gst: number; shipping: number; grand: number; savings: number };
+  count: number;
+  total_weight: number;
+  cart_hash: string;
+  coupon?: { code: string | null; discount_paise: number; invalidated: boolean };
+  mov: { required_paise: number; met: boolean; shortfall_paise: number };
+}
+
+export interface EligibleCoupon { code: string; type: 'percent' | 'fixed'; value: number; max: number | null; min_order: number }
+
+export interface ShippingOption { id: string; name: string; rate_paise: number; eta: string }
+
+export interface CheckoutSummary {
+  changed: boolean;
+  ready: boolean;
+  reasons: string[];
+  cart_hash: string;
+  items: CartLine[];
+  unavailable: Array<{ pid: number; qty: number; reason: string }>;
+  coupon?: { code: string | null; discount_paise: number; invalidated: boolean };
+  address: Address | null;
+  shipping: ShippingOption | null;
+  gst: { company: string; number: string; valid: boolean };
+  wallet: { available_paise: number; enabled: boolean; applied_paise: number; online_paise: number; combined_enabled: boolean };
+  mov: { required_paise: number; met: boolean; shortfall_paise: number };
+  totals: { subtotal_paise: number; discount_paise: number; shipping_paise: number; tax_paise: number; grand_paise: number };
+  display: { subtotal: number; discount: number; shipping: number; tax: number; grand: number };
+}
+
+export interface PlaceResult {
+  order_id: string;
+  status: string;
+  payable: { amount_paise: number; currency: string };
+  payment: { provider: string; session_id: string | null; pending: boolean };
+}

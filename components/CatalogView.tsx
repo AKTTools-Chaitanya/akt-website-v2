@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { ProductGrid } from './ProductGrid';
 import { Pagination } from './Pagination';
 import { SortSelect } from './SortSelect';
-import { catalogHref, toggleBrand, type CatalogParams } from '@/lib/query';
+import { catalogHref, toggleBrand, toggleCategory, CLEARED_FILTERS, type CatalogParams } from '@/lib/query';
 import type { SearchResult } from '@/lib/search';
 import type { Crumb } from '@/lib/catalog';
 
-/** Shared body for both /search and /product-category/* — grid + facets + sort + pagination. */
+/** Shared body for both /search and /product-category/* — grid + facets + sort + pagination.
+ *  Only the four api-app-search dimensions are surfaced: brand, category, in-stock and sort. */
 export function CatalogView({
   heading,
   crumbs,
@@ -14,6 +15,7 @@ export function CatalogView({
   basePath,
   params,
   showBrandFacet = true,
+  showCategoryFacet = false,
 }: {
   heading: string;
   crumbs?: Crumb[];
@@ -21,10 +23,13 @@ export function CatalogView({
   basePath: string;
   params: CatalogParams;
   showBrandFacet?: boolean;
+  showCategoryFacet?: boolean;
 }) {
   const brandDist = result.facets.brand_name ?? {};
   const brandEntries = Object.entries(brandDist).sort((a, b) => b[1] - a[1]);
-  const filtersActive = params.brands.length > 0 || params.instock;
+  const catDist = result.facets.cat_name ?? {};
+  const catEntries = Object.entries(catDist).sort((a, b) => b[1] - a[1]);
+  const filtersActive = params.brands.length > 0 || params.categories.length > 0 || params.instock;
 
   return (
     <div className="container-x py-6">
@@ -57,7 +62,7 @@ export function CatalogView({
             <h2 className="text-sm font-semibold text-ink">Filters</h2>
             {filtersActive && (
               <Link
-                href={catalogHref(basePath, params, { brands: [], instock: false, page: 1 })}
+                href={catalogHref(basePath, params, CLEARED_FILTERS)}
                 className="text-xs font-medium text-brand-700 hover:underline"
               >
                 Clear all
@@ -108,6 +113,36 @@ export function CatalogView({
               </ul>
             </div>
           )}
+
+          {showCategoryFacet && catEntries.length > 0 && (
+            <div className="mt-6">
+              <h3 className="text-sm font-semibold text-ink">Category</h3>
+              <ul className="mt-3 space-y-1.5">
+                {catEntries.slice(0, 12).map(([name, count]) => {
+                  const active = params.categories.includes(name);
+                  return (
+                    <li key={name}>
+                      <Link
+                        href={catalogHref(basePath, toggleCategory(params, name), {})}
+                        className="flex items-center gap-2 text-sm text-ink-soft hover:text-ink"
+                      >
+                        <span
+                          className={
+                            'flex h-4 w-4 items-center justify-center rounded border text-[10px] transition ' +
+                            (active ? 'border-brand bg-brand text-white' : 'border-surface-border')
+                          }
+                        >
+                          {active ? '✓' : ''}
+                        </span>
+                        <span className="flex-1 truncate">{name}</span>
+                        <span className="text-xs text-ink-muted">{count}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </aside>
 
         {/* Results */}
@@ -123,7 +158,7 @@ export function CatalogView({
               <p className="text-ink-soft">No products found.</p>
               {filtersActive && (
                 <Link
-                  href={catalogHref(basePath, params, { brands: [], instock: false, page: 1 })}
+                  href={catalogHref(basePath, params, CLEARED_FILTERS)}
                   className="mt-2 inline-block text-sm font-medium text-brand-700 hover:underline"
                 >
                   Clear filters
