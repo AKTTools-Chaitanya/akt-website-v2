@@ -8,6 +8,7 @@ import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-de
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl } from '@/lib/config';
 import { buildMetadata, productSchema, breadcrumbSchema } from '@/lib/seo';
+import { seoOverride } from '@/lib/seo-overrides';
 import { JsonLd } from '@/components/JsonLd';
 import { ViewItemTracker } from '@/components/ViewItemTracker';
 import { ProductGallery } from '@/components/ProductGallery';
@@ -41,9 +42,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const brand = await resolveBrand(view.brandId);
   const desc = (toPlainText(p.pro_description) || p.pro_name || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const discontinued = Number((p as { status?: unknown }).status) !== 1;
+  const override = seoOverride(productUrl(p.pro_url)); // Phase-5 hand-written title/description for priority PDPs
   return buildMetadata({
-    title: brand ? `${p.pro_name} — ${brand.name}` : p.pro_name,
-    description: desc,
+    title: override?.title || (brand ? `${p.pro_name} — ${brand.name}` : p.pro_name),
+    description: override?.description || desc,
     path: productUrl(p.pro_url),
     images: view.gallery.slice(0, 4),
     type: 'product',

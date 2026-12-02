@@ -109,7 +109,8 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
       slug: last,
       catId: Number(cat.category_id) || undefined,
       filter: `cat_slug = "${last}"`,
-      seoTitle: meta?.seo_title || `${cat.category_name} — AKTTOOLS`,
+      // No brand suffix here — the layout's title template appends "· AKTTOOLS" (avoids a double brand).
+      seoTitle: meta?.seo_title || cat.category_name,
       seoDescription: meta?.seo_description,
       crumbs: [
         { label: 'Home', href: '/' },
