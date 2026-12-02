@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { useCart, type CartItem } from '@/lib/cart';
+import { track } from '@/lib/gtm';
+import { itemFromCartItem } from '@/lib/analytics';
 
 /**
  * PDP buy box — MOQ-aware quantity stepper + Add to cart, wired to the EXISTING website cart
@@ -31,6 +33,7 @@ export function ProductBuyBox({
   const inc = () => setQty((q) => Math.min(cap, q + pack.jump));
   const onAdd = () => {
     add(item, qty);
+    track.addToCart(itemFromCartItem({ id: item.id, name: item.name, price: item.price, qty }));
     setAdded(true);
     window.setTimeout(() => setAdded(false), 1800);
   };

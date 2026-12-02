@@ -152,7 +152,7 @@ export function CatalogView({
           </div>
 
           {result.hits.length > 0 ? (
-            <ProductGrid products={result.hits} />
+            <ProductGrid products={result.hits} listName={heading} />
           ) : (
             <div className="rounded-card border border-surface-border bg-surface py-20 text-center">
               <p className="text-ink-soft">No products found.</p>

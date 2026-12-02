@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { org } from '@/lib/config';
+import { CookieSettingsButton } from './CookieSettingsButton';
 
 const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] = [
   {
@@ -75,7 +76,10 @@ export function Footer() {
 
       <div className="border-t border-white/10">
         <div className="container-x flex flex-col gap-4 py-6 text-[12px] text-white/45 sm:flex-row sm:items-center sm:justify-between">
-          <span>© {new Date().getFullYear()} Akinfo Tools Private Limited<sup>®</sup>. All rights reserved.</span>
+          <span>
+            © {new Date().getFullYear()} Akinfo Tools Private Limited<sup>®</sup>. All rights reserved.
+            <CookieSettingsButton className="ml-3 underline transition hover:text-white/70" />
+          </span>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <span className="font-medium text-white/60">Secure payments</span>
             <span className="font-mono">VISA · Mastercard · UPI</span>

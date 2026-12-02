@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback, type FormEvent, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { track } from '@/lib/gtm';
 
 interface Suggestion {
   label: string;
@@ -71,7 +72,10 @@ export function SearchAutocomplete({ initialQuery = '' }: { initialQuery?: strin
     e.preventDefault();
     if (active >= 0 && items[active]) return go(items[active].href);
     const term = q.trim();
-    if (term) go(`/search?q=${encodeURIComponent(term)}`);
+    if (term) {
+      track.search(term); // GA4 search — once per real submission (term only, no PII)
+      go(`/search?q=${encodeURIComponent(term)}`);
+    }
   };
 
   const onKeyDown = (e: KeyboardEvent) => {

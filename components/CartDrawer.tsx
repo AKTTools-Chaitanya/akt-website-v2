@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { mediaUrl } from '@/lib/media';
+import { track } from '@/lib/gtm';
+import { itemFromCartItem } from '@/lib/analytics';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -18,6 +20,22 @@ export function CartDrawer() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen, closeDrawer]);
+
+  // GA4 view_cart — once per drawer open, once items are present. Resets on close. A ref latch (not a
+  // was-open flag) avoids the race where the drawer opens a render BEFORE the optimistic add lands.
+  const firedForOpen = useRef(false);
+  useEffect(() => {
+    if (!drawerOpen) { firedForOpen.current = false; return; }
+    if (!firedForOpen.current && items.length > 0) {
+      firedForOpen.current = true;
+      track.viewCart(items.map(itemFromCartItem)); // value = Σ price×qty (computed in track.viewCart)
+    }
+  }, [drawerOpen, items, subtotal, summary]);
+
+  const removeItem = (it: { id: string; name: string; price: number; qty: number }) => {
+    track.removeFromCart(itemFromCartItem(it));
+    remove(it.id);
+  };
 
   return (
     <div
@@ -82,7 +100,7 @@ export function CartDrawer() {
                         </div>
                         <div className="text-right">
                           <div className="text-[13px] font-semibold tabular-nums text-ink">{inr(it.price * it.qty)}</div>
-                          <button onClick={() => remove(it.id)} className="text-[11px] text-ink-muted underline hover:text-brand">Remove</button>
+                          <button onClick={() => removeItem(it)} className="text-[11px] text-ink-muted underline hover:text-brand">Remove</button>
                         </div>
                       </div>
                     </div>

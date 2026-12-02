@@ -40,7 +40,7 @@ export function ProductRail({
       <div className="scrollbar-hide mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1">
         {products.map((p, i) => (
           <div key={String(p.pro_id)} className="w-[44%] shrink-0 snap-start sm:w-[210px]">
-            <ProductCard p={p} badge={getBadge?.(p, i)} />
+            <ProductCard p={p} badge={getBadge?.(p, i)} listName={title} />
           </div>
         ))}
       </div>
