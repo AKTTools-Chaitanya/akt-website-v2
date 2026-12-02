@@ -7,6 +7,7 @@ import { resolveListing, type ResolvedListing } from '@/lib/catalog';
 import { appSearch, SearchUnavailableError } from '@/lib/app-search';
 import { parseCatalogParams, hasActiveRefinement } from '@/lib/query';
 import { buildMetadata, breadcrumbSchema, itemListSchema } from '@/lib/seo';
+import { seoOverride } from '@/lib/seo-overrides';
 import { productUrl } from '@/lib/config';
 import type { SearchResult } from '@/lib/search';
 
@@ -24,12 +25,13 @@ export async function generateMetadata({ params, searchParams }: Params): Promis
   if (!listing) return { title: 'Not found', robots: { index: false, follow: false } };
   const path = '/product-category/' + params.slug.join('/');
   const refined = hasActiveRefinement(parseCatalogParams(searchParams));
+  const override = seoOverride(path); // Phase-5 hand-written title/description for priority pages
   // Canonical ALWAYS points at the clean category URL so refined variants consolidate to it; any
   // refinement (brand/category/in-stock/sort/page>1) is noindex,follow, keeping thousands of low-value
   // filter permutations out of Google while links are still crawled through to products.
   return buildMetadata({
-    title: listing.seoTitle || listing.name,
-    description: listingDescription(listing),
+    title: override?.title || listing.seoTitle || listing.name,
+    description: override?.description || listingDescription(listing),
     path,
     noindex: refined,
   });
@@ -80,7 +82,7 @@ export default async function CategoryPage({ params, searchParams }: Params) {
       {jsonLd.length > 0 && <JsonLd data={jsonLd} />}
       <CatalogView
         heading={listing.name}
-        description={listingDescription(listing)}
+        description={seoOverride(basePath)?.intro || seoOverride(basePath)?.description || listingDescription(listing)}
         crumbs={listing.crumbs}
         result={result}
         basePath={basePath}

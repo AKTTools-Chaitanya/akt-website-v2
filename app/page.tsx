@@ -14,6 +14,7 @@ export const metadata: Metadata = buildMetadata({
   path: '/',
 });
 import { HomeSections } from '@/components/HomeSections';
+import { HomeIntro } from '@/components/HomeIntro';
 import { LearnGrow } from '@/components/LearnGrow';
 import { WhyChoose } from '@/components/WhyChoose';
 import { Newsletter } from '@/components/Newsletter';
@@ -37,6 +38,7 @@ export default async function Home() {
     <>
       <HeroBanner hero={view.hero} />
       <HomeSections sections={view.sections} />
+      <HomeIntro />
       <LearnGrow />
       <WhyChoose />
       <Newsletter />
