@@ -1,16 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { mediaUrl } from '@/lib/media';
 import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
-import { PurchaseTracker } from '@/components/PurchaseTracker';
-import { track, type AnalyticsItem, type EcommerceExtras } from '@/lib/gtm';
+import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
+import { launchCashfreeCheckout } from '@/lib/cashfree-web';
+import { pollOrderOutcome, fetchOrderOutcome, type OrderOutcome } from '@/lib/payment-flow';
+import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import type { Address } from '@/lib/addresses-api';
-import type { CheckoutSummary } from '@/lib/cart-types';
+import type { CheckoutSummary, PlaceResult } from '@/lib/cart-types';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const REASON: Record<string, string> = {
@@ -19,6 +21,9 @@ const REASON: Record<string, string> = {
   mov_not_met: 'Cart is below the minimum order value',
   unavailable_items: 'Some items are no longer available — review your cart',
 };
+
+/** The payment leg's UI state after an order is placed. `outcome` is the backend-authoritative word. */
+type PayState = { ctx: PaymentCtx; phase: 'launching' | 'verifying' | 'session_missing' | 'result'; outcome: OrderOutcome | null };
 
 export default function CheckoutPage() {
   const { mode, ready, summary: cart } = useCart();
@@ -36,7 +41,13 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
   const [placeErr, setPlaceErr] = useState('');
-  const [placed, setPlaced] = useState<{ order_id: string; amount: number; items: AnalyticsItem[]; extras: EcommerceExtras } | null>(null);
+  const [pay, setPay] = useState<PayState | null>(null);
+  const [rechecking, setRechecking] = useState(false);
+  const aliveRef = useRef(true);
+  const payAbortRef = useRef<AbortController | null>(null);
+  const recheckBusyRef = useRef(false);
+  const payRef = useRef<PayState | null>(null);
+  payRef.current = pay;
 
   // GA4 begin_checkout — once per checkout entry, when the server summary first resolves with items.
   // value = Σ item price×qty (in track.beginCheckout); shipping/tax/coupon travel separately.
@@ -76,38 +87,111 @@ export default function CheckoutPage() {
   }, [addressId, needGst, gstNumber, gstCompany, useWallet, cart?.cart_hash]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
+  // Unmount: stop any in-flight poll and block late state writes.
+  useEffect(() => () => { aliveRef.current = false; payAbortRef.current?.abort(); }, []);
+
+  /**
+   * Launch Cashfree, then verify against the backend REGARDLESS of the SDK outcome. The SDK result is
+   * advisory only: a success-looking `paymentDetails`, a `payment_aborted` cancel, a redirect or an
+   * ambiguous/erroring result are all treated the same — poll `/api/payment/status` (the sole PAID
+   * authority) within the 15s UI window. launchCashfreeCheckout never throws. The order is never
+   * terminated here, and no second payment is started while this attempt is unresolved.
+   */
+  const runPayment = useCallback(async (ctx: PaymentCtx, sessionId: string) => {
+    payAbortRef.current?.abort();
+    const controller = new AbortController();
+    payAbortRef.current = controller;
+    setPay({ ctx, phase: 'launching', outcome: null });
+    await launchCashfreeCheckout(sessionId);
+    if (!aliveRef.current || controller.signal.aborted) return;
+    setPay({ ctx, phase: 'verifying', outcome: null });
+    const outcome = await pollOrderOutcome(ctx.orderId, { signal: controller.signal });
+    if (!aliveRef.current || controller.signal.aborted) return;
+    setPay({ ctx, phase: 'result', outcome });
+  }, []);
+
+  /** One ownership-gated status read (used by the result screens and by focus/return). Backend-only. */
+  const recheck = useCallback(async () => {
+    const current = payRef.current;
+    if (!current || recheckBusyRef.current) return;
+    recheckBusyRef.current = true;
+    setRechecking(true);
+    const outcome = await fetchOrderOutcome(current.ctx.orderId);
+    recheckBusyRef.current = false;
+    if (!aliveRef.current) return;
+    setRechecking(false);
+    setPay((p) => (p ? { ...p, phase: 'result', outcome } : p));
+  }, []);
+
+  // Re-verify when the customer returns to the tab (e.g. from the UPI app / bank popup) — but only
+  // while the outcome is non-final. PAID/TERMINATED/EXPIRED are done and never re-polled.
+  useEffect(() => {
+    if (!pay) return;
+    const nonFinal = pay.phase === 'session_missing' || (pay.phase === 'result' && pay.outcome !== 'PAID' && pay.outcome !== 'TERMINATED' && pay.outcome !== 'EXPIRED');
+    if (!nonFinal) return;
+    const onVisible = () => { if (document.visibilityState === 'visible') void recheck(); };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.removeEventListener('focus', onVisible); document.removeEventListener('visibilitychange', onVisible); };
+  }, [pay, recheck]);
+
   async function placeOrder() {
-    if (!addressId || placing) return;
+    if (!addressId || placing || pay) return;
     setPlaceErr(''); setPlacing(true);
-    const r = await fetch('/api/checkout/place', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        idempotency_key: idemKey, address_id: addressId, shipping_method: summary?.shipping?.id ?? 'standard',
-        cart_hash: cart?.cart_hash, use_wallet: useWallet,
-        ...(needGst && gstNumber ? { gst_number: gstNumber, gst_company: gstCompany } : {}),
-      }),
-    });
-    const j = await r.json();
-    setPlacing(false);
-    if (!r.ok || !j.ok) {
-      if (j.code === 'cart_changed') { setPlaceErr('Your cart changed — totals refreshed. Please review.'); loadSummary(); }
-      else setPlaceErr(j.message || 'Could not place the order.');
+    let j: { ok?: boolean; code?: string; message?: string; data?: PlaceResult };
+    try {
+      const r = await fetch('/api/checkout/place', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idempotency_key: idemKey, address_id: addressId, shipping_method: summary?.shipping?.id ?? 'standard',
+          cart_hash: cart?.cart_hash, use_wallet: useWallet,
+          ...(needGst && gstNumber ? { gst_number: gstNumber, gst_company: gstCompany } : {}),
+        }),
+      });
+      j = await r.json();
+      if (!r.ok || !j.ok || !j.data) {
+        setPlacing(false);
+        if (j?.code === 'cart_changed') { setPlaceErr('Your cart changed — totals refreshed. Please review.'); loadSummary(); }
+        else if (j?.code === 'reconcile_required') setPlaceErr(j.message || 'A previous payment is still being reviewed. Please wait a little before trying again — your earlier order is safe.');
+        else setPlaceErr(j?.message || 'Could not place the order.');
+        return;
+      }
+    } catch {
+      setPlacing(false);
+      setPlaceErr('Could not place the order. Please check your connection and try again.');
       return;
     }
+    const d = j.data;
     // Capture the item set + shipping/tax/coupon NOW (the cart clears after placing) — used by the
-    // purchase event, which only fires once the backend confirms PAID. value = Σ item price×qty.
-    setPlaced({
-      order_id: j.data.order_id,
-      amount: j.data.payable.amount_paise / 100,
+    // purchase event, which fires only once the backend confirms PAID. value = Σ item price×qty.
+    const ctx: PaymentCtx = {
+      orderId: d.order_id,
+      amount: d.payable.amount_paise / 100,
       items: (summary?.items ?? []).map(itemFromCartLine),
       extras: {
         ...(summary?.totals ? { shipping: summary.totals.shipping_paise / 100, tax: summary.totals.tax_paise / 100 } : {}),
         ...(summary?.coupon?.code ? { coupon: summary.coupon.code } : {}),
       },
-    });
+    };
+    setPlacing(false);
+    // Already paid — the backend recognised a same-basket duplicate as PAID. Straight to the paid screen.
+    if (d.status === 'PAID') { setPay({ ctx, phase: 'result', outcome: 'PAID' }); return; }
+    // Order created but NO payment session returned → safe recoverable state. Preserve the order
+    // identity; never auto-create another order.
+    if (!d.payment.session_id) { setPay({ ctx, phase: 'session_missing', outcome: null }); return; }
+    // Normal path: open Cashfree and verify with the backend.
+    void runPayment(ctx, d.payment.session_id);
   }
 
-  if (placed) return <SuccessScreen orderId={placed.order_id} amount={placed.amount} items={placed.items} extras={placed.extras} />;
+  if (pay) {
+    if (pay.phase === 'launching') return <PaymentBusyScreen label="Opening secure payment…" />;
+    if (pay.phase === 'verifying') return <PaymentBusyScreen label="Confirming your payment…" />;
+    if (pay.phase === 'session_missing') return <SessionMissingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} />;
+    if (pay.outcome === 'PAID') return <PaidScreen ctx={pay.ctx} />;
+    if (pay.outcome === 'TERMINATED') return <TerminalScreen ctx={pay.ctx} expired={false} />;
+    if (pay.outcome === 'EXPIRED') return <TerminalScreen ctx={pay.ctx} expired />;
+    return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} />; // ACTIVE / UNKNOWN
+  }
   if (ready && mode !== 'server') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Sign in to continue to a secure checkout.</p><button onClick={openLogin} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">Sign in</button></Gate>;
   if (ready && mode === 'server' && cart && cart.count === 0) return <Gate title="Checkout"><p className="text-sm text-ink-muted">Your cart is empty.</p><Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white">Browse parts</Link></Gate>;
   if (loading) return <CheckoutSkeleton />;
@@ -270,28 +354,6 @@ function Gate({ title, children }: { title: string; children: React.ReactNode })
   return (<div className="mx-auto flex max-w-md flex-col items-center px-4 py-20 text-center"><h1 className="text-lg font-semibold text-ink">{title}</h1>{children}</div>);
 }
 function Secure() { return (<svg className="h-4 w-4 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>); }
-
-function SuccessScreen({ orderId, amount, items, extras }: { orderId: string; amount: number; items: AnalyticsItem[]; extras: EcommerceExtras }) {
-  return (
-    <div className="mx-auto flex max-w-md flex-col items-center px-4 py-16 text-center">
-      {/* GA4 purchase — fires only on backend-confirmed PAID, deduped by order id. Reserved/unpaid → nothing. */}
-      <PurchaseTracker orderId={orderId} items={items} extras={extras} />
-      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-brand/[0.08] text-brand">
-        <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l4 4L19 7" /></svg>
-      </div>
-      <h1 className="text-xl font-semibold text-ink">Order placed</h1>
-      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{orderId}</span> · {inr(amount)}</p>
-      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-[13px] text-ink-soft">
-        <p className="font-medium text-ink">What’s next</p>
-        <p className="mt-1">You’ll get an order confirmation shortly. Online payment is being wired in the next release; your order is reserved.</p>
-      </div>
-      <div className="mt-6 flex w-full gap-2">
-        <Link href="/account" className="flex-1 rounded-xl border border-surface-border py-3 text-center text-sm font-semibold text-ink active:border-brand">My account</Link>
-        <Link href="/categories" className="flex-1 rounded-xl bg-brand py-3 text-center text-sm font-semibold text-white active:scale-[0.98]">Keep shopping</Link>
-      </div>
-    </div>
-  );
-}
 
 function CheckoutSkeleton() {
   return (

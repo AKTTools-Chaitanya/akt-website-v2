@@ -62,11 +62,13 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # NEXT_PUBLIC_* are inlined at build time. Staging values: not indexable, staging origin.
+          # NEXT_PUBLIC_* are inlined at build time. Staging values: not indexable, staging origin,
+          # Cashfree SANDBOX (never production payments on staging).
           build-args: |
             NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL || 'https://v2.mrtechnobaba.co.in' }}
             NEXT_PUBLIC_GTM_ID=${{ vars.NEXT_PUBLIC_GTM_ID || 'GTM-W7P4G5S' }}
             NEXT_PUBLIC_INDEXABLE=${{ vars.NEXT_PUBLIC_INDEXABLE || 'false' }}
+            NEXT_PUBLIC_CASHFREE_MODE=${{ vars.NEXT_PUBLIC_CASHFREE_MODE || 'sandbox' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false

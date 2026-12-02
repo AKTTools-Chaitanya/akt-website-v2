@@ -13,9 +13,13 @@ COPY . .
 ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_GTM_ID
 ARG NEXT_PUBLIC_INDEXABLE
+# Cashfree Web SDK environment selector ONLY (never a credential). Defaults to sandbox; a production
+# deploy must set it to `production` explicitly. Keys live in the shared backend, never in the browser.
+ARG NEXT_PUBLIC_CASHFREE_MODE=sandbox
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
     NEXT_PUBLIC_GTM_ID=$NEXT_PUBLIC_GTM_ID \
-    NEXT_PUBLIC_INDEXABLE=$NEXT_PUBLIC_INDEXABLE
+    NEXT_PUBLIC_INDEXABLE=$NEXT_PUBLIC_INDEXABLE \
+    NEXT_PUBLIC_CASHFREE_MODE=$NEXT_PUBLIC_CASHFREE_MODE
 
 RUN npm run build
 

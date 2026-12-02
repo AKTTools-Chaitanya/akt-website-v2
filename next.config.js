@@ -24,7 +24,10 @@ const nextConfig = {
     const scriptSrc =
       "script-src 'self' 'unsafe-inline'" +
       (isDev ? " 'unsafe-eval'" : '') +
-      ' https://www.googletagmanager.com';
+      // GTM + the Cashfree Web SDK loader (sdk.cashfree.com). The SDK needs three Cashfree hosts
+      // across directives: the loader script here, its modal iframe in frame-src, and its hosted
+      // checkout form target in form-action (below). Specific hosts only — no wildcard.
+      ' https://www.googletagmanager.com https://sdk.cashfree.com';
     const csp = [
       "default-src 'self'",
       "img-src 'self' https: data:",
@@ -32,10 +35,13 @@ const nextConfig = {
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
       "connect-src 'self' https:",
-      "frame-src https://payments.cashfree.com https://sandbox.cashfree.com",
+      // Cashfree Web SDK modal iframe (sdk.cashfree.com) + the hosted checkout (payments/sandbox).
+      "frame-src https://sdk.cashfree.com https://payments.cashfree.com https://sandbox.cashfree.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
-      "form-action 'self'",
+      // The SDK posts the checkout form to the Cashfree hosted-session endpoint (sandbox in test,
+      // payments in production); allow exactly those, keeping 'self' for our own forms.
+      "form-action 'self' https://payments.cashfree.com https://sandbox.cashfree.com",
     ].join('; ');
     return [
       {
