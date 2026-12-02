@@ -49,7 +49,7 @@ export function CartDrawer() {
         {items.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
             <p className="text-sm text-ink-muted">Your cart is empty.</p>
-            <Link href="/search" onClick={closeDrawer} className="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
+            <Link href="/categories" onClick={closeDrawer} className="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
               Browse parts
             </Link>
           </div>
