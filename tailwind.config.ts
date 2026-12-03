@@ -64,6 +64,11 @@ const config: Config = {
         // The New App has ONE elevation (elevation.pinned): only the pinned search floats. Cards are
         // flat (hairline borders carry them). Kept for the pinned search block only.
         pinned: '0 4px 12px rgba(42,26,20,0.07)',
+        // `card` / `hover` were referenced across 9+ components but never defined (Tailwind silently
+        // dropped them, so elevation + hover-lift rendered flat — G3.1 D-01b). Defined here with the
+        // same warm ink tint as `pinned`, kept subtle so cards stay hairline-led, not shadow-heavy.
+        card: '0 1px 3px rgba(42,26,20,0.06), 0 1px 2px rgba(42,26,20,0.04)',
+        hover: '0 6px 18px rgba(42,26,20,0.10)',
       },
       maxWidth: {
         container: '1280px',

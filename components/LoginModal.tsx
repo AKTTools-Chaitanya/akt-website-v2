@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuthModal } from '@/lib/auth-modal';
 import { useCart } from '@/lib/cart';
+import { Sheet } from '@/components/ui/Sheet';
 
 type Step = 'phone' | 'otp' | 'email';
 
@@ -48,16 +49,6 @@ export function LoginModal() {
   }, [open]);
 
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
-
-  // Close on Escape.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeLogin();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, closeLogin]);
-
-  if (!open) return null;
 
   async function post(path: string, body: Record<string, string>) {
     const r = await fetch(path, {
@@ -131,72 +122,72 @@ export function LoginModal() {
     : 'Add your email to finish creating your account (used for order invoices).';
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center">
-      <div className="absolute inset-0 bg-ink/40" onClick={closeLogin} />
-      <div className="relative w-full max-w-sm rounded-t-2xl bg-surface p-6 shadow-xl sm:rounded-2xl">
-        <button onClick={closeLogin} aria-label="Close" className="absolute right-4 top-4 text-ink-muted hover:text-ink">
-          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
-        </button>
+    <Sheet open={open} onClose={closeLogin} variant="sheet" labelledBy="login-title" panelClassName="p-6">
+      <button onClick={closeLogin} aria-label="Close" className="absolute right-4 top-4 text-ink-muted hover:text-ink">
+        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
 
-        <h2 className="text-lg font-semibold text-ink">{title}</h2>
-        <p className="mt-1 text-[13px] text-ink-muted">{sub}</p>
+      <h2 id="login-title" className="text-lg font-semibold text-ink">{title}</h2>
+      <p className="mt-1 text-[13px] text-ink-muted">{sub}</p>
 
-        {step === 'phone' && (
-          <form onSubmit={sendOtp} className="mt-5 space-y-3">
-            <div className="flex items-center rounded-lg border border-surface-border focus-within:border-brand">
-              <span className="pl-3 pr-2 text-sm text-ink-muted">+91</span>
-              <input
-                autoFocus inputMode="numeric" value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="10-digit mobile number"
-                className="w-full rounded-r-lg bg-transparent py-3 pr-3 text-sm text-ink outline-none placeholder:text-ink-muted"
-              />
-            </div>
-            {err && <p className="text-[13px] text-danger">{err}</p>}
-            <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-              {busy ? 'Sending…' : 'Send OTP'}
-            </button>
-          </form>
-        )}
-
-        {step === 'otp' && (
-          <form onSubmit={verify} className="mt-5 space-y-3">
+      {step === 'phone' && (
+        <form onSubmit={sendOtp} className="mt-5 space-y-3">
+          <div className="flex items-center rounded-lg border border-surface-border focus-within:border-brand">
+            <span className="pl-3 pr-2 text-sm text-ink-muted" aria-hidden>+91</span>
             <input
-              autoFocus inputMode="numeric" value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\D+/g, ''))}
-              placeholder="Enter OTP"
-              className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-center text-lg tracking-[0.3em] text-ink outline-none focus:border-brand"
+              autoFocus inputMode="numeric" type="tel" value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              aria-label="Mobile number"
+              placeholder="10-digit mobile number"
+              className="w-full rounded-r-lg bg-transparent py-3 pr-3 text-sm text-ink outline-none placeholder:text-ink-muted"
             />
-            {err && <p className="text-[13px] text-danger">{err}</p>}
-            <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-              {busy ? 'Verifying…' : 'Verify & continue'}
-            </button>
-            <div className="flex items-center justify-between text-[13px]">
-              <button type="button" onClick={() => { setStep('phone'); setErr(''); }} className="text-ink-muted hover:text-ink">
-                Change number
-              </button>
-              <button type="button" onClick={resend} disabled={resendIn > 0 || busy} className="text-brand disabled:text-ink-muted">
-                {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend OTP'}
-              </button>
-            </div>
-          </form>
-        )}
+          </div>
+          {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
+          <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+            {busy ? 'Sending…' : 'Send OTP'}
+          </button>
+        </form>
+      )}
 
-        {step === 'email' && (
-          <form onSubmit={completeEmail} className="mt-5 space-y-3">
-            <input
-              autoFocus type="email" inputMode="email" value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-sm text-ink outline-none focus:border-brand"
-            />
-            {err && <p className="text-[13px] text-danger">{err}</p>}
-            <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-              {busy ? 'Finishing…' : 'Finish sign-in'}
+      {step === 'otp' && (
+        <form onSubmit={verify} className="mt-5 space-y-3">
+          <input
+            autoFocus inputMode="numeric" value={otp}
+            onChange={(e) => setOtp(e.target.value.replace(/\D+/g, ''))}
+            aria-label="One-time code (OTP)"
+            placeholder="Enter OTP"
+            className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-center text-lg tracking-[0.3em] text-ink outline-none focus:border-brand"
+          />
+          {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
+          <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+            {busy ? 'Verifying…' : 'Verify & continue'}
+          </button>
+          <div className="flex items-center justify-between text-[13px]">
+            <button type="button" onClick={() => { setStep('phone'); setErr(''); }} className="text-ink-muted hover:text-ink">
+              Change number
             </button>
-          </form>
-        )}
-      </div>
-    </div>
+            <button type="button" onClick={resend} disabled={resendIn > 0 || busy} className="text-brand disabled:text-ink-muted">
+              {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend OTP'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {step === 'email' && (
+        <form onSubmit={completeEmail} className="mt-5 space-y-3">
+          <input
+            autoFocus type="email" inputMode="email" value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            aria-label="Email address"
+            placeholder="you@example.com"
+            className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-sm text-ink outline-none focus:border-brand"
+          />
+          {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
+          <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+            {busy ? 'Finishing…' : 'Finish sign-in'}
+          </button>
+        </form>
+      )}
+    </Sheet>
   );
 }
