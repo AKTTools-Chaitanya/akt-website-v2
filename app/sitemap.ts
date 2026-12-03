@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 import { config, productUrl, categoryUrl, brandUrl } from '@/lib/config';
 import { absoluteUrl } from '@/lib/seo';
 import { getAllProductSlugs } from '@/lib/search';
-import { getBrands, getCategoriesMeta } from '@/lib/catalog';
+import { getBrands, getCategoriesMeta, getCategoryNav } from '@/lib/catalog';
 import { POLICY_LINKS } from '@/lib/legal';
 
 // Rebuild hourly (ISR) so new products enter the sitemap without a redeploy.
@@ -15,10 +15,11 @@ export const revalidate = 3600;
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
-  const [slugs, cats, brands] = await Promise.all([
+  const [slugs, cats, brands, nav] = await Promise.all([
     getAllProductSlugs().catch(() => [] as string[]),
     getCategoriesMeta().catch(() => []),
     getBrands().catch(() => []),
+    getCategoryNav().catch(() => []),
   ]);
 
   const staticPages: MetadataRoute.Sitemap = [
@@ -36,6 +37,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
+  // Subcategory pages at their canonical two-segment path (/product-category/<cat>/<subcat>).
+  // Sub-subcategory pages are intentionally omitted until the `sscat_id` backend filter lands —
+  // they currently resolve to the parent subcategory's product set, so they would be duplicates.
+  const subcategoryPages: MetadataRoute.Sitemap = nav.flatMap((c) =>
+    c.subcategories.map((s) => ({
+      url: absoluteUrl(s.href),
+      lastModified: now,
+      changeFrequency: 'weekly' as const,
+      priority: 0.7,
+    })),
+  );
+
   const brandPages: MetadataRoute.Sitemap = brands.map((b) => ({
     url: absoluteUrl(brandUrl(b.slug)),
     lastModified: now,
@@ -50,5 +63,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
-  return [...staticPages, ...categoryPages, ...brandPages, ...productPages];
+  return [...staticPages, ...categoryPages, ...subcategoryPages, ...brandPages, ...productPages];
 }

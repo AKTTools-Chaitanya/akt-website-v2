@@ -3,13 +3,16 @@ import Image from 'next/image';
 import { CartCount } from './CartCount';
 import { AccountButton } from './AccountButton';
 import { SearchAutocomplete } from './SearchAutocomplete';
+import { CategoryNav } from './CategoryNav';
+import { getCategoryNav } from '@/lib/catalog';
 
 /**
- * Header — matches the New App's home shell: logo + a prominent search, minimal icons. No
- * announcement bar and no category nav row (the New App has neither). The search is the app's
- * pinned search: a warm rounded field, red glyph, with voice/camera affordances.
+ * Header — logo + a prominent search + minimal icons, with a category navigator below: a desktop
+ * mega-menu / mobile drill-down over the shared taxonomy. Server component; the nav tree is fetched
+ * once (cached) and passed to the client CategoryNav.
  */
-export function Header() {
+export async function Header() {
+  const nav = await getCategoryNav().catch(() => []);
   return (
     <header className="sticky top-0 z-40 border-b border-surface-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85">
       <div className="container-x flex items-center gap-3 py-3 sm:gap-5">
@@ -32,7 +35,9 @@ export function Header() {
       <div className="container-x pb-3 sm:hidden">
         <SearchAutocomplete />
       </div>
+
+      {/* Category navigation — desktop mega-menu + mobile/tablet drill-down (one responsive component). */}
+      <CategoryNav items={nav} />
     </header>
   );
 }
-

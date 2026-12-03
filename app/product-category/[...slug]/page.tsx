@@ -23,7 +23,10 @@ function listingDescription(l: ResolvedListing): string {
 export async function generateMetadata({ params, searchParams }: Params): Promise<Metadata> {
   const listing = await resolveListing(params.slug);
   if (!listing) return { title: 'Not found', robots: { index: false, follow: false } };
-  const path = '/product-category/' + params.slug.join('/');
+  // Canonical = the parent-qualified path, regardless of which URL was visited, so a bare
+  // single-segment variant (e.g. /product-category/microscope) consolidates to the canonical
+  // /product-category/<cat>/<subcat> instead of competing as duplicate content.
+  const path = listing.canonicalPath;
   const refined = hasActiveRefinement(parseCatalogParams(searchParams));
   const override = seoOverride(path); // Phase-5 hand-written title/description for priority pages
   // Canonical ALWAYS points at the clean category URL so refined variants consolidate to it; any
@@ -42,7 +45,8 @@ export default async function CategoryPage({ params, searchParams }: Params) {
   if (!listing) notFound();
 
   const p = parseCatalogParams(searchParams);
-  const basePath = '/product-category/' + params.slug.join('/');
+  // Filter/sort/pagination links hang off the canonical path so refinements stay on the canonical URL.
+  const basePath = listing.canonicalPath;
   const isBrand = listing.kind === 'brand';
 
   let result: SearchResult;
@@ -84,6 +88,8 @@ export default async function CategoryPage({ params, searchParams }: Params) {
         heading={listing.name}
         description={seoOverride(basePath)?.intro || seoOverride(basePath)?.description || listingDescription(listing)}
         crumbs={listing.crumbs}
+        subNav={listing.subNav}
+        noteWithin={listing.noteWithin}
         result={result}
         basePath={basePath}
         params={p}

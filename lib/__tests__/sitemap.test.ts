@@ -4,6 +4,17 @@ vi.mock('../search', () => ({ getAllProductSlugs: vi.fn(async () => ['solder-wir
 vi.mock('../catalog', () => ({
   getCategoriesMeta: vi.fn(async () => [{ cat_id: '7', cat_name: 'Mobile Repairing Tools', slug: 'mobile-repairing-tools' }]),
   getBrands: vi.fn(async () => [{ brand_id: '1', brand_name: 'Relife', slug: 'relife' }]),
+  getCategoryNav: vi.fn(async () => [
+    {
+      id: '7',
+      name: 'Mobile Repairing Tools',
+      slug: 'mobile-repairing-tools',
+      href: '/product-category/mobile-repairing-tools',
+      subcategories: [
+        { id: '2', name: 'Microscopes', slug: 'microscope', href: '/product-category/mobile-repairing-tools/microscope' },
+      ],
+    },
+  ]),
 }));
 
 import sitemap from '../../app/sitemap';
@@ -22,6 +33,8 @@ describe('sitemap inclusion / exclusion', () => {
     expect(urls.some((u) => u.endsWith('/privacy-policy'))).toBe(true);
     expect(urls.some((u) => u.includes('/product/details/solder-wire'))).toBe(true);
     expect(urls.some((u) => u.includes('/product-category/mobile-repairing-tools'))).toBe(true);
+    // canonical two-segment subcategory page is now included
+    expect(urls.some((u) => u.endsWith('/product-category/mobile-repairing-tools/microscope'))).toBe(true);
     expect(urls.some((u) => u.includes('/product-category/popular-brands/relife'))).toBe(true);
 
     // excluded — /search is noindex,follow

@@ -1,4 +1,4 @@
-import { config } from './config';
+import { config, taxonomyUrl } from './config';
 
 /**
  * Resolves storefront listing slugs → Meilisearch filters + SEO metadata, using the existing
@@ -56,7 +56,72 @@ async function getCategoryTree(): Promise<TreeCat[]> {
   return d?.data?.categories ?? [];
 }
 
+// ─── Navigation tree (mega-menu + mobile drill-down) ────────────────────────────────────────────
+// The authoritative 3-level tree already drives resolveListing. The browse UI surfaces the TWO levels
+// the shared `api-app-search` can actually filter (category → subcategory, via cat_id/scat_id). The
+// 3rd level (sub-subcategory) is NOT exposed as a browse target here because the endpoint has no
+// `sscat_id` param — surfacing it would imply a filter we can't apply (see the honest `noteWithin`
+// on a directly-visited sub-subcategory page, and the separately-scoped `sscat_id` backend dependency).
+// Ordering is PRESERVED from the API (merchandiser order) — not re-sorted.
+export interface NavSubcategory {
+  id: string;
+  name: string;
+  slug: string;
+  href: string;
+}
+export interface NavCategory {
+  id: string;
+  name: string;
+  slug: string;
+  href: string;
+  subcategories: NavSubcategory[];
+}
+
+export async function getCategoryNav(): Promise<NavCategory[]> {
+  const tree = await getCategoryTree();
+  return tree
+    .filter((c) => c.category_name && c.category_slug)
+    .map((c) => ({
+      id: c.category_id,
+      name: c.category_name,
+      slug: c.category_slug,
+      href: taxonomyUrl(c.category_slug),
+      subcategories: (c.Subcategories ?? [])
+        .filter((s) => s.subcategory_name && s.subcategory_slug)
+        .map((s) => ({
+          id: s.subcategory_id,
+          name: s.subcategory_name,
+          slug: s.subcategory_slug,
+          href: taxonomyUrl(c.category_slug, s.subcategory_slug),
+        })),
+    }));
+}
+
 export type Crumb = { label: string; href: string };
+
+/** A subcategory rail for a category/subcategory listing — the sibling subcategories of the parent
+ *  category, each a correct scat_id-filtered destination. `activeSlug` is highlighted. */
+export type SubNavItem = { name: string; slug: string; href: string };
+export interface SubNav {
+  categoryName: string;
+  /** "/product-category/<cat>" — the "All of <category>" destination. */
+  allHref: string;
+  /** slug of the subcategory currently shown (highlighted), if any. */
+  activeSlug?: string;
+  items: SubNavItem[];
+}
+
+function subNavFor(c: TreeCat, activeSlug?: string): SubNav | undefined {
+  const items = (c.Subcategories ?? [])
+    .filter((s) => s.subcategory_name && s.subcategory_slug)
+    .map((s) => ({
+      name: s.subcategory_name,
+      slug: s.subcategory_slug,
+      href: taxonomyUrl(c.category_slug, s.subcategory_slug),
+    }));
+  if (items.length === 0) return undefined;
+  return { categoryName: c.category_name, allHref: taxonomyUrl(c.category_slug), activeSlug, items };
+}
 
 export interface ResolvedListing {
   kind: 'category' | 'subcategory' | 'subsubcategory' | 'brand';
@@ -71,6 +136,13 @@ export interface ResolvedListing {
   seoTitle?: string;
   seoDescription?: string;
   crumbs: Crumb[];
+  /** The canonical (parent-qualified) path for this listing, regardless of which URL was visited —
+   *  drives the canonical tag + the filter/sort base so duplicate single-segment variants consolidate. */
+  canonicalPath: string;
+  /** Sibling-subcategory rail for category/subcategory pages (undefined for brands / childless cats). */
+  subNav?: SubNav;
+  /** Honest notice on a sub-subcategory page: results are the PARENT subcategory's (no sscat_id filter). */
+  noteWithin?: string;
 }
 
 /** Resolve /product-category/<segments…> → a listing spec. Returns null if the slug is unknown. */
@@ -82,6 +154,7 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
     const brands = await getBrands();
     const b = brands.find((x) => x.slug === segments[1]);
     if (!b) return null;
+    const self = `/product-category/popular-brands/${b.slug}`;
     return {
       kind: 'brand',
       name: b.brand_name,
@@ -89,9 +162,10 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
       brandId: Number(b.brand_id) || undefined,
       filter: `brand_slug = "${b.slug}"`,
       seoTitle: `${b.brand_name} — Buy online`,
+      canonicalPath: self,
       crumbs: [
         { label: 'Home', href: '/' },
-        { label: b.brand_name, href: `/product-category/popular-brands/${b.slug}` },
+        { label: b.brand_name, href: self },
       ],
     };
   }
@@ -103,6 +177,7 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
   const cat = tree.find((c) => c.category_slug === last);
   if (cat) {
     const meta = (await getCategoriesMeta()).find((c) => c.slug === last);
+    const self = taxonomyUrl(last);
     return {
       kind: 'category',
       name: cat.category_name,
@@ -112,17 +187,21 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
       // No brand suffix here — the layout's title template appends "· AKTTOOLS" (avoids a double brand).
       seoTitle: meta?.seo_title || cat.category_name,
       seoDescription: meta?.seo_description,
+      canonicalPath: self,
       crumbs: [
         { label: 'Home', href: '/' },
-        { label: cat.category_name, href: `/product-category/${last}` },
+        { label: cat.category_name, href: self },
       ],
+      subNav: subNavFor(cat),
     };
   }
 
   // Subcategory / sub-subcategory
   for (const c of tree) {
+    const catHref = taxonomyUrl(c.category_slug);
     for (const s of c.Subcategories ?? []) {
       if (s.subcategory_slug === last) {
+        const self = taxonomyUrl(c.category_slug, last);
         return {
           kind: 'subcategory',
           name: s.subcategory_name,
@@ -130,15 +209,19 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
           scatId: Number(s.subcategory_id) || undefined,
           filter: `scat_slug = "${last}"`,
           seoTitle: `${s.subcategory_name} — ${c.category_name}`,
+          canonicalPath: self,
           crumbs: [
             { label: 'Home', href: '/' },
-            { label: c.category_name, href: `/product-category/${c.category_slug}` },
-            { label: s.subcategory_name, href: `/product-category/${last}` },
+            { label: c.category_name, href: catHref },
+            { label: s.subcategory_name, href: self },
           ],
+          subNav: subNavFor(c, last),
         };
       }
       for (const ss of s.Subsubcategories ?? []) {
         if (ss.subsubcategory_slug === last) {
+          const subHref = taxonomyUrl(c.category_slug, s.subcategory_slug);
+          const self = taxonomyUrl(c.category_slug, s.subcategory_slug, last);
           return {
             kind: 'subsubcategory',
             name: ss.subsubcategory_name,
@@ -147,12 +230,17 @@ export async function resolveListing(segments: string[]): Promise<ResolvedListin
             scatId: Number(s.subcategory_id) || undefined,
             filter: `sscat_slug = "${last}"`,
             seoTitle: `${ss.subsubcategory_name} — ${c.category_name}`,
+            canonicalPath: self,
             crumbs: [
               { label: 'Home', href: '/' },
-              { label: c.category_name, href: `/product-category/${c.category_slug}` },
-              { label: s.subcategory_name, href: `/product-category/${s.subcategory_slug}` },
-              { label: ss.subsubcategory_name, href: `/product-category/${last}` },
+              { label: c.category_name, href: catHref },
+              { label: s.subcategory_name, href: subHref },
+              { label: ss.subsubcategory_name, href: self },
             ],
+            // Rail highlights the PARENT subcategory — the level the listing is actually filtered to.
+            subNav: subNavFor(c, s.subcategory_slug),
+            // Honest: the products are the whole parent subcategory, not narrowed to this finer level.
+            noteWithin: `Showing all of ${s.subcategory_name} — “${ss.subsubcategory_name}” is a finer category we’re adding dedicated filtering for soon.`,
           };
         }
       }

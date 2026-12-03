@@ -2,16 +2,22 @@ import Link from 'next/link';
 import { ProductGrid } from './ProductGrid';
 import { Pagination } from './Pagination';
 import { SortSelect } from './SortSelect';
+import { FilterSheet } from './FilterSheet';
+import { SubcategoryRail } from './SubcategoryRail';
 import { catalogHref, toggleBrand, toggleCategory, CLEARED_FILTERS, type CatalogParams } from '@/lib/query';
 import type { SearchResult } from '@/lib/search';
-import type { Crumb } from '@/lib/catalog';
+import type { Crumb, SubNav } from '@/lib/catalog';
 
 /** Shared body for both /search and /product-category/* — grid + facets + sort + pagination.
+ *  ONE responsive implementation: desktop shows a left filter sidebar; below lg the same filters move
+ *  into a bottom-sheet (FilterSheet) behind a "Filters" button so products are not pushed down the page.
  *  Only the four api-app-search dimensions are surfaced: brand, category, in-stock and sort. */
 export function CatalogView({
   heading,
   description,
   crumbs,
+  subNav,
+  noteWithin,
   result,
   basePath,
   params,
@@ -21,6 +27,8 @@ export function CatalogView({
   heading: string;
   description?: string;
   crumbs?: Crumb[];
+  subNav?: SubNav;
+  noteWithin?: string;
   result: SearchResult;
   basePath: string;
   params: CatalogParams;
@@ -58,9 +66,19 @@ export function CatalogView({
       </div>
       {description && <p className="mt-1.5 max-w-3xl text-sm text-ink-muted">{description}</p>}
 
+      {/* Subcategory rail — the responsive equivalent of the New App's subcategory navigation. */}
+      {subNav && <SubcategoryRail subNav={subNav} />}
+
+      {/* Honest notice on a sub-subcategory page: results are the parent subcategory's (no sscat filter). */}
+      {noteWithin && (
+        <p className="mt-3 rounded-lg border border-surface-border bg-surface-alt px-3.5 py-2 text-[13px] text-ink-soft">
+          {noteWithin}
+        </p>
+      )}
+
       <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr] lg:gap-8">
-        {/* Filters */}
-        <aside className="lg:sticky lg:top-20 lg:self-start">
+        {/* Filters — desktop sidebar (≥lg). Below lg these same controls live in the FilterSheet. */}
+        <aside className="hidden lg:sticky lg:top-20 lg:block lg:self-start">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-ink">Filters</h2>
             {filtersActive && (
@@ -150,7 +168,22 @@ export function CatalogView({
 
         {/* Results */}
         <div>
-          <div className="mb-4 flex items-center justify-end">
+          {/* Mobile/tablet toolbar — filters move into the sheet, sort stays inline. */}
+          <div className="mb-4 flex items-center gap-2 lg:hidden">
+            <FilterSheet
+              basePath={basePath}
+              params={params}
+              brandEntries={brandEntries}
+              catEntries={catEntries}
+              showBrandFacet={showBrandFacet}
+              showCategoryFacet={showCategoryFacet}
+            />
+            <div className="ml-auto">
+              <SortSelect basePath={basePath} params={params} />
+            </div>
+          </div>
+          {/* Desktop sort. */}
+          <div className="mb-4 hidden items-center justify-end lg:flex">
             <SortSelect basePath={basePath} params={params} />
           </div>
 
