@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { Sheet } from '@/components/ui/Sheet';
 import type { NavCategory } from '@/lib/catalog';
 
@@ -28,6 +29,10 @@ export function CategoryNav({ items }: { items: NavCategory[] }) {
 function DesktopBar({ items }: { items: NavCategory[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const close = () => setOpenId(null);
+  // The header (and this client component) persists across navigations, so the open mega-panel would
+  // otherwise linger over the destination page. Close it whenever the route changes.
+  const pathname = usePathname();
+  useEffect(() => setOpenId(null), [pathname]);
 
   return (
     <nav
@@ -49,6 +54,7 @@ function DesktopBar({ items }: { items: NavCategory[] }) {
                 href={c.href}
                 aria-haspopup={has || undefined}
                 aria-expanded={has ? open : undefined}
+                onClick={close}
                 onFocus={() => setOpenId(has ? c.id : null)}
                 onKeyDown={(e) => e.key === 'Escape' && close()}
                 className={`flex items-center gap-1 rounded-md px-3 py-2.5 text-[13px] font-medium transition ${
@@ -94,6 +100,9 @@ function MobileTrigger({ items }: { items: NavCategory[] }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<NavCategory | null>(null);
   const closeAll = () => { setOpen(false); setActive(null); };
+  // Close the drill-down drawer on any route change (back/forward included), so it never lingers.
+  const pathname = usePathname();
+  useEffect(() => { setOpen(false); setActive(null); }, [pathname]);
 
   return (
     <div className="container-x lg:hidden">

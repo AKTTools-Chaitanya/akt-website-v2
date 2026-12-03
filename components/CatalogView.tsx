@@ -3,7 +3,7 @@ import { ProductGrid } from './ProductGrid';
 import { Pagination } from './Pagination';
 import { SortSelect } from './SortSelect';
 import { FilterSheet } from './FilterSheet';
-import { SubcategoryRail } from './SubcategoryRail';
+import { SubcategorySidebar, SubcategoryRailMobile } from './SubcategoryRail';
 import { catalogHref, toggleBrand, toggleCategory, CLEARED_FILTERS, type CatalogParams } from '@/lib/query';
 import type { SearchResult } from '@/lib/search';
 import type { Crumb, SubNav } from '@/lib/catalog';
@@ -66,9 +66,6 @@ export function CatalogView({
       </div>
       {description && <p className="mt-1.5 max-w-3xl text-sm text-ink-muted">{description}</p>}
 
-      {/* Subcategory rail — the responsive equivalent of the New App's subcategory navigation. */}
-      {subNav && <SubcategoryRail subNav={subNav} />}
-
       {/* Honest notice on a sub-subcategory page: results are the parent subcategory's (no sscat filter). */}
       {noteWithin && (
         <p className="mt-3 rounded-lg border border-surface-border bg-surface-alt px-3.5 py-2 text-[13px] text-ink-soft">
@@ -76,9 +73,12 @@ export function CatalogView({
         </p>
       )}
 
-      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr] lg:gap-8">
-        {/* Filters — desktop sidebar (≥lg). Below lg these same controls live in the FilterSheet. */}
-        <aside className="hidden lg:sticky lg:top-20 lg:block lg:self-start">
+      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[240px_1fr] lg:gap-8">
+        {/* Left column (≥lg): the established AKT subcategory sidebar, then the filters. Below lg the
+            subcategory rail is horizontal (above the grid) and the filters move into the FilterSheet. */}
+        <aside className="hidden lg:sticky lg:top-20 lg:block lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+          {subNav && <SubcategorySidebar subNav={subNav} />}
+          <div className={subNav ? 'mt-6 border-t border-surface-border pt-6' : ''}>
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-ink">Filters</h2>
             {filtersActive && (
@@ -164,10 +164,14 @@ export function CatalogView({
               </ul>
             </div>
           )}
+          </div>
         </aside>
 
         {/* Results */}
         <div>
+          {/* Mobile/tablet: the subcategory rail is a horizontal image strip above the grid. */}
+          {subNav && <SubcategoryRailMobile subNav={subNav} className="mb-4 lg:hidden" />}
+
           {/* Mobile/tablet toolbar — filters move into the sheet, sort stays inline. */}
           <div className="mb-4 flex items-center gap-2 lg:hidden">
             <FilterSheet

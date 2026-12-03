@@ -8,8 +8,13 @@
 
 html {
   -webkit-text-size-adjust: 100%;
-  scroll-behavior: smooth;
 }
+
+/* NOTE: `scroll-behavior: smooth` is deliberately NOT set globally. On html it makes Next's App
+   Router scroll restoration animate — every forward navigation glides to the top and every Back
+   glides to the saved offset instead of snapping, which read as the Home page "jumping"/behaving
+   unexpectedly between routes. Any intentional in-page smooth scroll must be scoped to its own
+   element and guarded by `@media (prefers-reduced-motion: no-preference)`. */
 
 body {
   @apply font-sans text-ink antialiased;

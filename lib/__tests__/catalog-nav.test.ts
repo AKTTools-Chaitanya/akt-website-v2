@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { getCategoryNav, resolveListing } from '../catalog';
+import { getCategoryNav, resolveListing, withSubcategoryImages } from '../catalog';
+
+// unstable_cache needs no Next request context in these unit tests — pass the fn straight through.
+vi.mock('next/cache', () => ({ unstable_cache: (fn: (...a: unknown[]) => unknown) => fn }));
 
 // Minimal 3-level tree mirroring the real api-categories-relationship shape.
 const TREE = {
@@ -30,13 +33,25 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (url: string) => {
       const u = String(url);
-      const body = u.includes('api-categories-relationship')
-        ? TREE
-        : u.includes('api-brands')
-          ? { data: { brands: [] } }
-          : u.includes('api-categories')
-            ? { data: [] }
-            : { data: {} };
+      const body = u.includes('api-category-subcategories')
+        ? {
+            data: {
+              img_path: 'https://x/cat/',
+              subcategories: [
+                // DESC order + a stray id — proves we consume this ONLY as an id→image map, never for order.
+                { scat_id: '3', scat_name: 'Microscopes', scat_image: 'm.png' },
+                { scat_id: '7', scat_name: 'LCD Screen Separator Machines', scat_image: 's.png' },
+                { scat_id: '999', scat_name: 'Ghost', scat_image: 'ghost.png' },
+              ],
+            },
+          }
+        : u.includes('api-categories-relationship')
+          ? TREE
+          : u.includes('api-brands')
+            ? { data: { brands: [] } }
+            : u.includes('api-categories')
+              ? { data: [] }
+              : { data: {} };
       return { ok: true, json: async () => body } as any;
     }),
   );
@@ -99,5 +114,33 @@ describe('resolveListing — canonical paths, rail, honest 3rd level', () => {
 
   it('unknown slug → null', async () => {
     expect(await resolveListing(['nope-not-real'])).toBeNull();
+  });
+});
+
+describe('subNav ids + withSubcategoryImages — merge by scat_id, preserve merchandiser order', () => {
+  it('subNav carries the category id and each subcategory id (for image matching)', async () => {
+    const l = await resolveListing(['mobile-repairing-tools']);
+    expect(l?.subNav?.categoryId).toBe(5);
+    expect(l?.subNav?.items.map((i) => i.id)).toEqual([7, 3]); // relationship order (not image-endpoint order)
+  });
+
+  it('merges images onto items BY ID while keeping the relationship ordering', async () => {
+    const l = await resolveListing(['mobile-repairing-tools']);
+    const { subNav, hadImages } = await withSubcategoryImages(l!.subNav!);
+    expect(hadImages).toBe(true);
+    // order unchanged: screen-separators (7) then microscope (3) — NOT the image endpoint's order
+    expect(subNav.items.map((i) => i.slug)).toEqual(['screen-separators', 'microscope']);
+    expect(subNav.items.find((i) => i.id === 7)?.image).toBe('https://x/cat/s.png');
+    expect(subNav.items.find((i) => i.id === 3)?.image).toBe('https://x/cat/m.png');
+    // a rail item with no matching image id stays image-less, never borrows another's
+    expect(subNav.items.every((i) => i.image === undefined || i.image.startsWith('https://x/cat/'))).toBe(true);
+  });
+
+  it('reports hadImages=false (and leaves items image-less) when the endpoint yields nothing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ data: { subcategories: [] } }) }) as any));
+    const subNav = { categoryName: 'X', categoryId: 5, allHref: '/product-category/x', items: [{ id: 7, name: 'A', slug: 'a', href: '/x/a' }] };
+    const res = await withSubcategoryImages(subNav);
+    expect(res.hadImages).toBe(false);
+    expect(res.subNav.items[0].image).toBeUndefined();
   });
 });
