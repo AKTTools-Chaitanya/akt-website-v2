@@ -14,10 +14,8 @@ export const metadata: Metadata = buildMetadata({
   path: '/',
 });
 import { HomeSections } from '@/components/HomeSections';
-import { HomeIntro } from '@/components/HomeIntro';
-import { LearnGrow } from '@/components/LearnGrow';
-import { WhyChoose } from '@/components/WhyChoose';
 import { Newsletter } from '@/components/Newsletter';
+import { SeoLinks } from '@/components/SeoLinks';
 import { WhatsAppBar } from '@/components/WhatsAppBar';
 
 /**
@@ -34,14 +32,14 @@ export const revalidate = 120;
 export default async function Home() {
   const view = await getHomeView(); // degrades to an empty section list on any upstream failure
 
+  // Banner → one-row Shop by Category → Shop by Brand → product shelves (HomeSections) → newsletter,
+  // then ALL descriptive / SEO link text at the very bottom (SeoLinks) — never between the sections.
   return (
     <>
       <HeroBanner hero={view.hero} />
       <HomeSections sections={view.sections} />
-      <HomeIntro />
-      <LearnGrow />
-      <WhyChoose />
       <Newsletter />
+      <SeoLinks />
       <WhatsAppBar />
     </>
   );

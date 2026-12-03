@@ -3,16 +3,14 @@ import Image from 'next/image';
 import { CartCount } from './CartCount';
 import { AccountButton } from './AccountButton';
 import { SearchAutocomplete } from './SearchAutocomplete';
-import { CategoryNav } from './CategoryNav';
-import { getCategoryNav } from '@/lib/catalog';
+import { SmartTopNav } from './SmartTopNav';
 
 /**
- * Header — logo + a prominent search + minimal icons, with a category navigator below: a desktop
- * mega-menu / mobile drill-down over the shared taxonomy. Server component; the nav tree is fetched
- * once (cached) and passed to the client CategoryNav.
+ * Header — logo + a prominent search + Account/Cart, with the desktop "smart" top nav below (Home ·
+ * All Categories · Shop by Brand · Track Order · Support, current page hidden). On mobile the bottom
+ * tab bar handles navigation, so the nav bar is desktop-only.
  */
-export async function Header() {
-  const nav = await getCategoryNav().catch(() => []);
+export function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-surface-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85">
       <div className="container-x flex items-center gap-3 py-3 sm:gap-5">
@@ -36,8 +34,8 @@ export async function Header() {
         <SearchAutocomplete />
       </div>
 
-      {/* Category navigation — desktop mega-menu + mobile/tablet drill-down (one responsive component). */}
-      <CategoryNav items={nav} />
+      {/* Desktop smart top nav (hides the current page's own link). Mobile uses the bottom tab bar. */}
+      <SmartTopNav />
     </header>
   );
 }
