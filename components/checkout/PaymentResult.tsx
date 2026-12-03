@@ -76,19 +76,32 @@ export function PaidScreen({ ctx, confirmedPaid }: { ctx: PaymentCtx; confirmedP
  * ACTIVE — payment not yet confirmed. Never says "paid". Offers a re-check (focus/return also
  * re-checks) and a safe way to come back. Does NOT start another payment while unresolved.
  */
-export function ProcessingScreen({ ctx, onRecheck, rechecking }: { ctx: PaymentCtx; onRecheck: () => void; rechecking: boolean }) {
+export function ProcessingScreen({ ctx, onRecheck, rechecking, onContinue }: { ctx: PaymentCtx; onRecheck: () => void; rechecking: boolean; onContinue?: () => void }) {
+  const resumable = !!onContinue; // we hold the session → the order is ACTIVE and can be continued
   return (
     <Shell>
       <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-signal-soft text-signal">
         <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
       </div>
-      <h1 className="text-xl font-semibold text-ink">Payment processing</h1>
-      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span></p>
+      <h1 className="text-xl font-semibold text-ink">{resumable ? 'Finish your payment' : 'Payment processing'}</h1>
+      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span> · {inr(ctx.amount)}</p>
       <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-[13px] text-ink-soft">
-        <p className="font-medium text-ink">We’re confirming your payment</p>
-        <p className="mt-1">This can take a moment if your bank or UPI app is still finishing up. We’ll update your order as soon as the payment is confirmed — you don’t need to pay again. You can safely leave this page and check My account later.</p>
+        {resumable ? (
+          <>
+            <p className="font-medium text-ink">Your order is reserved</p>
+            <p className="mt-1">You left before the payment finished. Your basket, coupon and wallet amount are saved. Continue below to complete <span className="font-medium text-ink">this same order</span> — you won’t be charged twice and no new order is created. If you already paid, we’ll confirm it automatically.</p>
+          </>
+        ) : (
+          <>
+            <p className="font-medium text-ink">We’re confirming your payment</p>
+            <p className="mt-1">This can take a moment if your bank or UPI app is still finishing up. We’ll update your order as soon as the payment is confirmed — you don’t need to pay again. You can safely leave this page and check My account later.</p>
+          </>
+        )}
       </div>
-      <button onClick={onRecheck} disabled={rechecking} className="mt-5 w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
+      {resumable && (
+        <button onClick={onContinue} className="mt-5 w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98]">Continue payment {inr(ctx.amount)}</button>
+      )}
+      <button onClick={onRecheck} disabled={rechecking} className={`${resumable ? 'mt-3 border border-surface-border text-ink active:border-brand' : 'mt-5 bg-brand text-white'} w-full rounded-xl py-3 text-sm font-semibold active:scale-[0.98] disabled:opacity-40`}>
         {rechecking ? 'Checking…' : 'Check payment status'}
       </button>
       <Link href="/account" className="mt-3 text-[13px] font-medium text-ink-muted underline active:text-brand">Go to My account</Link>

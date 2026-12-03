@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { loadMock, checkoutMock } = vi.hoisted(() => ({ loadMock: vi.fn(), checkoutMock: vi.fn() }));
 vi.mock('@cashfreepayments/cashfree-js', () => ({ load: loadMock }));
 
-import { classifySdkResult, cashfreeMode, launchCashfreeCheckout } from '../cashfree-web';
+import { classifySdkResult, cashfreeMode, launchCashfreeCheckout, makeDisappearTracker } from '../cashfree-web';
 
 describe('classifySdkResult — the SDK result is ADVISORY, never a payment verdict', () => {
   it('a user cancel (payment_aborted) is "aborted", not a failure', () => {
@@ -88,5 +88,41 @@ describe('launchCashfreeCheckout — never throws; always returns a normalised o
   it('a checkout() throw becomes sdk_error', async () => {
     checkoutMock.mockRejectedValue(new Error('boom'));
     expect((await launchCashfreeCheckout('sess_123')).kind).toBe('sdk_error');
+  });
+});
+
+describe('makeDisappearTracker — the present→absent modal-close signal (DOM-free, pure)', () => {
+  it('never trips while the element has never appeared', () => {
+    let present = false;
+    const t = makeDisappearTracker(() => present);
+    expect(t.step()).toBe(false);
+    expect(t.step()).toBe(false);
+    expect(t.appeared).toBe(false);
+  });
+
+  it('trips exactly on the transition after it has appeared then been removed', () => {
+    let present = false;
+    const t = makeDisappearTracker(() => present);
+    present = true;  expect(t.step()).toBe(false); // it appeared
+    expect(t.appeared).toBe(true);
+    expect(t.step()).toBe(false);                   // still present
+    present = false; expect(t.step()).toBe(true);   // present -> absent = sheet closed
+  });
+
+  it('counts an element already present at seed time, then removed, as a close', () => {
+    let present = true;
+    const t = makeDisappearTracker(() => present);
+    expect(t.appeared).toBe(true);
+    expect(t.step()).toBe(false);                   // still present
+    present = false; expect(t.step()).toBe(true);   // closed
+  });
+});
+
+describe('launchCashfreeCheckout — off-DOM, the SDK promise alone decides (close-detector never wins)', () => {
+  it('still returns the SDK outcome when there is no document (unit/SSR env)', async () => {
+    loadMock.mockResolvedValue({ checkout: checkoutMock });
+    checkoutMock.mockResolvedValue({ error: { code: 'payment_aborted', type: 'incomplete_request_error' } });
+    const o = await launchCashfreeCheckout('sess_x');
+    expect(o.kind).toBe('aborted'); // not 'closed' — the detector cannot observe without a DOM
   });
 });
