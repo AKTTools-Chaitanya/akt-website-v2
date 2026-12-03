@@ -85,6 +85,16 @@ export function productUrl(slug: string) {
 export function categoryUrl(slug: string) {
   return `/product-category/${slug}`;
 }
+/**
+ * Canonical hierarchical taxonomy URL: `/product-category/<cat>[/<subcat>[/<subsub>]]`. The legacy
+ * storefront canonicalises the full path (e.g. `/product-category/mobile-repairing-tools/microscope`),
+ * so subcategory/sub-subcategory links must carry the parent slugs for SEO parity at cutover — never
+ * a bare subcategory slug. Prefer building these from `resolveListing().crumbs`, which already walks
+ * the authoritative tree; this helper is the single place the path shape is defined.
+ */
+export function taxonomyUrl(...slugs: string[]) {
+  return `/product-category/${slugs.filter(Boolean).map((s) => encodeURIComponent(s)).join('/')}`;
+}
 export function brandUrl(slug: string) {
   return `/product-category/popular-brands/${slug}`;
 }
