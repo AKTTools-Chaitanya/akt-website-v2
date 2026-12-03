@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * Shared modal/sheet primitive — the single accessible dialog the whole site routes through
@@ -135,9 +136,12 @@ export function Sheet({
     restoreRef.current?.focus?.();
   }, [mounted]);
 
-  if (!mounted) return null;
+  if (!mounted || typeof document === 'undefined') return null;
 
-  return (
+  // Portal to <body> so the fixed-position overlay escapes ANY ancestor containing block — a parent
+  // with transform / filter / backdrop-filter (e.g. the sticky, backdrop-blurred Header) would
+  // otherwise trap `position: fixed` to that parent's box instead of the viewport.
+  return createPortal(
     <div className={CONTAINER[variant]} role="presentation">
       <div
         aria-hidden
@@ -157,6 +161,7 @@ export function Sheet({
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
