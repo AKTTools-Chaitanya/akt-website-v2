@@ -35,8 +35,10 @@ export function cashfreeMode(): CashfreeMode {
  *   - `redirect` : resolved with `redirect` → the flow left/returned; VERIFY.
  *   - `unknown`  : resolved with an unrecognised shape → VERIFY.
  *   - `sdk_error`: `load()`/`checkout()` threw or the session was unusable → the SDK never ran; VERIFY anyway.
+ *   - `closed`   : the modal was removed from the DOM (customer closed/left the sheet) before `checkout()`
+ *                  resolved → NOT a verdict, NOT a failure; the order stays ACTIVE/resumable; VERIFY.
  */
-export type SdkOutcomeKind = 'details' | 'aborted' | 'error' | 'redirect' | 'unknown' | 'sdk_error';
+export type SdkOutcomeKind = 'details' | 'aborted' | 'error' | 'redirect' | 'unknown' | 'sdk_error' | 'closed';
 
 export interface SdkOutcome {
   kind: SdkOutcomeKind;
@@ -83,16 +85,85 @@ export function classifySdkResult(result: unknown): SdkOutcome {
  * status regardless of the outcome. `mode` defaults to the configured mode (sandbox unless the build
  * explicitly set production).
  */
+/**
+ * The DOM container the Cashfree v3 `_modal` injects into `document.body` while the sheet is open,
+ * and REMOVES when the sheet closes. [VERIFIED live, 2026-12-03.] Its removal is the reliable
+ * "the sheet closed" signal that does not depend on the `checkout()` promise (a residual hidden
+ * cashfree iframe can linger after close, so the iframe is NOT a close signal — the container is).
+ */
+const MODAL_CONTAINER_ID = 'cashfree-modal-container';
+
+/**
+ * Pure present→absent transition tracker (no DOM dependency, so it is unit-testable). Seed it with a
+ * presence check; call {@link DisappearTracker.step} on each mutation — it returns `true` exactly once,
+ * on the first transition from "has appeared" to "now absent". A never-appeared element never trips it.
+ */
+export interface DisappearTracker { step(): boolean; readonly appeared: boolean; }
+export function makeDisappearTracker(isPresent: () => boolean): DisappearTracker {
+  let appeared = isPresent();
+  return {
+    step(): boolean {
+      const now = isPresent();
+      if (!appeared) { if (now) appeared = true; return false; }
+      return !now; // was present at least once, now gone → the disappearance happened
+    },
+    get appeared() { return appeared; },
+  };
+}
+
+type Cancelable<T> = Promise<T> & { cancel: () => void };
+
+/**
+ * Resolves `{ kind: 'closed' }` once the Cashfree modal container is removed from the DOM — i.e. the
+ * customer closed/left the sheet (the `checkout()` promise is NOT relied on, because the hosted
+ * `_modal` can leave it pending on close). Never rejects. `cancel()` stops observing. In a non-DOM
+ * environment it resolves `{ kind: 'unknown' }` immediately (harmless — the caller verifies the backend).
+ */
+function waitForModalClose(): Cancelable<SdkOutcome> {
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined' || !document.body) {
+    // Off-DOM (SSR / unit tests): never settle, so the SDK promise alone decides the race (original
+    // behaviour). The detector is a browser-only enhancement; it must not win a race it can't observe.
+    return Object.assign(new Promise<SdkOutcome>(() => {}), { cancel() {} });
+  }
+  const tracker = makeDisappearTracker(() => !!document.getElementById(MODAL_CONTAINER_ID));
+  let obs: MutationObserver | null = null;
+  let settle!: (o: SdkOutcome) => void;
+  const p = new Promise<SdkOutcome>((res) => { settle = res; });
+  obs = new MutationObserver(() => { if (tracker.step()) { obs?.disconnect(); obs = null; settle({ kind: 'closed' }); } });
+  obs.observe(document.body, { childList: true, subtree: true });
+  return Object.assign(p, { cancel() { obs?.disconnect(); obs = null; } });
+}
+
+/**
+ * Open the Cashfree modal for a backend-minted payment session and resolve to a normalised
+ * {@link SdkOutcome}. NEVER throws and NEVER decides payment — the caller MUST then poll the backend
+ * status regardless of the outcome.
+ *
+ * ROBUST EXIT: the hosted v3 `checkout({redirectTarget:'_modal'})` promise does **not reliably
+ * resolve when the customer closes the sheet** (verified live 2026-12-03: it can stay pending, which
+ * previously left Checkout stuck on "Opening secure payment…"). So we race the SDK promise against a
+ * DOM close-detector (the modal container being removed). Whichever fires first ends the wait — and
+ * since the caller re-verifies `/api/payment/status` either way, a `closed`/`aborted`/`details`
+ * outcome is only advisory. `mode` defaults to the configured mode.
+ */
 export async function launchCashfreeCheckout(paymentSessionId: string, mode: CashfreeMode = cashfreeMode()): Promise<SdkOutcome> {
   if (!paymentSessionId) return { kind: 'sdk_error', message: 'missing payment session id' };
+  const closed = waitForModalClose();
   try {
     const { load } = await import('@cashfreepayments/cashfree-js');
     const cashfree = await load({ mode });
-    const result = await cashfree.checkout({ paymentSessionId, redirectTarget: '_modal' });
-    return classifySdkResult(result);
+    const sdk: Promise<SdkOutcome> = cashfree
+      .checkout({ paymentSessionId, redirectTarget: '_modal' })
+      .then(classifySdkResult)
+      .catch((err: unknown) => ({ kind: 'sdk_error', message: err instanceof Error ? err.message : 'cashfree sdk error' }) as SdkOutcome);
+    // First of: the SDK resolving (success/cancel/redirect/error) OR the modal being closed by the user.
+    const outcome = await Promise.race([sdk, closed]);
+    return outcome;
   } catch (err) {
-    // Init error, launch error, popup-handling error, or an unusable session — the SDK did not yield
-    // a verdict. This is NOT a payment failure; the backend status is still authoritative.
+    // Init/launch/popup/session error — the SDK did not yield a verdict. NOT a payment failure; the
+    // backend status is still authoritative.
     return { kind: 'sdk_error', message: err instanceof Error ? err.message : 'cashfree sdk error' };
+  } finally {
+    closed.cancel(); // stop observing in every path (SDK won the race, or we threw)
   }
 }

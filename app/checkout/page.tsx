@@ -23,7 +23,7 @@ const REASON: Record<string, string> = {
 };
 
 /** The payment leg's UI state after an order is placed. `outcome` is the backend-authoritative word. */
-type PayState = { ctx: PaymentCtx; phase: 'launching' | 'verifying' | 'session_missing' | 'result'; outcome: OrderOutcome | null };
+type PayState = { ctx: PaymentCtx; phase: 'launching' | 'verifying' | 'session_missing' | 'result'; outcome: OrderOutcome | null; sessionId?: string };
 
 export default function CheckoutPage() {
   const { mode, ready, summary: cart } = useCart();
@@ -88,7 +88,11 @@ export default function CheckoutPage() {
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
   // Unmount: stop any in-flight poll and block late state writes.
-  useEffect(() => () => { aliveRef.current = false; payAbortRef.current?.abort(); }, []);
+  // Set alive TRUE on mount (not just rely on the initial ref): under React StrictMode (dev) the
+  // mount effect's cleanup runs once before the effect re-runs, so a cleanup-only "set false" would
+  // leave aliveRef stuck false for the session and silently bail every post-await state write. Set it
+  // true here so the flag tracks the real mounted/unmounted lifecycle in dev and prod alike.
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; payAbortRef.current?.abort(); }; }, []);
 
   /**
    * Launch Cashfree, then verify against the backend REGARDLESS of the SDK outcome. The SDK result is
@@ -101,14 +105,27 @@ export default function CheckoutPage() {
     payAbortRef.current?.abort();
     const controller = new AbortController();
     payAbortRef.current = controller;
-    setPay({ ctx, phase: 'launching', outcome: null });
-    await launchCashfreeCheckout(sessionId);
+    // sessionId is kept in state (in-memory only, never persisted — F2) so the recovery screen can
+    // RE-OPEN this exact session (= resume the SAME order) without re-placing or minting a second order.
+    setPay({ ctx, phase: 'launching', outcome: null, sessionId });
+    await launchCashfreeCheckout(sessionId); // robust: resolves on the sheet closing, never hangs
     if (!aliveRef.current || controller.signal.aborted) return;
-    setPay({ ctx, phase: 'verifying', outcome: null });
+    setPay({ ctx, phase: 'verifying', outcome: null, sessionId });
     const outcome = await pollOrderOutcome(ctx.orderId, { signal: controller.signal });
     if (!aliveRef.current || controller.signal.aborted) return;
-    setPay({ ctx, phase: 'result', outcome });
+    setPay({ ctx, phase: 'result', outcome, sessionId });
   }, []);
+
+  /**
+   * Resume the SAME ACTIVE order by re-opening its stored session — the New-App "Continue payment"
+   * contract. No new order/ref is minted and no second wallet hold or coupon reservation is created;
+   * the backend keeps the order ACTIVE while unpaid, so re-opening its session just re-presents the
+   * one payment. Never starts a second order automatically — only on this explicit customer action.
+   */
+  const continuePayment = useCallback(() => {
+    const current = payRef.current;
+    if (current?.sessionId) void runPayment(current.ctx, current.sessionId);
+  }, [runPayment]);
 
   /** One ownership-gated status read (used by the result screens and by focus/return). Backend-only. */
   const recheck = useCallback(async () => {
@@ -123,13 +140,26 @@ export default function CheckoutPage() {
     setPay((p) => (p ? { ...p, phase: 'result', outcome } : p));
   }, []);
 
-  // Re-verify when the customer returns to the tab (e.g. from the UPI app / bank popup) — but only
-  // while the outcome is non-final. PAID/TERMINATED/EXPIRED are done and never re-polled.
+  // Re-verify when the customer returns to the tab. This is the web analogue of the New-App
+  // foreground/AppState re-check: a return from an EXTERNAL payment surface (Net Banking / bank 3DS
+  // in a new tab or popup, or an external UPI app) is the reliable "they came back" signal when the
+  // sheet opened a separate window and the SDK `checkout()` promise is still pending.
+  //   - During launching/verifying (in-flight): abandon the SDK wait that may never resolve and read
+  //     the authoritative backend status — so the page can never stay stuck on "Opening secure payment…".
+  //   - On the non-final recovery/processing screens: just re-read, to catch a late SUCCESS.
+  // PAID/TERMINATED/EXPIRED are final and never re-polled. Nothing here declares a verdict — the
+  // backend status does; an in-modal payment the customer is still completing re-reads as ACTIVE and
+  // simply offers "Continue payment", never a false failure.
   useEffect(() => {
     if (!pay) return;
-    const nonFinal = pay.phase === 'session_missing' || (pay.phase === 'result' && pay.outcome !== 'PAID' && pay.outcome !== 'TERMINATED' && pay.outcome !== 'EXPIRED');
-    if (!nonFinal) return;
-    const onVisible = () => { if (document.visibilityState === 'visible') void recheck(); };
+    const inFlight = pay.phase === 'launching' || pay.phase === 'verifying';
+    const nonFinalResult = pay.phase === 'session_missing' || (pay.phase === 'result' && pay.outcome !== 'PAID' && pay.outcome !== 'TERMINATED' && pay.outcome !== 'EXPIRED');
+    if (!inFlight && !nonFinalResult) return;
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (inFlight) payAbortRef.current?.abort(); // stop the stale launch/poll; recheck sets the result
+      void recheck();
+    };
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     return () => { window.removeEventListener('focus', onVisible); document.removeEventListener('visibilitychange', onVisible); };
@@ -190,7 +220,7 @@ export default function CheckoutPage() {
     if (pay.outcome === 'PAID') return <PaidScreen ctx={pay.ctx} />;
     if (pay.outcome === 'TERMINATED') return <TerminalScreen ctx={pay.ctx} expired={false} />;
     if (pay.outcome === 'EXPIRED') return <TerminalScreen ctx={pay.ctx} expired />;
-    return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} />; // ACTIVE / UNKNOWN
+    return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} />; // ACTIVE / UNKNOWN — resumable
   }
   if (ready && mode !== 'server') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Sign in to continue to a secure checkout.</p><button onClick={openLogin} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">Sign in</button></Gate>;
   if (ready && mode === 'server' && cart && cart.count === 0) return <Gate title="Checkout"><p className="text-sm text-ink-muted">Your cart is empty.</p><Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white">Browse parts</Link></Gate>;
