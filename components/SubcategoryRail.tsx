@@ -11,8 +11,9 @@ import type { SubNav, SubNavItem } from '@/lib/catalog';
  *   - Mobile / tablet (<lg): a NARROW vertical rail — ~84px left column, "All" first, each item a
  *     centered image tile + 2-line name, the current one tinted with the red active bar. This is the
  *     app's own left rail, not a horizontal strip, so the grid stays beside it (no ~1500px push-down).
- *   - Desktop (≥lg): a 2-column thumbnail-TILE grid — bordered tiles (image + name), the current one
- *     marked by a red border + tint. Broader and clearer, as requested.
+ *   - Desktop (≥lg): a SINGLE-column list — one subcategory per row (thumbnail + name, red active
+ *     bar), the established website sidebar. The rail is pinned + independently scrollable (see the
+ *     CatalogView <aside>), matching the New App where the rail scrolls on its own beside the grid.
  *
  * Every link is a real scat_id-filtered canonical destination (`/product-category/<cat>/<subcat>`),
  * never a faked filter. Ordering is the authoritative merchandiser order from the relationship tree;
@@ -49,22 +50,22 @@ function GridIcon() {
   );
 }
 
-// One tile — narrow on mobile, bordered grid-tile on desktop; the active state switches from the red
-// left bar (mobile) to a red border (desktop) at `lg`.
+// One item — a narrow centered tile on mobile, a full-width row (thumb + name) on desktop. The red
+// active bar (left) and tint are shared across both breakpoints.
 const TILE =
-  "group relative flex flex-col items-center gap-1.5 rounded-xl p-1.5 text-center transition hover:bg-surface-alt lg:gap-2 lg:border lg:border-surface-border lg:p-3 lg:hover:border-ink lg:hover:shadow-hover";
+  "group relative flex flex-col items-center gap-1.5 rounded-xl p-1.5 text-center transition hover:bg-surface-alt lg:flex-row lg:items-center lg:gap-2.5 lg:p-2 lg:pl-3 lg:text-left";
 const TILE_ON =
-  "bg-brand/10 before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-r before:bg-brand before:content-[''] lg:border-brand lg:before:hidden";
+  "bg-brand/10 before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r before:bg-brand before:content-['']";
 const PLATE =
-  "flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg bg-surface-alt";
-const LABEL = "line-clamp-2 text-[10.5px] leading-[13px] lg:text-[12.5px] lg:leading-tight";
+  "flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg bg-surface-alt lg:aspect-auto lg:h-10 lg:w-10 lg:shrink-0";
+const LABEL = "line-clamp-2 text-[10.5px] leading-[13px] lg:flex-1 lg:text-[13px] lg:leading-tight";
 
 export function SubcategoryRail({ subNav }: { subNav: SubNav }) {
   const allActive = !subNav.activeSlug;
   return (
     <nav aria-label={`${subNav.categoryName} subcategories`}>
       <h2 className="mb-3 hidden px-1 text-sm font-semibold text-ink lg:block">Browse {subNav.categoryName}</h2>
-      <ul className="flex flex-col gap-1.5 lg:grid lg:grid-cols-2 lg:gap-3">
+      <ul className="flex flex-col gap-1.5 lg:gap-0.5">
         <li>
           <Link href={subNav.allHref} aria-current={allActive ? 'page' : undefined} className={`${TILE} ${allActive ? TILE_ON : ''}`}>
             <span className={`${PLATE} ${allActive ? 'ring-1 ring-brand' : ''}`}>

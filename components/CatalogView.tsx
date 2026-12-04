@@ -74,12 +74,15 @@ export function CatalogView({
         </p>
       )}
 
-      <div className={`mt-5 ${subNav ? 'grid grid-cols-[84px_1fr] gap-3 lg:grid-cols-[300px_1fr] lg:gap-8' : ''}`}>
+      <div className={`mt-5 ${subNav ? 'grid grid-cols-[84px_1fr] gap-3 lg:grid-cols-[260px_1fr] lg:gap-8' : ''}`}>
         {/* Left column at EVERY width: the established AKT subcategory rail (the app's own left rail).
-            Mobile = a narrow vertical rail beside the grid; desktop (≥lg) = a 2-column thumbnail-tile
-            grid. Sticky on desktop only. Filters are a chip row + sheet in the results column. */}
+            Mobile = a narrow vertical rail; desktop (≥lg) = a single-column list (one per row). The
+            rail is PINNED and independently scrollable at all widths — it stays beside the grid and
+            scrolls on its own (like the New App), rather than scrolling away with the page. The sticky
+            top matches the sticky header height (≈133px mobile / ≈112px desktop); the max-height leaves
+            room for the fixed bottom tab bar on mobile. Filters are a chip row + sheet in the results. */}
         {subNav && (
-          <aside className="lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+          <aside className="scrollbar-hide sticky top-[134px] z-30 self-start max-h-[calc(100dvh-13rem)] overflow-y-auto lg:top-[128px] lg:max-h-[calc(100vh-9rem)]">
             <SubcategoryRail subNav={subNav} />
           </aside>
         )}
