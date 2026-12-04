@@ -12,6 +12,7 @@ import { seoOverride } from '@/lib/seo-overrides';
 import { JsonLd } from '@/components/JsonLd';
 import { ViewItemTracker } from '@/components/ViewItemTracker';
 import { RecentlyViewedTracker } from '@/components/RecentlyViewedTracker';
+import { SetMobileTitle } from '@/lib/mobile-header';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductBuyBox } from '@/components/ProductBuyBox';
 import { ProductInfoTabs } from '@/components/ProductInfoTabs';
@@ -156,6 +157,8 @@ export default async function ProductPage({ params }: Params) {
 
         {/* Buy box — grouped, informative, not crowded */}
         <div>
+          <SetMobileTitle title={p.pro_name} />
+
           <h1 className="text-2xl font-semibold leading-snug tracking-tight lg:text-[28px]">{p.pro_name}</h1>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
