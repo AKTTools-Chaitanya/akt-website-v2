@@ -14,10 +14,11 @@ export const metadata: Metadata = buildMetadata({
   path: '/',
 });
 import { HomeSections } from '@/components/HomeSections';
-import { HomeIntro } from '@/components/HomeIntro';
+import { BuyAgain } from '@/components/BuyAgain';
+import { RecentlyViewed } from '@/components/RecentlyViewed';
 import { LearnGrow } from '@/components/LearnGrow';
-import { WhyChoose } from '@/components/WhyChoose';
 import { Newsletter } from '@/components/Newsletter';
+import { SeoLinks } from '@/components/SeoLinks';
 import { WhatsAppBar } from '@/components/WhatsAppBar';
 
 /**
@@ -34,14 +35,20 @@ export const revalidate = 120;
 export default async function Home() {
   const view = await getHomeView(); // degrades to an empty section list on any upstream failure
 
+  // Banner → one-row Shop by Category → Shop by Brand → product shelves (HomeSections) → newsletter,
+  // then ALL descriptive / SEO link text at the very bottom (SeoLinks) — never between the sections.
   return (
     <>
       <HeroBanner hero={view.hero} />
-      <HomeSections sections={view.sections} />
-      <HomeIntro />
+      {/* "Order again" (the New App's Buy-again section: the customer's paid history + View-all) renders
+          right AFTER New Arrivals, inside the shelves. Signed-in only; nothing for guests/empty. */}
+      <HomeSections sections={view.sections} orderAgain={<BuyAgain />} />
+      {/* Recently viewed sits after the shelves, before Learn & Grow (the New App's admin placement). */}
+      <RecentlyViewed />
       <LearnGrow />
-      <WhyChoose />
       <Newsletter />
+      {/* All descriptive / SEO link text stays at the very bottom. */}
+      <SeoLinks />
       <WhatsAppBar />
     </>
   );

@@ -2,9 +2,10 @@ import Link from 'next/link';
 import { ProductGrid } from './ProductGrid';
 import { Pagination } from './Pagination';
 import { SortSelect } from './SortSelect';
-import { FilterSheet } from './FilterSheet';
-import { SubcategorySidebar, SubcategoryRailMobile } from './SubcategoryRail';
-import { catalogHref, toggleBrand, toggleCategory, CLEARED_FILTERS, type CatalogParams } from '@/lib/query';
+import { FilterBar } from './FilterBar';
+import { SubcategoryRail } from './SubcategoryRail';
+import { SetMobileTitle } from '@/lib/mobile-header';
+import { catalogHref, CLEARED_FILTERS, type CatalogParams } from '@/lib/query';
 import type { SearchResult } from '@/lib/search';
 import type { Crumb, SubNav } from '@/lib/catalog';
 
@@ -42,9 +43,9 @@ export function CatalogView({
   const filtersActive = params.brands.length > 0 || params.categories.length > 0 || params.instock;
 
   return (
-    <div className="container-x py-6">
+    <div className="container-x py-4 sm:py-6">
       {crumbs && crumbs.length > 0 && (
-        <nav className="mb-3 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
+        <nav className="mb-3 hidden flex-wrap items-center gap-1.5 text-xs text-ink-muted sm:flex" aria-label="Breadcrumb">
           {crumbs.map((c, i) => (
             <span key={c.href} className="flex items-center gap-1.5">
               {i > 0 && <span>/</span>}
@@ -60,11 +61,9 @@ export function CatalogView({
         </nav>
       )}
 
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{heading}</h1>
-        <span className="text-sm text-ink-muted">{result.total.toLocaleString('en-IN')} products</span>
-      </div>
-      {description && <p className="mt-1.5 max-w-3xl text-sm text-ink-muted">{description}</p>}
+      {/* The heading moves into the mobile app-bar (SetMobileTitle); on desktop it stays on the page. */}
+      <SetMobileTitle title={heading} />
+      <h1 className="hidden text-xl font-semibold tracking-tight sm:block sm:text-2xl">{heading}</h1>
 
       {/* Honest notice on a sub-subcategory page: results are the parent subcategory's (no sscat filter). */}
       {noteWithin && (
@@ -73,121 +72,51 @@ export function CatalogView({
         </p>
       )}
 
-      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[240px_1fr] lg:gap-8">
-        {/* Left column (≥lg): the established AKT subcategory sidebar, then the filters. Below lg the
-            subcategory rail is horizontal (above the grid) and the filters move into the FilterSheet. */}
-        <aside className="hidden lg:sticky lg:top-20 lg:block lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
-          {subNav && <SubcategorySidebar subNav={subNav} />}
-          <div className={subNav ? 'mt-6 border-t border-surface-border pt-6' : ''}>
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-ink">Filters</h2>
-            {filtersActive && (
-              <Link
-                href={catalogHref(basePath, params, CLEARED_FILTERS)}
-                className="text-xs font-medium text-brand-700 hover:underline"
-              >
-                Clear all
-              </Link>
-            )}
-          </div>
+      {/* MOBILE: the filter row is PINNED full-width right below the sticky header (like the app), so
+          it stays put while the grid scrolls. Desktop keeps its filter row inside the results column. */}
+      <FilterBar
+        className="sticky top-[124px] z-30 -mx-4 border-b border-surface-border bg-surface/95 px-4 py-2 backdrop-blur sm:hidden"
+        basePath={basePath}
+        params={params}
+        brandEntries={brandEntries}
+        catEntries={catEntries}
+        showBrandFacet={showBrandFacet}
+        showCategoryFacet={showCategoryFacet}
+        filtersActive={filtersActive}
+      />
 
-          <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-ink-soft">
-            <Link
-              href={catalogHref(basePath, params, { instock: !params.instock, page: 1 })}
-              className={
-                'flex h-5 w-5 items-center justify-center rounded border transition ' +
-                (params.instock ? 'border-brand bg-brand text-white' : 'border-surface-border bg-surface')
-              }
-              aria-pressed={params.instock}
-            >
-              {params.instock ? '✓' : ''}
-            </Link>
-            In stock only
-          </label>
-
-          {showBrandFacet && brandEntries.length > 0 && (
-            <div className="mt-6">
-              <h3 className="text-sm font-semibold text-ink">Brand</h3>
-              <ul className="mt-3 space-y-1.5">
-                {brandEntries.slice(0, 12).map(([name, count]) => {
-                  const active = params.brands.includes(name);
-                  return (
-                    <li key={name}>
-                      <Link
-                        href={catalogHref(basePath, toggleBrand(params, name), {})}
-                        className="flex items-center gap-2 text-sm text-ink-soft hover:text-ink"
-                      >
-                        <span
-                          className={
-                            'flex h-4 w-4 items-center justify-center rounded border text-[10px] transition ' +
-                            (active ? 'border-brand bg-brand text-white' : 'border-surface-border')
-                          }
-                        >
-                          {active ? '✓' : ''}
-                        </span>
-                        <span className="flex-1 truncate">{name}</span>
-                        <span className="text-xs text-ink-muted">{count}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-
-          {showCategoryFacet && catEntries.length > 0 && (
-            <div className="mt-6">
-              <h3 className="text-sm font-semibold text-ink">Category</h3>
-              <ul className="mt-3 space-y-1.5">
-                {catEntries.slice(0, 12).map(([name, count]) => {
-                  const active = params.categories.includes(name);
-                  return (
-                    <li key={name}>
-                      <Link
-                        href={catalogHref(basePath, toggleCategory(params, name), {})}
-                        className="flex items-center gap-2 text-sm text-ink-soft hover:text-ink"
-                      >
-                        <span
-                          className={
-                            'flex h-4 w-4 items-center justify-center rounded border text-[10px] transition ' +
-                            (active ? 'border-brand bg-brand text-white' : 'border-surface-border')
-                          }
-                        >
-                          {active ? '✓' : ''}
-                        </span>
-                        <span className="flex-1 truncate">{name}</span>
-                        <span className="text-xs text-ink-muted">{count}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-          </div>
-        </aside>
+      <div className={`mt-4 sm:mt-5 ${subNav ? 'grid grid-cols-[84px_1fr] gap-3 lg:grid-cols-[260px_1fr] lg:gap-8' : ''}`}>
+        {/* Left column at EVERY width: the established AKT subcategory rail (the app's own left rail).
+            Mobile = a narrow vertical rail; desktop (≥lg) = a single-column list (one per row). The
+            rail is PINNED and independently scrollable at all widths — it stays beside the grid and
+            scrolls on its own (like the New App), rather than scrolling away with the page. The sticky
+            top clears the header + (on mobile) the pinned filter bar; max-height leaves room for the
+            fixed bottom tab bar on mobile. */}
+        {subNav && (
+          <aside className="scrollbar-hide sticky top-[176px] z-20 self-start max-h-[calc(100dvh-15rem)] overflow-y-auto lg:top-[128px] lg:max-h-[calc(100vh-9rem)]">
+            <SubcategoryRail subNav={subNav} />
+          </aside>
+        )}
 
         {/* Results */}
-        <div>
-          {/* Mobile/tablet: the subcategory rail is a horizontal image strip above the grid. */}
-          {subNav && <SubcategoryRailMobile subNav={subNav} className="mb-4 lg:hidden" />}
+        <div className="min-w-0">
+          {/* Desktop filter row (mobile uses the pinned bar above). */}
+          <FilterBar
+            className="mb-3 hidden pb-1 sm:flex"
+            basePath={basePath}
+            params={params}
+            brandEntries={brandEntries}
+            catEntries={catEntries}
+            showBrandFacet={showBrandFacet}
+            showCategoryFacet={showCategoryFacet}
+            filtersActive={filtersActive}
+          />
 
-          {/* Mobile/tablet toolbar — filters move into the sheet, sort stays inline. */}
-          <div className="mb-4 flex items-center gap-2 lg:hidden">
-            <FilterSheet
-              basePath={basePath}
-              params={params}
-              brandEntries={brandEntries}
-              catEntries={catEntries}
-              showBrandFacet={showBrandFacet}
-              showCategoryFacet={showCategoryFacet}
-            />
-            <div className="ml-auto">
-              <SortSelect basePath={basePath} params={params} />
-            </div>
-          </div>
-          {/* Desktop sort. */}
-          <div className="mb-4 hidden items-center justify-end lg:flex">
+          {/* Product count + sort — one row, like the app. */}
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <span className="text-sm text-ink-muted">
+              {result.total.toLocaleString('en-IN')} {result.total === 1 ? 'product' : 'products'}
+            </span>
             <SortSelect basePath={basePath} params={params} />
           </div>
 
@@ -210,6 +139,14 @@ export function CatalogView({
           <Pagination basePath={basePath} params={params} totalPages={result.totalPages} />
         </div>
       </div>
+
+      {/* SEO / descriptive copy lives at the BOTTOM of the page only (same approach as the home) —
+          never between the heading and the products. */}
+      {description && (
+        <p className="mt-10 border-t border-surface-border pt-6 text-[12.5px] leading-relaxed text-ink-muted">
+          {description}
+        </p>
+      )}
     </div>
   );
 }

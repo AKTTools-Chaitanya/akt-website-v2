@@ -76,11 +76,21 @@ export default function AccountPage() {
             {user.email && <p className="text-sm text-ink-muted">{user.email}</p>}
           </div>
 
-          <nav className="overflow-hidden rounded-2xl border border-surface-border bg-surface">
-            <Link href="/account/addresses" className="flex items-center justify-between px-6 py-4 text-sm text-ink hover:bg-surface-strong/40">
-              <span>Saved addresses</span>
-              <span aria-hidden className="text-ink-muted">›</span>
-            </Link>
+          <nav className="divide-y divide-surface-border overflow-hidden rounded-2xl border border-surface-border bg-surface">
+            {[
+              { href: '/account/orders', label: 'My Orders', sub: 'Track, reorder & view past orders' },
+              { href: '/account/buy-again', label: 'Order again', sub: 'Everything you’ve bought before' },
+              { href: '/account/addresses', label: 'Saved addresses', sub: 'Delivery addresses' },
+              { href: '/contact-us', label: 'Customer support', sub: 'Help & complaints' },
+            ].map((it) => (
+              <Link key={it.href} href={it.href} className="flex items-center justify-between gap-3 px-6 py-4 hover:bg-surface-strong/40">
+                <span>
+                  <span className="block text-sm font-medium text-ink">{it.label}</span>
+                  <span className="block text-xs text-ink-muted">{it.sub}</span>
+                </span>
+                <span aria-hidden className="text-ink-muted">›</span>
+              </Link>
+            ))}
           </nav>
 
           <button

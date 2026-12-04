@@ -11,6 +11,8 @@ import { buildMetadata, productSchema, breadcrumbSchema } from '@/lib/seo';
 import { seoOverride } from '@/lib/seo-overrides';
 import { JsonLd } from '@/components/JsonLd';
 import { ViewItemTracker } from '@/components/ViewItemTracker';
+import { RecentlyViewedTracker } from '@/components/RecentlyViewedTracker';
+import { SetMobileTitle } from '@/lib/mobile-header';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductBuyBox } from '@/components/ProductBuyBox';
 import { ProductInfoTabs } from '@/components/ProductInfoTabs';
@@ -133,6 +135,7 @@ export default async function ProductPage({ params }: Params) {
     <div className="container-x py-6 lg:py-10">
       <JsonLd data={jsonLd} />
       <ViewItemTracker item={analyticsItem} />
+      <RecentlyViewedTracker productId={Number(p.pro_id)} />
 
       <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
         {crumbs.map((c, i) => (
@@ -154,6 +157,8 @@ export default async function ProductPage({ params }: Params) {
 
         {/* Buy box — grouped, informative, not crowded */}
         <div>
+          <SetMobileTitle title={p.pro_name} />
+
           <h1 className="text-2xl font-semibold leading-snug tracking-tight lg:text-[28px]">{p.pro_name}</h1>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">

@@ -98,5 +98,25 @@ export async function getProducts(params: {
   return Array.isArray(d) ? d : (d.products ?? d.product ?? []);
 }
 
+/** Current catalogue rows for a set of product ids, in the order asked for — powers the Recently
+ *  Viewed rail. `type=ids` + `fields=index` is the lean column list the search indexer uses (no
+ *  descriptions). Prices/stock are the server's current ones — the device only ever stores ids, so a
+ *  remembered price can never be shown stale. Public (read-only), so it is safe even against prod. */
+export async function getProductsByIds(ids: number[]): Promise<Product[]> {
+  const clean = ids.filter((n) => Number.isInteger(n) && n > 0);
+  if (!clean.length) return [];
+  const r = await apiPost<{ products?: Product[] } | Product[]>(
+    'api-products',
+    { type: 'ids', ids: clean.join(','), include_oos: 1, limit: clean.length, fields: 'index' },
+    { revalidate: 60 },
+  );
+  if (!r.status || !r.data) return [];
+  const d = r.data as any;
+  const rows: Product[] = Array.isArray(d) ? d : (d.products ?? d.product ?? []);
+  // Re-impose the requested order (device's most-recent-first), don't trust the response order.
+  const byId = new Map(rows.map((p) => [Number(p.pro_id ?? (p as any).id), p]));
+  return clean.map((id) => byId.get(id)).filter((p): p is Product => !!p);
+}
+
 /* Auth (OTP) lives in `lib/auth-api.ts` — the single central server-side auth client that knows the
    raw-token header contract and the OTP/email-gate flow. Do not add auth calls here. */
