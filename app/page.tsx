@@ -40,13 +40,10 @@ export default async function Home() {
   return (
     <>
       <HeroBanner hero={view.hero} />
-      {/* "Order again" — the New App's Buy-again section: the customer's paid history (recent first) with
-          a View-all to the full list. Signed-in only; renders nothing for guests/empty, so the guest
-          home is untouched. Placed high so repeat buyers see it first. */}
-      <BuyAgain />
-      <HomeSections sections={view.sections} />
-      {/* Recently viewed sits after the shelves, before Learn & Grow (the New App's admin placement).
-          Per-viewer, device ids + live prices; renders nothing when empty. */}
+      {/* "Order again" (the New App's Buy-again section: the customer's paid history + View-all) renders
+          right AFTER New Arrivals, inside the shelves. Signed-in only; nothing for guests/empty. */}
+      <HomeSections sections={view.sections} orderAgain={<BuyAgain />} />
+      {/* Recently viewed sits after the shelves, before Learn & Grow (the New App's admin placement). */}
       <RecentlyViewed />
       <LearnGrow />
       <Newsletter />

@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { NormalizedSection } from '@/lib/home';
 import { firstImage } from '@/lib/price';
 import { ProductRail } from './ProductRail';
@@ -28,13 +29,16 @@ const isHot = (s: NormalizedSection) => s.key.startsWith('hot_selling');
 const isBis = (s: NormalizedSection) => s.key.startsWith('back_in_stock');
 const isMosaic = (s: NormalizedSection) => s.key === 'products_by_category';
 
-export function HomeSections({ sections }: { sections: NormalizedSection[] }) {
+export function HomeSections({ sections, orderAgain }: { sections: NormalizedSection[]; orderAgain?: React.ReactNode }) {
   const hot = sections.filter(isHot);
   const bis = sections.filter(isBis);
   const mosaic = sections.filter(isMosaic);
   const hotAt = sections.findIndex(isHot);
   const bisAt = sections.findIndex(isBis);
   const mosaicAt = sections.findIndex(isMosaic);
+  // "Order again" is placed right AFTER New Arrivals (latest_products). If the home config has no
+  // New Arrivals section, it falls to the end of the shelves instead of disappearing.
+  const newArrivalsAt = sections.findIndex((s) => s.kind === 'products' && s.key === 'latest_products');
 
   // Always the three fixed Hot Selling categories (New App HOT_CATEGORIES), filled from whichever
   // the API sent — so Tools / Spare Parts / Stencil & IC tabs are present even where a group is empty.
@@ -66,13 +70,20 @@ export function HomeSections({ sections }: { sections: NormalizedSection[] }) {
           case 'brands':
             return <BrandRibbon key={s.renderKey} title={s.title} brands={s.brands} seeAllHref={s.seeAllHref ?? '/categories#brands'} />;
           case 'products':
-            return <ProductRail key={s.renderKey} title={s.title ?? 'Featured'} eyebrow={EYEBROW[s.key]} products={s.products} viewAllHref={s.seeAllHref} />;
+            return (
+              <Fragment key={s.renderKey}>
+                <ProductRail title={s.title ?? 'Featured'} eyebrow={EYEBROW[s.key]} products={s.products} viewAllHref={s.seeAllHref} />
+                {s.key === 'latest_products' ? orderAgain : null}
+              </Fragment>
+            );
           case 'banner':
             return <PromoBanner key={s.renderKey} banners={s.banners} />;
           default:
             return null;
         }
       })}
+      {/* Fallback: if there is no New Arrivals section, "Order again" still appears — after the shelves. */}
+      {newArrivalsAt === -1 ? orderAgain : null}
     </>
   );
 }
