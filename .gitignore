@@ -18,3 +18,9 @@ sm.xml
 meili-db/
 coverage/
 .turbo/
+
+# macOS/cloud-sync conflict copies — never commit (do not delete the working-tree files)
+* 2.ts
+* 2.tsx
+* 2.md
+* 2.mjs

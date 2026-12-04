@@ -25,7 +25,7 @@ const ROW = {
 describe('addresses-api — list mapping', () => {
   it('maps backend columns → the website Address shape', async () => {
     stubFetch({ status: true, data: { addresses: [ROW] } });
-    const [a] = await listAddresses('tok');
+    const [a] = await listAddresses('tok', 207);
     expect(a).toEqual({
       id: 59288, name: 'Dev Tester', address1: '12 MG Road', address2: 'Near Park', city: 'Bengaluru',
       state: 'Karnataka', pincode: '560087', phone: '9000003091', kind: 'Home', instructions: 'Ring bell', is_default: true,
@@ -34,20 +34,20 @@ describe('addresses-api — list mapping', () => {
 
   it('treats "Records not found." as an EMPTY book, not an error', async () => {
     stubFetch({ status: false, message: 'Records not found.' });
-    await expect(listAddresses('tok')).resolves.toEqual([]);
+    await expect(listAddresses('tok', 207)).resolves.toEqual([]);
   });
 
   it('a non-empty failure message throws AddressUnavailableError', async () => {
     stubFetch({ status: false, message: 'Database error occurred.' });
-    await expect(listAddresses('tok')).rejects.toBeInstanceOf(AddressUnavailableError);
+    await expect(listAddresses('tok', 207)).rejects.toBeInstanceOf(AddressUnavailableError);
   });
 
-  it('forwards the RAW token (no Bearer) and the required-but-ignored user_id placeholder', async () => {
+  it('forwards the RAW token (no Bearer) and the token owner’s user_id (not a browser-chosen one)', async () => {
     const calls = stubFetch({ status: true, data: { addresses: [] } });
-    await listAddresses('raw.jwt');
+    await listAddresses('raw.jwt', 207);
     expect(headers(calls).Authorization).toBe('raw.jwt');
     expect(headers(calls).Authorization).not.toMatch(/bearer/i);
-    expect(body(calls).get('user_id')).toBe('0');
+    expect(body(calls).get('user_id')).toBe('207');
     expect(calls[0].url).toMatch(/api-user-addresses$/);
   });
 });
@@ -57,7 +57,7 @@ describe('addresses-api — writes map to the exact backend field names', () => 
 
   it('addAddress posts name/address1/address2/postal_code/city/is_default_address', async () => {
     const calls = stubFetch({ status: true });
-    const r = await addAddress('tok', input);
+    const r = await addAddress('tok', 207, input);
     expect(r.ok).toBe(true);
     const b = body(calls);
     expect(calls[0].url).toMatch(/api-add-address$/);
@@ -72,14 +72,14 @@ describe('addresses-api — writes map to the exact backend field names', () => 
 
   it('updateAddress adds address_id', async () => {
     const calls = stubFetch({ status: true });
-    await updateAddress('tok', 42, input);
+    await updateAddress('tok', 207, 42, input);
     expect(calls[0].url).toMatch(/api-update-address$/);
     expect(body(calls).get('address_id')).toBe('42');
   });
 
   it('setDefaultAddress MUST post is_default_address:1 (AKT-ONEDEFAULT)', async () => {
     const calls = stubFetch({ status: true });
-    await setDefaultAddress('tok', 7);
+    await setDefaultAddress('tok', 207, 7);
     expect(calls[0].url).toMatch(/api-update-default-address$/);
     expect(body(calls).get('address_id')).toBe('7');
     expect(body(calls).get('is_default_address')).toBe('1');
@@ -87,7 +87,7 @@ describe('addresses-api — writes map to the exact backend field names', () => 
 
   it('deleteAddress treats "Records not found." as success (already gone)', async () => {
     stubFetch({ status: false, message: 'Records not found.' });
-    await expect(deleteAddress('tok', 7)).resolves.toEqual({ ok: true });
+    await expect(deleteAddress('tok', 207, 7)).resolves.toEqual({ ok: true });
   });
 });
 

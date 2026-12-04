@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     const [cart, totals, addresses] = await Promise.all([
       sharedCart.get(deviceId, session.token),
       viewCheckout(session.token, deviceId),
-      listAddresses(session.token),
+      listAddresses(session.token, session.user.id),
     ]);
 
     // The cart must not have moved since the customer confirmed — re-price, don't place on a stale basket.
