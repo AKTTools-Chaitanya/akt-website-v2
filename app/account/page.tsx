@@ -79,6 +79,7 @@ export default function AccountPage() {
           <nav className="divide-y divide-surface-border overflow-hidden rounded-2xl border border-surface-border bg-surface">
             {[
               { href: '/account/orders', label: 'My Orders', sub: 'Track, reorder & view past orders' },
+              { href: '/account/buy-again', label: 'Order again', sub: 'Everything you’ve bought before' },
               { href: '/account/addresses', label: 'Saved addresses', sub: 'Delivery addresses' },
               { href: '/contact-us', label: 'Customer support', sub: 'Help & complaints' },
             ].map((it) => (

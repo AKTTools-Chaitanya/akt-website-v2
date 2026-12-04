@@ -99,3 +99,25 @@ export async function reorder(token: string, orderId: string): Promise<{ ok: boo
   const json = await post<{ status?: boolean; message?: string }>('api-reorder', { order_id: orderId }, token);
   return { ok: Boolean(json?.status), message: json?.message };
 }
+
+/**
+ * Order Again — the product ids this customer has already PAID for, newest purchase first (api-app-buy-again).
+ * IDS ONLY by design: names/prices/stock come from the catalogue (getProductsByIds), so a remembered
+ * price is never shown stale. `user_id` is posted for symmetry but ignored (owner derived from token).
+ * `data.pids` is a list of bare numbers today, or `{pid,...}` objects once the backend patch lands —
+ * both are accepted. Endpoint caps at 20; an empty list means "nothing purchased yet" (not an error).
+ */
+export async function buyAgainIds(token: string, userId: number | string): Promise<number[]> {
+  const json = await post<{ status?: boolean; data?: { pids?: unknown } }>('api-app-buy-again', { user_id: userId }, token);
+  const list = json?.status && Array.isArray(json.data?.pids) ? (json.data!.pids as unknown[]) : [];
+  const out: number[] = [];
+  const seen = new Set<number>();
+  for (const v of list) {
+    const n = Number(v && typeof v === 'object' ? (v as { pid?: unknown }).pid : v);
+    if (Number.isInteger(n) && n > 0 && !seen.has(n)) {
+      seen.add(n);
+      out.push(n);
+    }
+  }
+  return out;
+}

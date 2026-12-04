@@ -14,6 +14,7 @@ export const metadata: Metadata = buildMetadata({
   path: '/',
 });
 import { HomeSections } from '@/components/HomeSections';
+import { BuyAgain } from '@/components/BuyAgain';
 import { RecentlyViewed } from '@/components/RecentlyViewed';
 import { LearnGrow } from '@/components/LearnGrow';
 import { Newsletter } from '@/components/Newsletter';
@@ -39,10 +40,13 @@ export default async function Home() {
   return (
     <>
       <HeroBanner hero={view.hero} />
+      {/* "Order again" — the New App's Buy-again section: the customer's paid history (recent first) with
+          a View-all to the full list. Signed-in only; renders nothing for guests/empty, so the guest
+          home is untouched. Placed high so repeat buyers see it first. */}
+      <BuyAgain />
       <HomeSections sections={view.sections} />
       {/* Recently viewed sits after the shelves, before Learn & Grow (the New App's admin placement).
-          Per-viewer, device ids + live prices; renders nothing when empty. "Order again" is NOT here —
-          reorder lives in My Account → Orders, as in the app. */}
+          Per-viewer, device ids + live prices; renders nothing when empty. */}
       <RecentlyViewed />
       <LearnGrow />
       <Newsletter />
