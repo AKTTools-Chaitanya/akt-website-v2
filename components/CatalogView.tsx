@@ -66,7 +66,6 @@ export function CatalogView({
       )}
 
       <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{heading}</h1>
-      {description && <p className="mt-1.5 max-w-3xl text-sm text-ink-muted">{description}</p>}
 
       {/* Honest notice on a sub-subcategory page: results are the parent subcategory's (no sscat filter). */}
       {noteWithin && (
@@ -147,6 +146,14 @@ export function CatalogView({
           <Pagination basePath={basePath} params={params} totalPages={result.totalPages} />
         </div>
       </div>
+
+      {/* SEO / descriptive copy lives at the BOTTOM of the page only (same approach as the home) —
+          never between the heading and the products. */}
+      {description && (
+        <p className="mt-10 border-t border-surface-border pt-6 text-[12.5px] leading-relaxed text-ink-muted">
+          {description}
+        </p>
+      )}
     </div>
   );
 }

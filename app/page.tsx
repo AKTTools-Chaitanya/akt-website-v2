@@ -14,6 +14,9 @@ export const metadata: Metadata = buildMetadata({
   path: '/',
 });
 import { HomeSections } from '@/components/HomeSections';
+import { ReorderTeaser } from '@/components/ReorderTeaser';
+import { RecentlyViewed } from '@/components/RecentlyViewed';
+import { LearnGrow } from '@/components/LearnGrow';
 import { Newsletter } from '@/components/Newsletter';
 import { SeoLinks } from '@/components/SeoLinks';
 import { WhatsAppBar } from '@/components/WhatsAppBar';
@@ -37,8 +40,14 @@ export default async function Home() {
   return (
     <>
       <HeroBanner hero={view.hero} />
+      {/* "Order again" (reorder) + "Recently viewed" — personal rails near the top; each renders only
+          when it has something to show (ReorderTeaser prompts sign-in; RecentlyViewed is per-viewer). */}
+      <ReorderTeaser />
+      <RecentlyViewed />
       <HomeSections sections={view.sections} />
+      <LearnGrow />
       <Newsletter />
+      {/* All descriptive / SEO link text stays at the very bottom. */}
       <SeoLinks />
       <WhatsAppBar />
     </>

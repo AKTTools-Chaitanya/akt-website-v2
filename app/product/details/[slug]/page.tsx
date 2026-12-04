@@ -11,6 +11,7 @@ import { buildMetadata, productSchema, breadcrumbSchema } from '@/lib/seo';
 import { seoOverride } from '@/lib/seo-overrides';
 import { JsonLd } from '@/components/JsonLd';
 import { ViewItemTracker } from '@/components/ViewItemTracker';
+import { RecentlyViewedTracker } from '@/components/RecentlyViewedTracker';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductBuyBox } from '@/components/ProductBuyBox';
 import { ProductInfoTabs } from '@/components/ProductInfoTabs';
@@ -133,6 +134,7 @@ export default async function ProductPage({ params }: Params) {
     <div className="container-x py-6 lg:py-10">
       <JsonLd data={jsonLd} />
       <ViewItemTracker item={analyticsItem} />
+      <RecentlyViewedTracker item={{ id: String(p.pro_id), name: p.pro_name, price: pv.price, mrp: pv.onSale ? pv.mrp : undefined, image: firstImage(p.pro_image), slug: p.pro_url }} />
 
       <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
         {crumbs.map((c, i) => (
