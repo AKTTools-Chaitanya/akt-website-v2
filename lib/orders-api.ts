@@ -1,4 +1,5 @@
 import { config } from './config';
+import { firstImage } from './price';
 
 /**
  * Server-side ORDERS client over the shared New-App react-api (one backend, one contract). Used only
@@ -120,4 +121,180 @@ export async function buyAgainIds(token: string, userId: number | string): Promi
     }
   }
   return out;
+}
+
+/* ============================= ORDER DETAIL (api-view-order) ============================= */
+/**
+ * CONTRACT (verified against the New App's legacy/orders.ts + adapters/orders.ts on staging
+ * release/akt-v53-five-workstreams):
+ *   api-view-order  POST {user_id, order_id} + token → data{ orders[] line items, order_status,
+ *     payment_status (both LABEL strings at the top level), confirmed_order/packing/packed/shipped,
+ *     tracking_link, billing_address, shipping_address, order_sale_price, order_promotional_discount,
+ *     order_shipping_charge, order_taxable_amount, order_gst, order_total }
+ *
+ * The NUMERIC order_status/payment_status ride on the LINE rows (data.orders[0]) — the top-level ones
+ * are the server's human labels. So `paid`/`stage` come from orders[0] (fail-closed: unknown → unpaid,
+ * which keeps the invoice hidden). Money is passed through untouched: the UI adds items + shipping and
+ * shows GST as INCLUDED — never taxable + gst on top. `resume_*` fields exist but are NOT read here
+ * (payment recovery is a later phase). Delivered is NEVER inferred from order_status.
+ */
+export interface OrderLineItem { name: string; qty: number; price: number; image: string }
+export interface OrderMoney { items: number; discount: number; shipping: number; taxable: number; gst: number; total: number }
+export interface OrderTimeline { placedAt: string | null; packedAt: string | null; shippedAt: string | null; deliveredAt: string | null }
+export interface OrderDetail {
+  id: string;
+  paid: boolean;
+  lane: OrderLane;
+  stage: OrderStage;
+  /** The server's own status label (e.g. "Order In Transit") — display only, never used for logic. */
+  statusLabel: string;
+  placedAt: string;
+  lines: OrderLineItem[];
+  money: OrderMoney;
+  timeline: OrderTimeline;
+  shippingAddress: string;
+  billingAddress: string;
+  courier: string | null;
+  trackingLink: string | null;
+}
+
+/** A server timestamp, or null for empty / all-zero dates. Returned as-written (IST, not TZ-shifted). */
+const whenTs = (s: unknown): string | null => {
+  const t = String(s ?? '').trim();
+  if (!t || t.startsWith('0000') || t.startsWith('00-00-0000') || t.startsWith('0000-00-00')) return null;
+  return t;
+};
+
+/** Pure mapper (unit-tested) — raw api-view-order `data` → OrderDetail. */
+export function mapOrderDetail(orderId: string, d: Record<string, unknown>): OrderDetail {
+  const lineRows = (Array.isArray(d.orders) ? d.orders : []) as Record<string, unknown>[];
+  const head = lineRows[0] ?? {};
+  const payCode = Number(head.payment_status ?? 0);
+  const stageCode = Number(head.order_status ?? 0);
+  const lines: OrderLineItem[] = lineRows
+    .map((r) => ({
+      name: String(r.pro_name ?? '').trim(),
+      qty: Number(r.qty ?? 0),
+      price: Number(r.price ?? 0),
+      image: firstImage(String(r.pro_image ?? '')),
+    }))
+    .filter((l) => l.name.length > 0 || l.qty > 0);
+  return {
+    id: orderId,
+    paid: payCode === 1,
+    lane: payCode === 1 ? 'paid' : 'unpaid',
+    stage: stageOf(stageCode),
+    statusLabel: String(d.order_status ?? '').trim(),
+    placedAt: whenTs(d.confirmed_order) ?? '',
+    lines,
+    money: {
+      items: Number(d.order_sale_price ?? 0),
+      discount: Number(d.order_promotional_discount ?? 0),
+      shipping: Number(d.order_shipping_charge ?? 0),
+      taxable: Number(d.order_taxable_amount ?? 0),
+      gst: Number(d.order_gst ?? 0),
+      total: Number(d.order_total ?? 0),
+    },
+    timeline: {
+      placedAt: whenTs(d.confirmed_order),
+      packedAt: null, // the server stores no distinct packed clock — shown reached-without-time in the UI
+      shippedAt: whenTs(d.shipped) ?? whenTs(d.packed),
+      deliveredAt: null, // order_status stops at 3; delivery truth comes only from the courier (see tracking)
+    },
+    shippingAddress: String(d.shipping_address ?? '').trim(),
+    billingAddress: String(d.billing_address ?? '').trim(),
+    courier: String(head.courior_name ?? '').trim() || null,
+    trackingLink: String(d.tracking_link ?? '').trim() || null,
+  };
+}
+
+/** The signed-in customer's order detail, or null when the order isn't found / is empty. */
+export async function getOrderDetail(token: string, userId: number | string, orderId: string): Promise<OrderDetail | null> {
+  const json = await post<{ status?: boolean; data?: Record<string, unknown> }>(
+    'api-view-order',
+    { user_id: userId, order_id: orderId },
+    token,
+  );
+  if (!json?.status || !json.data) return null;
+  return mapOrderDetail(orderId, json.data as Record<string, unknown>);
+}
+
+/* ============================= ORDER TRACKING (api-track-order) ============================= */
+/**
+ * api-track-order POST {order_id} + token → data{ tracking_url, shipment? }. Owner-scoped server-side
+ * (akt_owner_key). `shipment` (Shiprocket only, ~4%, behind app_native_tracking) carries live scans;
+ * it is null for the ~96% on other couriers, leaving only `tracking_url`. `delivered` is the courier's
+ * own word (delivered_date / "Delivered") — NEVER inferred from order_status. A malformed shipment is
+ * dropped so the external tracking_url is never lost with it.
+ */
+export interface ShipmentScan { date: string; activity: string; location: string; label: string }
+export interface Shipment {
+  awb: string;
+  courierName: string;
+  currentStatus: string;
+  etd: string;
+  deliveredDate: string | null;
+  delivered: boolean;
+  scans: ShipmentScan[];
+}
+export interface OrderTracking { trackingUrl: string | null; shipment: Shipment | null }
+
+/** Pure mapper (unit-tested) — raw api-track-order `data` → OrderTracking. */
+export function mapTracking(data: Record<string, unknown>): OrderTracking {
+  const url = String(data.tracking_url ?? '').trim();
+  let shipment: Shipment | null = null;
+  const s = data.shipment as Record<string, unknown> | undefined;
+  if (s && typeof s === 'object') {
+    try {
+      const scans: ShipmentScan[] = (Array.isArray(s.scans) ? s.scans : [])
+        .map((x: Record<string, unknown>) => ({
+          date: String(x.date ?? '').trim(),
+          activity: String(x.activity ?? '').trim(),
+          location: String(x.location ?? '').trim(),
+          label: String(x.label ?? '').trim(),
+        }))
+        .filter((x: ShipmentScan) => x.date.length > 0 && x.activity.length > 0);
+      const deliveredDate = String(s.delivered_date ?? '').trim() || null;
+      const currentStatus = String(s.current_status ?? '').trim();
+      shipment = {
+        awb: String(s.awb ?? '').trim(),
+        courierName: String(s.courier_name ?? '').trim(),
+        currentStatus,
+        etd: String(s.etd ?? '').trim(),
+        deliveredDate,
+        delivered: deliveredDate !== null || currentStatus.toLowerCase() === 'delivered',
+        scans,
+      };
+    } catch {
+      shipment = null;
+    }
+  }
+  return { trackingUrl: url.length > 0 ? url : null, shipment };
+}
+
+export async function trackOrder(token: string, orderId: string): Promise<OrderTracking> {
+  const json = await post<{ status?: boolean; data?: Record<string, unknown> }>(
+    'api-track-order',
+    { order_id: orderId },
+    token,
+  );
+  return mapTracking((json?.data ?? {}) as Record<string, unknown>);
+}
+
+/* ============================= INVOICE (api-view-order-invoice) ============================= */
+/**
+ * api-view-order-invoice POST {user_id, order_id} + token → the authenticated invoice HTML. We take
+ * the `html` ONLY (checked at both `html` and `data.html`) and NEVER the guessable unauthenticated
+ * `order_invoice_url`. An empty string means "not ready yet". The paid-only gate is enforced by the
+ * caller (the invoice page redirects an unpaid order back to its detail before fetching this).
+ */
+export async function getInvoiceHtml(token: string, userId: number | string, orderId: string): Promise<string> {
+  const json = await post<{ html?: unknown; data?: { html?: unknown } }>(
+    'api-view-order-invoice',
+    { user_id: userId, order_id: orderId },
+    token,
+  );
+  const raw =
+    typeof json?.html === 'string' ? json.html : typeof json?.data?.html === 'string' ? json.data.html : '';
+  return raw.trim();
 }
