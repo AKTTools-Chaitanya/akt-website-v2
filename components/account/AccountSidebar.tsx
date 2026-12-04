@@ -55,7 +55,7 @@ export function AccountSidebar({ className = '' }: { className?: string }) {
   const base = 'relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition';
   return (
     <aside className={className} aria-label="Account navigation">
-      <nav className="sticky top-24 flex flex-col gap-1">
+      <nav className="sticky top-28 flex flex-col gap-1">
         {LIVE.map((it) => {
           const active = it.match(pathname);
           return (

@@ -75,10 +75,10 @@ export default function AccountPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
-      <h1 className="text-xl font-semibold text-ink">Your account</h1>
+    <main className="w-full px-4 pb-12 pt-5 lg:px-0 lg:pb-0 lg:pt-0">
+      <h1 className="mb-5 hidden text-2xl font-black tracking-tight text-ink lg:block">Your account</h1>
 
-      {state === 'loading' && <p className="mt-4 text-sm text-ink-muted">Loading…</p>}
+      {state === 'loading' && <p className="text-sm text-ink-muted">Loading…</p>}
 
       {state === 'guest' && (
         <div className="mt-4 rounded-2xl border border-surface-border bg-surface p-6">
@@ -94,7 +94,8 @@ export default function AccountPage() {
       )}
 
       {state === 'authed' && user && (
-        <div className="mt-4 space-y-4">
+        <div className="mt-5 space-y-5 lg:mt-0">
+          {/* Identity */}
           <div className="flex items-center gap-4 rounded-2xl border border-surface-border bg-surface p-5">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand/10 text-base font-black text-brand">
               {(user.name || 'C').trim().charAt(0).toUpperCase() || 'C'}
@@ -107,42 +108,54 @@ export default function AccountPage() {
             </span>
           </div>
 
-          <nav className="divide-y divide-surface-border overflow-hidden rounded-2xl border border-surface-border bg-surface">
+          {/* Desktop: a concise overview. Primary nav + Log out live in the sidebar, so the content
+              doesn't repeat them — just quick cards into the live areas. */}
+          <div className="hidden gap-4 lg:grid lg:grid-cols-3">
             {LIVE_LINKS.map((it) => (
-              <Link key={it.href} href={it.href} className="flex items-center gap-3.5 px-5 py-4 hover:bg-surface-strong/40">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-brand">{hubIcon(it.d)}</span>
+              <Link key={it.href} href={it.href} className="group flex items-center gap-3.5 rounded-2xl border border-surface-border bg-surface p-5 transition hover:border-ink/20 hover:shadow-card">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-brand">{hubIcon(it.d)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold text-ink">{it.label}</span>
                   <span className="block text-xs text-ink-muted">{it.sub}</span>
                 </span>
-                <span aria-hidden className="text-ink-muted">›</span>
+                <span aria-hidden className="text-ink-muted transition group-hover:translate-x-0.5">›</span>
               </Link>
             ))}
-            {SOON_LINKS.map((it) => (
-              <div key={it.label} className="flex items-center gap-3.5 px-5 py-4" aria-disabled title="Coming soon">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-ink-muted">{hubIcon(it.d)}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold text-ink-soft">{it.label}</span>
-                  <span className="block text-xs text-ink-muted">{it.sub}</span>
-                </span>
-                <span className="rounded-full bg-surface-strong px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">Soon</span>
-              </div>
-            ))}
-          </nav>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={logout}
-              disabled={busy}
-              className="rounded-lg border border-surface-border px-6 py-3 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-60"
-            >
-              {busy ? 'Signing out…' : 'Log out'}
-            </button>
-            <span className="inline-flex items-center gap-2 rounded-lg border border-surface-border px-5 py-3 text-sm font-semibold text-ink-muted" aria-disabled title="Coming soon">
-              Delete account
-              <span className="rounded-full bg-surface-strong px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">Soon</span>
-            </span>
+          {/* Mobile: the full app-style menu + Log out / Delete (no sidebar on phones). */}
+          <div className="space-y-4 lg:hidden">
+            <nav className="divide-y divide-surface-border overflow-hidden rounded-2xl border border-surface-border bg-surface">
+              {LIVE_LINKS.map((it) => (
+                <Link key={it.href} href={it.href} className="flex items-center gap-3.5 px-5 py-4 active:bg-surface-strong/40">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-brand">{hubIcon(it.d)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-ink">{it.label}</span>
+                    <span className="block text-xs text-ink-muted">{it.sub}</span>
+                  </span>
+                  <span aria-hidden className="text-ink-muted">›</span>
+                </Link>
+              ))}
+              {SOON_LINKS.map((it) => (
+                <div key={it.label} className="flex items-center gap-3.5 px-5 py-4" aria-disabled title="Coming soon">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-ink-muted">{hubIcon(it.d)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-ink-soft">{it.label}</span>
+                    <span className="block text-xs text-ink-muted">{it.sub}</span>
+                  </span>
+                  <span className="rounded-full bg-surface-strong px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">Soon</span>
+                </div>
+              ))}
+            </nav>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={logout} disabled={busy} className="rounded-lg border border-surface-border px-6 py-3 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-60">
+                {busy ? 'Signing out…' : 'Log out'}
+              </button>
+              <span className="inline-flex items-center gap-2 rounded-lg border border-surface-border px-5 py-3 text-sm font-semibold text-ink-muted" aria-disabled title="Coming soon">
+                Delete account
+                <span className="rounded-full bg-surface-strong px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">Soon</span>
+              </span>
+            </div>
           </div>
         </div>
       )}
