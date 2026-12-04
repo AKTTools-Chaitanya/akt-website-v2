@@ -3,7 +3,7 @@ import { ProductGrid } from './ProductGrid';
 import { Pagination } from './Pagination';
 import { SortSelect } from './SortSelect';
 import { FilterSheet } from './FilterSheet';
-import { SubcategorySidebar, SubcategoryRailMobile } from './SubcategoryRail';
+import { SubcategoryRail } from './SubcategoryRail';
 import { catalogHref, toggleBrand, toggleCategory, CLEARED_FILTERS, type CatalogParams } from '@/lib/query';
 import type { SearchResult } from '@/lib/search';
 import type { Crumb, SubNav } from '@/lib/catalog';
@@ -74,19 +74,18 @@ export function CatalogView({
         </p>
       )}
 
-      <div className={`mt-5 ${subNav ? 'grid grid-cols-1 gap-6 lg:grid-cols-[230px_1fr] lg:gap-8' : ''}`}>
-        {/* Left column (≥lg): the established AKT subcategory rail (its own left sidebar, like the app).
-            Below lg it becomes a horizontal image strip above the grid. Filters are a chip row + sheet. */}
+      <div className={`mt-5 ${subNav ? 'grid grid-cols-[84px_1fr] gap-3 lg:grid-cols-[300px_1fr] lg:gap-8' : ''}`}>
+        {/* Left column at EVERY width: the established AKT subcategory rail (the app's own left rail).
+            Mobile = a narrow vertical rail beside the grid; desktop (≥lg) = a 2-column thumbnail-tile
+            grid. Sticky on desktop only. Filters are a chip row + sheet in the results column. */}
         {subNav && (
-          <aside className="hidden lg:sticky lg:top-20 lg:block lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
-            <SubcategorySidebar subNav={subNav} />
+          <aside className="lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+            <SubcategoryRail subNav={subNav} />
           </aside>
         )}
 
         {/* Results */}
-        <div>
-          {subNav && <SubcategoryRailMobile subNav={subNav} className="mb-4 lg:hidden" />}
-
+        <div className="min-w-0">
           {/* Filter chip row (all widths) — Filters opens the sheet; In stock + top brands toggle in place. */}
           <div className="scrollbar-hide mb-3 flex items-center gap-2 overflow-x-auto pb-1">
             <FilterSheet
