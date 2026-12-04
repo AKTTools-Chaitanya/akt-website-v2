@@ -134,6 +134,10 @@ describe('formatOrderDate (IST, as-written)', () => {
     expect(formatOrderDate('28-11-2026', false)).toBe('28 Nov 2026');
     expect(formatOrderDate('28-11-2026 16:28:00', false)).toBe('28 Nov 2026');
   });
+  it('parses the DD-Mon-YYYY format the live backend actually sends', () => {
+    expect(formatOrderDate('03-Dec-2026 01:37:54')).toBe('3 Dec 2026, 01:37');
+    expect(formatOrderDate('03-Dec-2026', false)).toBe('3 Dec 2026');
+  });
   it('returns empty for empty, and passes through unparseable input', () => {
     expect(formatOrderDate('')).toBe('');
     expect(formatOrderDate('not a date')).toBe('not a date');
