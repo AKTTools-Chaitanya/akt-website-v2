@@ -14,7 +14,6 @@ export const metadata: Metadata = buildMetadata({
   path: '/',
 });
 import { HomeSections } from '@/components/HomeSections';
-import { ReorderTeaser } from '@/components/ReorderTeaser';
 import { RecentlyViewed } from '@/components/RecentlyViewed';
 import { LearnGrow } from '@/components/LearnGrow';
 import { Newsletter } from '@/components/Newsletter';
@@ -40,11 +39,11 @@ export default async function Home() {
   return (
     <>
       <HeroBanner hero={view.hero} />
-      {/* "Order again" (reorder) + "Recently viewed" — personal rails near the top; each renders only
-          when it has something to show (ReorderTeaser prompts sign-in; RecentlyViewed is per-viewer). */}
-      <ReorderTeaser />
-      <RecentlyViewed />
       <HomeSections sections={view.sections} />
+      {/* Recently viewed sits after the shelves, before Learn & Grow (the New App's admin placement).
+          Per-viewer, device ids + live prices; renders nothing when empty. "Order again" is NOT here —
+          reorder lives in My Account → Orders, as in the app. */}
+      <RecentlyViewed />
       <LearnGrow />
       <Newsletter />
       {/* All descriptive / SEO link text stays at the very bottom. */}

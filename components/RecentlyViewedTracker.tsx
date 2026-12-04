@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
-import { addRecentlyViewed, type RecentItem } from '@/lib/recently-viewed';
+import { addRecentlyViewedId } from '@/lib/recently-viewed';
 
-/** Records a product into the recently-viewed list on PDP mount (client, localStorage). */
-export function RecentlyViewedTracker({ item }: { item: RecentItem }) {
+/** Records a product id into the recently-viewed list on PDP mount (client, localStorage). */
+export function RecentlyViewedTracker({ productId }: { productId: number }) {
   useEffect(() => {
-    addRecentlyViewed(item);
-  }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    addRecentlyViewedId(productId);
+  }, [productId]);
   return null;
 }

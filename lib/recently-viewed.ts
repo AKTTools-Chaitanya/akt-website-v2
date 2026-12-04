@@ -1,32 +1,30 @@
 'use client';
 
 /**
- * Recently-viewed products — a per-viewer convenience kept in localStorage (no account needed, works
- * for signed-out and signed-in alike). Recorded on each PDP mount, read by the home rail. All access
- * is wrapped in try/catch so a private window or blocked storage never breaks the page.
+ * Recently-viewed products — the device remembers only product IDs (most-recent-first, deduped), the
+ * same contract as the New App. The rail turns those ids into live prices/stock on each load, so a
+ * remembered price is never shown stale. No names, prices or personal data are stored. All access is
+ * wrapped in try/catch so a private window or blocked storage never breaks the page.
  */
-export type RecentItem = { id: string; name: string; price: number; mrp?: number; image?: string; slug: string };
+const KEY = 'akt_recently_viewed_ids';
+const MAX = 20;
 
-const KEY = 'akt_recently_viewed';
-const MAX = 12;
-
-export function addRecentlyViewed(item: RecentItem): void {
-  if (!item?.id || !item?.slug) return;
+export function addRecentlyViewedId(id: number): void {
+  if (!Number.isInteger(id) || id <= 0) return;
   try {
-    const list = getRecentlyViewed().filter((x) => x.id !== item.id);
-    list.unshift(item);
-    localStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX)));
+    const ids = [id, ...getRecentlyViewedIds().filter((x) => x !== id)].slice(0, MAX);
+    localStorage.setItem(KEY, JSON.stringify(ids));
   } catch {
     /* storage blocked — recently-viewed is a convenience, never required */
   }
 }
 
-export function getRecentlyViewed(): RecentItem[] {
+export function getRecentlyViewedIds(): number[] {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return [];
     const list = JSON.parse(raw);
-    return Array.isArray(list) ? (list.filter((x) => x && x.id && x.slug) as RecentItem[]) : [];
+    return Array.isArray(list) ? list.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0) : [];
   } catch {
     return [];
   }
