@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { CatalogView } from '@/components/CatalogView';
 import { CatalogError } from '@/components/CatalogError';
 import { JsonLd } from '@/components/JsonLd';
-import { resolveListing, type ResolvedListing } from '@/lib/catalog';
+import { resolveListing, withSubcategoryImages, type ResolvedListing } from '@/lib/catalog';
 import { appSearch, SearchUnavailableError } from '@/lib/app-search';
 import { parseCatalogParams, hasActiveRefinement } from '@/lib/query';
 import { buildMetadata, breadcrumbSchema, itemListSchema } from '@/lib/seo';
@@ -49,6 +49,20 @@ export default async function CategoryPage({ params, searchParams }: Params) {
   const basePath = listing.canonicalPath;
   const isBrand = listing.kind === 'brand';
 
+  // Enrich the subcategory rail with thumbnails from the existing POST api-category-subcategories
+  // endpoint. If it yields nothing, the rail falls back to icon tiles AND we log it — an image-less
+  // rail is never silently treated as the intended result (per the G3.3 brief's clarification 3).
+  let subNav = listing.subNav;
+  if (subNav) {
+    const enriched = await withSubcategoryImages(subNav);
+    subNav = enriched.subNav;
+    if (!enriched.hadImages) {
+      console.warn(
+        `[catalog] subcategory images unavailable for category ${subNav.categoryId} (${subNav.categoryName}) — rail renders without thumbnails`,
+      );
+    }
+  }
+
   let result: SearchResult;
   try {
     result = await appSearch({
@@ -88,7 +102,7 @@ export default async function CategoryPage({ params, searchParams }: Params) {
         heading={listing.name}
         description={seoOverride(basePath)?.intro || seoOverride(basePath)?.description || listingDescription(listing)}
         crumbs={listing.crumbs}
-        subNav={listing.subNav}
+        subNav={subNav}
         noteWithin={listing.noteWithin}
         result={result}
         basePath={basePath}

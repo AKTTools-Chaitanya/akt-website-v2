@@ -1,4 +1,6 @@
+import { unstable_cache } from 'next/cache';
 import { config, taxonomyUrl } from './config';
+import { mediaUrl } from './media';
 
 /**
  * Resolves storefront listing slugs → Meilisearch filters + SEO metadata, using the existing
@@ -9,6 +11,28 @@ const TTL = 600; // 10 min ISR on catalog taxonomy
 async function apiGet(path: string): Promise<any | null> {
   try {
     const res = await fetch(`${config.apiBase}/${path}`, { next: { revalidate: TTL } });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Form-encoded POST to a react-api endpoint. `api-category-subcategories` (the endpoint that carries
+ * per-subcategory images) is POST-only — a GET returns `{"":"Unknown method"}`. Next does not cache
+ * POST in the Data Cache, so callers wrap this in `unstable_cache` for ISR.
+ */
+async function apiPostForm(path: string, body: Record<string, string | number>): Promise<any | null> {
+  try {
+    const form = new URLSearchParams();
+    for (const [k, v] of Object.entries(body)) form.set(k, String(v));
+    const res = await fetch(`${config.apiBase}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+      cache: 'no-store',
+    });
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -29,6 +53,9 @@ export interface CategoryMeta {
   slug: string;
   seo_title?: string;
   seo_description?: string;
+  cat_image?: string;
+  /** Resolved absolute category image URL (img_path + cat_image), or '' when the row carries no file. */
+  image?: string;
 }
 interface TreeSub {
   subcategory_id: string;
@@ -49,11 +76,60 @@ export async function getBrands(): Promise<Brand[]> {
 }
 export async function getCategoriesMeta(): Promise<CategoryMeta[]> {
   const d = await apiGet('api-categories');
-  return Array.isArray(d?.data) ? d.data : d?.data?.categories ?? [];
+  // `data` is `{ categories, img_path }`; merchandiser order (cat_id ASC) is preserved as returned.
+  const base: string = d?.data?.img_path ?? '';
+  const rows: any[] = Array.isArray(d?.data) ? d.data : (d?.data?.categories ?? []);
+  return rows.map((r) => ({ ...r, image: mediaUrl(base, r?.cat_image) })) as CategoryMeta[];
 }
 async function getCategoryTree(): Promise<TreeCat[]> {
   const d = await apiGet('api-categories-relationship');
   return d?.data?.categories ?? [];
+}
+
+/**
+ * Per-subcategory images, keyed by scat_id, from the existing `POST api-category-subcategories`
+ * endpoint (the same source the New App's browse rail uses — no new backend). `limit: 1` keeps the
+ * embedded product page to one row (17 KB vs 84 KB) since we only want the rail's images here.
+ *
+ * ORDERING NOTE: this endpoint returns rows in scat_id-DESC order, which is the REVERSE of the
+ * authoritative merchandiser order that `api-categories-relationship` (and the live website) use.
+ * So it is consumed ONLY as an id→image map and merged onto the relationship-ordered rail — never
+ * as an ordering source. Verified 2026-12-03: relationship order == website order; POST order == reversed.
+ *
+ * Wrapped in unstable_cache because Next does not cache POST responses in the Data Cache.
+ */
+export function getSubcategoryImages(categoryId: number): Promise<Record<number, string>> {
+  return unstable_cache(
+    async () => {
+      const d = await apiPostForm('api-category-subcategories', { category_id: categoryId, limit: 1 });
+      const base: string = d?.data?.img_path ?? '';
+      const subs: any[] = d?.data?.subcategories ?? [];
+      const map: Record<number, string> = {};
+      for (const s of subs) {
+        const id = Number(s?.scat_id);
+        const img = mediaUrl(base, s?.scat_image);
+        if (id && img) map[id] = img;
+      }
+      return map;
+    },
+    ['subcat-images', String(categoryId)],
+    { revalidate: TTL, tags: ['catalog'] },
+  )();
+}
+
+/**
+ * Enrich a SubNav's items with their subcategory images (matched by scat_id), preserving the
+ * relationship-endpoint ordering. Returns `{ subNav, hadImages }` so the caller can REPORT when the
+ * image endpoint yielded nothing rather than silently shipping an image-less rail as a success.
+ */
+export async function withSubcategoryImages(subNav: SubNav): Promise<{ subNav: SubNav; hadImages: boolean }> {
+  const images = await getSubcategoryImages(subNav.categoryId);
+  const hadImages = Object.keys(images).length > 0;
+  if (!hadImages) return { subNav, hadImages };
+  return {
+    subNav: { ...subNav, items: subNav.items.map((it) => ({ ...it, image: images[it.id] || it.image })) },
+    hadImages,
+  };
 }
 
 // ─── Navigation tree (mega-menu + mobile drill-down) ────────────────────────────────────────────
@@ -101,9 +177,11 @@ export type Crumb = { label: string; href: string };
 
 /** A subcategory rail for a category/subcategory listing — the sibling subcategories of the parent
  *  category, each a correct scat_id-filtered destination. `activeSlug` is highlighted. */
-export type SubNavItem = { name: string; slug: string; href: string };
+export type SubNavItem = { id: number; name: string; slug: string; href: string; image?: string };
 export interface SubNav {
   categoryName: string;
+  /** The parent category id — used to fetch the rail's images (see withSubcategoryImages). */
+  categoryId: number;
   /** "/product-category/<cat>" — the "All of <category>" destination. */
   allHref: string;
   /** slug of the subcategory currently shown (highlighted), if any. */
@@ -112,15 +190,22 @@ export interface SubNav {
 }
 
 function subNavFor(c: TreeCat, activeSlug?: string): SubNav | undefined {
-  const items = (c.Subcategories ?? [])
+  const items: SubNavItem[] = (c.Subcategories ?? [])
     .filter((s) => s.subcategory_name && s.subcategory_slug)
     .map((s) => ({
+      id: Number(s.subcategory_id),
       name: s.subcategory_name,
       slug: s.subcategory_slug,
       href: taxonomyUrl(c.category_slug, s.subcategory_slug),
     }));
   if (items.length === 0) return undefined;
-  return { categoryName: c.category_name, allHref: taxonomyUrl(c.category_slug), activeSlug, items };
+  return {
+    categoryName: c.category_name,
+    categoryId: Number(c.category_id),
+    allHref: taxonomyUrl(c.category_slug),
+    activeSlug,
+    items,
+  };
 }
 
 export interface ResolvedListing {
