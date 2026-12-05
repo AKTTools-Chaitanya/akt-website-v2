@@ -4,6 +4,7 @@ import type { Product } from '@/lib/types';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl, bench } from '@/lib/config';
 import { QuickAdd } from './QuickAdd';
+import { WishlistButton } from './WishlistButton';
 
 export type Badge = { label: string; tone?: 'brand' | 'green' | 'amber' | 'ink' };
 
@@ -48,10 +49,8 @@ export function ProductCard({ p, badge, listName }: { p: Product; badge?: Badge;
             </span>
           ) : null}
 
-          {/* Wishlist heart — white disc, top-right (opt-in visual parity with the app). */}
-          <button type="button" aria-label="Add to wishlist" className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-ink-muted transition hover:text-brand">
-            <svg className="h-[17px] w-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20.8 6.6a5 5 0 0 0-8.8-2.2A5 5 0 0 0 3.2 6.6c0 4.4 8.8 10 8.8 10s8.8-5.6 8.8-10Z" /></svg>
-          </button>
+          {/* Wishlist heart — white disc, top-right; functional add/remove (G3.5), membership app-wide. */}
+          <WishlistButton product={p} />
 
           {!available && (
             <span className="absolute inset-x-0 bottom-0 bg-ink/70 py-1 text-center text-[11px] font-bold text-white">Sold out</span>

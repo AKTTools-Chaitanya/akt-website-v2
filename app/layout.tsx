@@ -8,6 +8,7 @@ import { CartDrawer } from '@/components/CartDrawer';
 import { LoginModal } from '@/components/LoginModal';
 import { CartProvider } from '@/lib/cart';
 import { AuthModalProvider } from '@/lib/auth-modal';
+import { WishlistProvider } from '@/lib/wishlist';
 import { MobileTitleProvider } from '@/lib/mobile-header';
 import { Analytics, AnalyticsNoScript } from '@/components/Analytics';
 import { ConsentBanner } from '@/components/ConsentBanner';
@@ -54,6 +55,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AnalyticsNoScript />
         <CartProvider>
           <AuthModalProvider>
+           <WishlistProvider>
             <MobileTitleProvider>
               <div className="flex min-h-screen flex-col">
                 <Header />
@@ -66,6 +68,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <LoginModal />
               <ConsentBanner />
             </MobileTitleProvider>
+           </WishlistProvider>
           </AuthModalProvider>
         </CartProvider>
       </body>
