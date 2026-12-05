@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
     const [cart, totals, addresses] = await Promise.all([
       sharedCart.get(deviceId, session.token),
       viewCheckout(session.token, deviceId),
-      listAddresses(session.token),
+      listAddresses(session.token, session.user.id),
     ]);
 
     const address = addressId ? (addresses.find((a) => String(a.id) === addressId) ?? null) : null;

@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
 
   const deviceId = getOrCreateDeviceId();
   try {
-    const [totals, addresses] = await Promise.all([viewCheckout(session.token, deviceId), listAddresses(session.token)]);
+    const [totals, addresses] = await Promise.all([viewCheckout(session.token, deviceId), listAddresses(session.token, session.user.id)]);
     const address = addresses.find((a) => String(a.id) === addressId);
     if (!address) return NextResponse.json({ ok: false, code: 'invalid_input', message: 'That address was not found.' }, { status: 422, headers: NO_STORE });
 
