@@ -32,10 +32,9 @@ const LIVE = [
   { href: '/account/addresses', label: 'My Addresses', d: ICONS.pin, match: (p: string) => p.startsWith('/account/addresses') },
   { href: '/account/wishlist', label: 'My Wishlist', d: ICONS.heart, match: (p: string) => p.startsWith('/account/wishlist') },
   { href: '/account/wallet', label: 'Wallet', d: ICONS.wallet, match: (p: string) => p.startsWith('/account/wallet') },
+  { href: '/account/support', label: 'Help & Support', d: ICONS.help, match: (p: string) => p.startsWith('/account/support') },
 ];
-const SOON = [
-  { label: 'Help & Support', d: ICONS.help },
-];
+const SOON: { label: string; d: string }[] = [];
 
 export function AccountSidebar({ className = '' }: { className?: string }) {
   const pathname = usePathname() || '/account';
