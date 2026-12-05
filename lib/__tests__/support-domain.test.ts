@@ -131,3 +131,15 @@ describe('validateComposerMessage', () => {
     expect(v.error).toMatch(/under 2000 characters/i);
   });
 });
+
+describe('supportComposerMode × parseCanReopen (every can_reopen shape the server can send)', () => {
+  // On an ENDED request, only a strict-true can_reopen yields a reopen; everything else is a dead-end.
+  it('true | 1 | "1" | "true" → reopen; false | "false" | null | missing | "FALSE" → closed', () => {
+    for (const v of [true, 1, '1', 'true']) expect(supportComposerMode('Closed', parseCanReopen(v))).toBe('reopen');
+    for (const v of [false, 0, '0', 'false', '', null, undefined, 'FALSE']) expect(supportComposerMode('Resolved', parseCanReopen(v))).toBe('closed');
+  });
+  it('a live request is follow-up regardless of can_reopen (even a strict-true one)', () => {
+    expect(supportComposerMode('In review', parseCanReopen(true))).toBe('followup');
+    expect(supportComposerMode('Open', parseCanReopen('true'))).toBe('followup');
+  });
+});

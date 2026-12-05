@@ -8,8 +8,9 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { formatOrderDate } from '@/lib/order-format';
 import {
   statusTone, SUPPORT_TONE_CLASS, supportComposerMode, validateComposerMessage,
-  MAX_SUPPORT_MESSAGE, type SupportRequest,
+  makeSingleFlight, MAX_SUPPORT_MESSAGE, type SupportRequest,
 } from '@/lib/support-domain';
+import { submitSupportMutation } from '@/lib/support-client';
 
 /**
  * Support request detail (Phase 1 read + Phase 3 conversation) — reads the inbox (/api/support) and
@@ -42,9 +43,9 @@ export default function SupportRequestDetailPage() {
   const [sendError, setSendError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sentKind, setSentKind] = useState<'sent' | 'reopened' | null>(null);
-  // Synchronous in-flight latch: two taps in one tick both read React state as false and would both
-  // post. The ref flips before the await, so the second tap already sees `true`.
-  const inFlight = useRef(false);
+  // Synchronous single-flight latch (makeSingleFlight is unit-tested): two taps in one tick must not
+  // post twice. `busy` flips before the await, so a second tap is dropped while the first is in flight.
+  const flight = useRef(makeSingleFlight()).current;
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setState('loading');
@@ -70,37 +71,27 @@ export default function SupportRequestDetailPage() {
 
   const send = useCallback(async () => {
     if (!req) return;
-    const body = draft.trim();
     const composer = supportComposerMode(req.status, req.canReopen);
-    // Empty is not a message; a second tap mid-send is not a second message; a dead-end has no composer.
-    if (!validateComposerMessage(body).ready || inFlight.current || sending || composer === 'closed') return;
-    inFlight.current = true;
+    // Empty is not a message; a dead-end has no composer; a tap while one is in flight is dropped.
+    if (composer === 'closed' || !validateComposerMessage(draft).ready || flight.busy) return;
     setSending(true);
     setSendError(null);
-    try {
-      const res = await fetch(`/api/support/${encodeURIComponent(req.ref)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: composer === 'reopen' ? 'reopen' : 'follow-up', message: body }),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok || !j?.ok) {
-        // The server's own wording where it gave one; the composer stays open so it can be retried.
-        setSendError(typeof j?.message === 'string' && j.message ? j.message : 'Your message could not be sent. Please try again.');
-        return;
-      }
-      // Never claim a reopen the server did not do: reopened=false means the ticket was already live.
-      setSentKind(composer === 'reopen' && j.data?.reopened ? 'reopened' : 'sent');
-      setDraft('');
-      setComposerOpen(false);
-      await load(true); // re-read the inbox: status, canReopen and the new reply come from the server
-    } catch {
-      setSendError('Your message could not be sent. Please try again.');
-    } finally {
-      inFlight.current = false;
-      setSending(false);
+    // submitSupportMutation re-reads the inbox on success (best-effort) so status/canReopen/thread
+    // come from the server; a refresh failure never turns a real success into a reported failure.
+    const outcome = await flight.run(() =>
+      submitSupportMutation({ ref: req.ref, mode: composer, message: draft.trim(), refresh: () => load(true) }),
+    );
+    setSending(false);
+    if (!outcome) return; // a concurrent tap was dropped by the single-flight latch
+    if (!outcome.ok) {
+      // The server's own wording; the composer stays open and the draft is kept so it can be retried.
+      setSendError(outcome.error);
+      return;
     }
-  }, [req, draft, sending, load]);
+    setSentKind(outcome.kind); // the server's outcome: 'reopened' only when it really reopened
+    setDraft('');
+    setComposerOpen(false);
+  }, [req, draft, load, flight]);
 
   const Breadcrumb = (
     <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
