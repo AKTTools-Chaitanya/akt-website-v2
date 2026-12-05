@@ -44,15 +44,15 @@ export default function SupportLandingPage() {
           <span aria-hidden className="text-ink-muted transition group-hover:translate-x-0.5">›</span>
         </Link>
 
-        {/* Get support — disabled until Phase 2 */}
-        <div className="flex items-start gap-3.5 rounded-2xl border border-surface-border bg-surface p-5 opacity-80" aria-disabled title="Coming soon">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-ink-muted">{icon(D.chat)}</span>
+        {/* Get support — the create flow (Phase 2) */}
+        <Link href="/account/support/new" className="group flex items-start gap-3.5 rounded-2xl border border-surface-border bg-surface p-5 transition hover:border-ink/20 hover:shadow-card">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-brand">{icon(D.chat)}</span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-ink-soft">Get support</span>
+            <span className="block text-sm font-semibold text-ink">Get support</span>
             <span className="mt-0.5 block text-xs text-ink-muted">Tell us about a product, order or payment issue</span>
           </span>
-          <span className="rounded-full bg-surface-strong px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">Soon</span>
-        </div>
+          <span aria-hidden className="text-ink-muted transition group-hover:translate-x-0.5">›</span>
+        </Link>
 
         {/* My support requests */}
         <Link href="/account/support/requests" className="group flex items-start gap-3.5 rounded-2xl border border-surface-border bg-surface p-5 transition hover:border-ink/20 hover:shadow-card">

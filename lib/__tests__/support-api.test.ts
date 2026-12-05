@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../config', () => ({ config: { apiBase: 'https://test.local', readOnly: false } }));
 
+import { config } from '../config';
 import {
-  getSupportInbox, toRequest, toCategory, toGroup, toReply, SupportUnavailableError,
+  getSupportInbox, createSupport, toRequest, toCategory, toGroup, toReply, SupportUnavailableError,
 } from '../support-api';
 
 type Call = { url: string; init: RequestInit };
@@ -18,7 +19,7 @@ function stub(body: unknown, ok = true) {
 const lastBody = () => new URLSearchParams(String(calls[calls.length - 1].init.body ?? ''));
 const lastHeaders = () => (calls[calls.length - 1].init.headers ?? {}) as Record<string, string>;
 
-beforeEach(() => { calls = []; });
+beforeEach(() => { calls = []; (config as { readOnly: boolean }).readOnly = false; });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('adapters', () => {
@@ -87,5 +88,47 @@ describe('getSupportInbox (api-support-requests)', () => {
   it('throws on a network failure', async () => {
     stub({}, false);
     await expect(getSupportInbox('TKN')).rejects.toBeInstanceOf(SupportUnavailableError);
+  });
+});
+
+describe('createSupport (api-customer-support)', () => {
+  it('no photos → urlencoded with subject/message/category + order_id, raw token, NO identity', async () => {
+    stub({ status: true, reference: 'AKT-2026-99' });
+    const r = await createSupport('TKN', { subject: 'Damaged Product', message: 'broken', category: 'damaged_product', orderId: '2074' });
+    expect(r).toEqual({ ok: true, reference: 'AKT-2026-99' });
+    expect(calls[0].url).toContain('api-customer-support');
+    expect(lastHeaders().Authorization).toBe('TKN');
+    const body = lastBody();
+    expect(body.get('subject')).toBe('Damaged Product');
+    expect(body.get('category')).toBe('damaged_product');
+    expect(body.get('order_id')).toBe('2074');
+    for (const id of ['user_id', 'email', 'mobile', 'name', 'customer_id']) expect(body.get(id)).toBeNull();
+  });
+
+  it('with photos → multipart FormData carrying img0 + fields', async () => {
+    stub({ status: true, reference: 'AKT-2026-100' });
+    const photo = new Blob(['x'], { type: 'image/jpeg' }) as unknown as File;
+    const r = await createSupport('TKN', { subject: 'S', message: 'm', category: 'c', photos: [photo] });
+    expect(r).toEqual({ ok: true, reference: 'AKT-2026-100' });
+    const sent = calls[calls.length - 1].init.body as unknown;
+    expect(sent instanceof FormData).toBe(true);
+    const fd = sent as FormData;
+    expect(fd.get('category')).toBe('c');
+    expect(fd.get('subject')).toBe('S');
+    expect(fd.get('img0')).toBeTruthy();
+    // multipart must NOT set Content-Type by hand (fetch adds the boundary)
+    expect((lastHeaders() as Record<string, string>)['Content-Type']).toBeUndefined();
+  });
+
+  it('surfaces ORDER_REQUIRED (and any server error) verbatim', async () => {
+    stub({ status: false, code: 'ORDER_REQUIRED', message: 'An Order ID is required for this category. Please select the related order.' });
+    expect(await createSupport('TKN', { subject: 'S', message: 'm', category: 'damaged_product' }))
+      .toEqual({ ok: false, code: 'ORDER_REQUIRED', message: 'An Order ID is required for this category. Please select the related order.' });
+  });
+
+  it('is blocked by the read-only guard', async () => {
+    (config as { readOnly: boolean }).readOnly = true;
+    stub({ status: true });
+    await expect(createSupport('TKN', { subject: 'S', message: 'm', category: 'c' })).rejects.toThrow(/read-only/i);
   });
 });

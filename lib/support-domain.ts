@@ -86,3 +86,69 @@ export function parseCanReopen(v: unknown): boolean {
 export function normalizeAuthor(raw: unknown): SupportAuthor {
   return String(raw ?? '').trim().toLowerCase() === 'customer' ? 'customer' : 'agent';
 }
+
+/* ============================= Phase 2 — Get Support (create) ============================= */
+
+/**
+ * Client-side group suppression (New App CategoryScreen): two groups are hidden from the start-point
+ * list (handled by the team directly, still reachable via Other Support). Matched on a normalised title
+ * and FAILS OPEN — a rename in admin brings them back. The group/category lists themselves are ALWAYS
+ * from the server; this only hides two entries from the picker.
+ */
+export const HIDDEN_GROUPS = ['return & replacement', 'refund & wallet'];
+export function normaliseGroupTitle(s: string): string {
+  return (s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+export function visibleGroups<T extends { title: string }>(groups: T[]): T[] {
+  return groups.filter((g) => !HIDDEN_GROUPS.includes(normaliseGroupTitle(g.title)));
+}
+
+/* ----- photos: up to 3, ≤5 MB each, images only (server re-validates independently) ----- */
+export const MAX_PHOTOS = 3;
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const IMAGE_TYPE = /^image\/(png|jpe?g|gif|webp)$/i;
+
+/** Validate one selected photo (type + size). Returns an error message, or null when acceptable. */
+export function validatePhoto(file: { type?: string; size?: number }): string | null {
+  if (!IMAGE_TYPE.test(String(file.type ?? ''))) return 'Please choose an image (PNG, JPG, GIF or WebP).';
+  if ((file.size ?? 0) > MAX_PHOTO_BYTES) return 'That photo is over 5 MB. Please choose a smaller one.';
+  return null;
+}
+
+/* ----- form validation (New App SupportFormScreen): message required; order required per category ----- */
+export interface SupportFormState { message: string; orderId: string | null }
+export interface SupportFormErrors { ready: boolean; messageError: string | null; orderError: string | null }
+
+/**
+ * Validate the support form against the chosen category. `orderRequired` comes from the category's own
+ * server flag (never a hardcoded code list). No subject/identity is collected — subject is the issue
+ * label at submit time; identity is derived server-side from the token.
+ */
+export function validateSupportForm(
+  category: SupportCategory | null,
+  state: SupportFormState,
+  touched: boolean,
+): SupportFormErrors {
+  const needsOrder = !!category?.orderRequired;
+  const hasMessage = state.message.trim() !== '';
+  const hasOrder = !!state.orderId;
+  return {
+    ready: !!category && hasMessage && (!needsOrder || hasOrder),
+    messageError: touched && !hasMessage ? 'Tell us what happened.' : null,
+    orderError: touched && needsOrder && !hasOrder ? 'Pick the order this is about.' : null,
+  };
+}
+
+/* ----- single-flight latch: block a double-submit from raising two tickets ----- */
+export interface SingleFlight { readonly busy: boolean; run<T>(fn: () => Promise<T>): Promise<T | undefined> }
+export function makeSingleFlight(): SingleFlight {
+  let busy = false;
+  return {
+    get busy() { return busy; },
+    async run<T>(fn: () => Promise<T>): Promise<T | undefined> {
+      if (busy) return undefined;
+      busy = true;
+      try { return await fn(); } finally { busy = false; }
+    },
+  };
+}
