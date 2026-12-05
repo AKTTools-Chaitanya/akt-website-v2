@@ -127,3 +127,66 @@ export async function getSupportInbox(token: string): Promise<SupportInbox> {
     groups: groups.map(toGroup),
   };
 }
+
+/* ============================= create (api-customer-support) ============================= */
+
+export interface CreateSupportInput {
+  subject: string;             // the issue LABEL (server requires a subject; never a user-typed field)
+  message: string;
+  category: string;            // category CODE
+  orderId?: string | null;     // only sent when set
+  photos?: File[];             // ≤3 images, ≤5 MB each — sent as img0/img1/img2 (multipart)
+}
+export type CreateSupportResult =
+  | { ok: true; reference: string }
+  | { ok: false; code?: string; message: string };
+
+/**
+ * api-customer-support — raise a ticket. Token-bound; the body carries ONLY subject/message/category
+ * (+ order_id when set) and the photos — NEVER name/email/mobile/user_id (server derives identity from
+ * the token). Multipart with `img0/img1/img2` (filenames preserved) when photos are present, else
+ * urlencoded (matching the New App). The server independently re-validates images and ownership; its
+ * message (e.g. ORDER_REQUIRED) is surfaced verbatim so the UI can show it and NOT fabricate success.
+ */
+export async function createSupport(token: string, input: CreateSupportInput): Promise<CreateSupportResult> {
+  if (config.readOnly) {
+    throw new Error('[read-only guard] Blocked wallet/support write "api-customer-support" — API_READ_ONLY is on. Point at staging.');
+  }
+  const photos = (input.photos ?? []).slice(0, 3);
+  const fields: Record<string, string> = {
+    subject: input.subject,
+    message: input.message,
+    category: input.category,
+    ...(input.orderId ? { order_id: input.orderId } : {}),
+  };
+
+  const headers: Record<string, string> = { Authorization: token }; // RAW token; no identity in the body
+  let body: BodyInit;
+  if (photos.length > 0) {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+    photos.forEach((f, i) => fd.append(`img${i}`, f, f.name || `photo-${i}.jpg`)); // filename required or PHP drops it
+    body = fd; // do NOT set Content-Type — fetch sets the multipart boundary
+  } else {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    const form = new URLSearchParams();
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    body = form.toString();
+  }
+
+  let json: Record<string, unknown>;
+  try {
+    const res = await fetch(`${config.apiBase}/api-customer-support`, { method: 'POST', headers, body, cache: 'no-store' });
+    json = (await res.json()) as Record<string, unknown>;
+  } catch (err) {
+    console.error('[support-api] api-customer-support → fetch failed:', err instanceof Error ? err.message : err);
+    throw new SupportUnavailableError();
+  }
+  if (json?.status === true) {
+    const reference = str((json.reference ?? (json.data as Record<string, unknown> | undefined)?.reference));
+    return { ok: true, reference };
+  }
+  const message = str(json?.message) || 'Your request could not be sent. Please try again.';
+  const code = str(json?.code) || undefined;
+  return { ok: false, code, message };
+}

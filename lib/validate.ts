@@ -86,6 +86,15 @@ export const addressBody = z.object({
 // Wishlist (G3.5). The browser sends only a product id; add/remove key on product_id, token-bound.
 export const wishlistAddBody = z.object({ product_id: z.coerce.number().int().positive('Invalid product.') });
 
+// Help & Support — create (G3.6 Phase 2). Multipart text fields (files validated separately). The
+// browser never sends identity; subject is the issue label; order_id only when set.
+export const supportCreateFields = z.object({
+  category: z.string().trim().min(1, 'Choose a support category.').max(64),
+  subject: z.string().trim().min(1).max(200),
+  message: z.string().trim().min(1, 'Tell us what happened.').max(5000),
+  order_id: z.string().trim().max(64).optional(),
+});
+
 // Wallet (G3.4 Step 3). The browser never sends a balance. Top-up amount is whole rupees; the shared
 // backend validates only `amount: required`, so the real bounds live in lib/wallet-domain.ts and here
 // at the BFF boundary (mirrors TOPUP_MIN/TOPUP_MAX).
