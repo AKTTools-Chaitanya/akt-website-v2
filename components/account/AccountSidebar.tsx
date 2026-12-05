@@ -82,11 +82,15 @@ export function AccountSidebar({ className = '' }: { className?: string }) {
             {icon(ICONS.user)}
             <span>Log out</span>
           </button>
-          <span className={`${base} cursor-default text-ink-muted`} aria-disabled title="Coming soon">
+          <Link
+            href="/account/delete"
+            aria-current={pathname.startsWith('/account/delete') ? 'page' : undefined}
+            className={`${base} ${pathname.startsWith('/account/delete') ? 'bg-surface-alt text-ink' : 'text-ink-soft hover:bg-surface-alt hover:text-ink'}`}
+          >
+            {pathname.startsWith('/account/delete') && <span aria-hidden className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-brand" />}
             {icon(ICONS.trash)}
             <span>Delete account</span>
-            <span className="ml-auto rounded-full bg-surface-strong px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">Soon</span>
-          </span>
+          </Link>
         </div>
       </nav>
     </aside>

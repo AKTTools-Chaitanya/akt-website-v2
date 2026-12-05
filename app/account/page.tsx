@@ -154,10 +154,9 @@ export default function AccountPage() {
               <button type="button" onClick={logout} disabled={busy} className="rounded-lg border border-surface-border px-6 py-3 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-60">
                 {busy ? 'Signing out…' : 'Log out'}
               </button>
-              <span className="inline-flex items-center gap-2 rounded-lg border border-surface-border px-5 py-3 text-sm font-semibold text-ink-muted" aria-disabled title="Coming soon">
+              <Link href="/account/delete" className="inline-flex items-center gap-2 rounded-lg border border-surface-border px-6 py-3 text-sm font-semibold text-ink hover:border-brand hover:text-brand">
                 Delete account
-                <span className="rounded-full bg-surface-strong px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">Soon</span>
-              </span>
+              </Link>
             </div>
           </div>
         </div>
