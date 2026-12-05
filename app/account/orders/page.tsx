@@ -7,7 +7,8 @@ import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { formatINR } from '@/lib/price';
-import type { OrderSummary, OrderStage, OrderLane } from '@/lib/orders-api';
+import type { OrderSummary } from '@/lib/orders-api';
+import { StatusBadge } from '@/components/account/StatusBadge';
 
 /**
  * My Orders — the signed-in customer's past orders (api-my-orders via /api/orders), newest first,
@@ -15,8 +16,6 @@ import type { OrderSummary, OrderStage, OrderLane } from '@/lib/orders-api';
  * the token. "Buy again" replaces the cart, so it confirms the consequence first (like the app).
  */
 type State = 'loading' | 'guest' | 'ready' | 'error';
-
-const STAGE_LABEL: Record<OrderStage, string> = { placed: 'Order placed', confirmed: 'Confirmed', packed: 'Packed', shipped: 'Shipped' };
 
 function fmtDate(s: string): string {
   const d = new Date(s.replace(' ', 'T'));
@@ -120,32 +119,37 @@ export default function OrdersPage() {
         <ul className="mt-6 space-y-4">
           {orders.map((o) => (
             <li key={o.id} className="rounded-card border border-surface-border bg-surface p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-sm font-bold text-ink">Order #{o.id}</span>
-                  <StatusChip stage={o.stage} lane={o.lane} />
+              <Link href={`/account/orders/${encodeURIComponent(o.id)}`} className="group block">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-sm font-bold text-ink">Order #{o.id}</span>
+                    <StatusBadge paid={o.lane === 'paid'} stage={o.stage} />
+                  </div>
+                  <span className="flex items-center gap-1 text-xs text-ink-muted">
+                    {fmtDate(o.placedAt)}
+                    <svg className="h-4 w-4 transition group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+                  </span>
                 </div>
-                <span className="text-xs text-ink-muted">{fmtDate(o.placedAt)}</span>
-              </div>
 
-              <div className="mt-3 flex items-center gap-3">
-                <div className="flex -space-x-2">
-                  {o.thumbs.length > 0 ? (
-                    o.thumbs.map((t, i) => (
-                      <span key={i} className="relative h-12 w-12 overflow-hidden rounded-lg border border-surface-border bg-surface">
-                        <Image src={t} alt="" fill sizes="48px" className="object-contain p-1" />
-                      </span>
-                    ))
-                  ) : (
-                    <span className="h-12 w-12 rounded-lg border border-surface-border bg-surface-alt" />
-                  )}
+                <div className="mt-3 flex items-center gap-3">
+                  <div className="flex -space-x-2">
+                    {o.thumbs.length > 0 ? (
+                      o.thumbs.map((t, i) => (
+                        <span key={i} className="relative h-12 w-12 overflow-hidden rounded-lg border border-surface-border bg-surface">
+                          <Image src={t} alt="" fill sizes="48px" className="object-contain p-1" />
+                        </span>
+                      ))
+                    ) : (
+                      <span className="h-12 w-12 rounded-lg border border-surface-border bg-surface-alt" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="line-clamp-1 text-sm font-medium text-ink">{o.leadItem}</p>
+                    {o.distinctItems > 1 && <p className="text-xs text-ink-muted">+{o.distinctItems - 1} more item{o.distinctItems - 1 === 1 ? '' : 's'}</p>}
+                  </div>
+                  <span className="shrink-0 text-base font-bold text-ink">{formatINR(o.total)}</span>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="line-clamp-1 text-sm font-medium text-ink">{o.leadItem}</p>
-                  {o.distinctItems > 1 && <p className="text-xs text-ink-muted">+{o.distinctItems - 1} more item{o.distinctItems - 1 === 1 ? '' : 's'}</p>}
-                </div>
-                <span className="shrink-0 text-base font-bold text-ink">{formatINR(o.total)}</span>
-              </div>
+              </Link>
 
               <div className="mt-3 flex items-center justify-between gap-3 border-t border-surface-border pt-3">
                 <span className="text-xs text-ink-muted">{o.gateway ? o.gateway : ''}{o.courier ? ` · ${o.courier}` : ''}</span>
@@ -171,12 +175,4 @@ export default function OrdersPage() {
       {err && state === 'ready' && <p className="mt-4 text-sm text-brand-700">{err}</p>}
     </div>
   );
-}
-
-function StatusChip({ stage, lane }: { stage: OrderStage; lane: OrderLane }) {
-  if (lane === 'unpaid') {
-    return <span className="rounded-full bg-signal-soft px-2.5 py-1 text-[11px] font-bold text-signal">Payment pending</span>;
-  }
-  const tone = stage === 'shipped' ? 'bg-success-soft text-success' : 'bg-surface-strong text-ink-soft';
-  return <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${tone}`}>{STAGE_LABEL[stage]}</span>;
 }

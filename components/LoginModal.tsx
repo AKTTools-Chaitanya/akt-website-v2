@@ -115,6 +115,21 @@ export function LoginModal() {
     finally { setBusy(false); }
   }
 
+  // DEV / STAGING ONLY — one-click sign-in with no SMS (see /api/auth/dev-login). The button below is
+  // rendered only when NEXT_PUBLIC_AKT_DEV_LOGIN === '1'; the route is additionally server-gated.
+  async function devLogin() {
+    setErr('');
+    setBusy(true);
+    try {
+      const { r, j } = await post('/api/auth/dev-login', {});
+      if (!r.ok || !j.ok) { setErr(j.message || 'Dev sign-in is unavailable here.'); return; }
+      await refresh();
+      closeLogin();
+    } catch { setErr('Network error. Please try again.'); }
+    finally { setBusy(false); }
+  }
+  const devLoginEnabled = process.env.NEXT_PUBLIC_AKT_DEV_LOGIN === '1';
+
   const title = step === 'phone' ? 'Sign in' : step === 'otp' ? 'Enter OTP' : 'One last step';
   const sub =
     step === 'phone' ? 'We’ll text a one-time code to verify your number.'
@@ -146,6 +161,16 @@ export function LoginModal() {
           <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
             {busy ? 'Sending…' : 'Send OTP'}
           </button>
+          {devLoginEnabled && (
+            <button
+              type="button"
+              onClick={devLogin}
+              disabled={busy}
+              className="w-full rounded-lg border border-dashed border-brand-400 py-2.5 text-xs font-semibold text-brand hover:bg-brand/5 disabled:opacity-60"
+            >
+              Dev sign-in · staging, no SMS
+            </button>
+          )}
         </form>
       )}
 
