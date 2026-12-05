@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   statusTone, isEndedStatus, parseCanReopen, normalizeAuthor,
   visibleGroups, validateSupportForm, validatePhoto, makeSingleFlight, MAX_PHOTO_BYTES,
+  supportComposerMode, validateComposerMessage, MAX_SUPPORT_MESSAGE,
   type SupportCategory,
 } from '../support-domain';
 
@@ -91,5 +92,54 @@ describe('makeSingleFlight (duplicate-submit guard)', () => {
     const slow = () => new Promise<string>((res) => setTimeout(() => { runs++; res('ok'); }, 10));
     const [a, b] = await Promise.all([sf.run(slow), sf.run(slow)]);
     expect(runs).toBe(1); expect(a).toBe('ok'); expect(b).toBeUndefined();
+  });
+});
+
+describe('supportComposerMode (Phase 3 — which affordance a request gets)', () => {
+  it('offers reopen on an ended request the server says can be reopened', () => {
+    expect(supportComposerMode('Closed', true)).toBe('reopen');
+    expect(supportComposerMode('Resolved', true)).toBe('reopen'); // a resolved enquiry, not only a closed complaint
+  });
+  it('offers an honest dead-end on an ended request that cannot be reopened', () => {
+    expect(supportComposerMode('Closed', false)).toBe('closed');
+    expect(supportComposerMode('Resolved', false)).toBe('closed');
+    // the STRING "false" is parsed strictly → not permission → dead-end, never a reopen
+    expect(supportComposerMode('Closed', parseCanReopen('false'))).toBe('closed');
+  });
+  it('offers follow-up on anything still live', () => {
+    expect(supportComposerMode('Open', false)).toBe('followup');
+    expect(supportComposerMode('Reopened', false)).toBe('followup');
+    expect(supportComposerMode('In progress', false)).toBe('followup');
+  });
+  it('double-guards In review: never a reopen, even if the backend returns can_reopen=true', () => {
+    // "In review" is not an ended status, so the Lead keeps the ticket and the customer gets follow-up.
+    expect(supportComposerMode('In review', true)).toBe('followup');
+  });
+});
+
+describe('validateComposerMessage', () => {
+  it('is not ready while empty or whitespace, and shows no error yet', () => {
+    expect(validateComposerMessage('')).toEqual({ ready: false, error: null });
+    expect(validateComposerMessage('   ')).toEqual({ ready: false, error: null });
+  });
+  it('is ready for real content', () => {
+    expect(validateComposerMessage('Any update on this?')).toEqual({ ready: true, error: null });
+  });
+  it('refuses content over the 2000-character cap', () => {
+    const v = validateComposerMessage('x'.repeat(MAX_SUPPORT_MESSAGE + 1));
+    expect(v.ready).toBe(false);
+    expect(v.error).toMatch(/under 2000 characters/i);
+  });
+});
+
+describe('supportComposerMode × parseCanReopen (every can_reopen shape the server can send)', () => {
+  // On an ENDED request, only a strict-true can_reopen yields a reopen; everything else is a dead-end.
+  it('true | 1 | "1" | "true" → reopen; false | "false" | null | missing | "FALSE" → closed', () => {
+    for (const v of [true, 1, '1', 'true']) expect(supportComposerMode('Closed', parseCanReopen(v))).toBe('reopen');
+    for (const v of [false, 0, '0', 'false', '', null, undefined, 'FALSE']) expect(supportComposerMode('Resolved', parseCanReopen(v))).toBe('closed');
+  });
+  it('a live request is follow-up regardless of can_reopen (even a strict-true one)', () => {
+    expect(supportComposerMode('In review', parseCanReopen(true))).toBe('followup');
+    expect(supportComposerMode('Open', parseCanReopen('true'))).toBe('followup');
   });
 });

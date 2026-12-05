@@ -4,7 +4,8 @@ vi.mock('../config', () => ({ config: { apiBase: 'https://test.local', readOnly:
 
 import { config } from '../config';
 import {
-  getSupportInbox, createSupport, toRequest, toCategory, toGroup, toReply, SupportUnavailableError,
+  getSupportInbox, createSupport, followUpSupport, reopenSupport,
+  toRequest, toCategory, toGroup, toReply, SupportUnavailableError,
 } from '../support-api';
 
 type Call = { url: string; init: RequestInit };
@@ -130,5 +131,69 @@ describe('createSupport (api-customer-support)', () => {
     (config as { readOnly: boolean }).readOnly = true;
     stub({ status: true });
     await expect(createSupport('TKN', { subject: 'S', message: 'm', category: 'c' })).rejects.toThrow(/read-only/i);
+  });
+});
+
+describe('followUpSupport (api-support-follow-up)', () => {
+  it('posts ref + message urlencoded with the raw token and NO identity', async () => {
+    stub({ status: true, data: {}, message: 'Message sent' });
+    const r = await followUpSupport('TKN', { ref: 'AKT-2026-99', message: 'Any update on this?' });
+    expect(r).toEqual({ ok: true });
+    expect(calls[0].url).toContain('api-support-follow-up');
+    expect(lastHeaders().Authorization).toBe('TKN');
+    const body = lastBody();
+    expect(body.get('ref')).toBe('AKT-2026-99');
+    expect(body.get('message')).toBe('Any update on this?');
+    for (const id of ['user_id', 'email', 'mobile', 'name', 'customer_id']) expect(body.get(id)).toBeNull();
+  });
+
+  it('surfaces the server error verbatim (no false success)', async () => {
+    stub({ status: false, message: 'That request could not be found.' });
+    expect(await followUpSupport('TKN', { ref: 'x', message: 'hi' }))
+      .toEqual({ ok: false, code: undefined, message: 'That request could not be found.' });
+  });
+
+  it('is blocked by the read-only guard', async () => {
+    (config as { readOnly: boolean }).readOnly = true;
+    stub({ status: true });
+    await expect(followUpSupport('TKN', { ref: 'x', message: 'hi' })).rejects.toThrow(/read-only/i);
+  });
+});
+
+describe('reopenSupport (api-support-reopen)', () => {
+  it('posts ref + message, raw token, and reports a reopen as a reopen', async () => {
+    stub({ status: true, data: { reopened: true, wf_status: 'reopened' }, message: 'Request reopened' });
+    const r = await reopenSupport('TKN', { ref: 'AKT-2026-99', message: 'Still broken.' });
+    expect(r).toEqual({ ok: true, reopened: true, status: 'reopened' });
+    expect(calls[0].url).toContain('api-support-reopen');
+    expect(lastHeaders().Authorization).toBe('TKN');
+    const body = lastBody();
+    expect(body.get('ref')).toBe('AKT-2026-99');
+    expect(body.get('message')).toBe('Still broken.');
+    for (const id of ['user_id', 'email', 'mobile', 'name']) expect(body.get(id)).toBeNull();
+  });
+
+  it('does NOT claim a reopen when the server reports the request was already live', async () => {
+    stub({ status: true, data: { reopened: false, wf_status: 'in_progress' }, message: 'Message sent' });
+    expect(await reopenSupport('TKN', { ref: 'x', message: 'hi' }))
+      .toEqual({ ok: true, reopened: false, status: 'in_progress' });
+  });
+
+  it('surfaces WINDOW_PASSED (code + message) verbatim', async () => {
+    stub({ status: false, code: 'WINDOW_PASSED', message: 'this request finished more than 14 days ago, so it can no longer be reopened' });
+    expect(await reopenSupport('TKN', { ref: 'x', message: 'hi' }))
+      .toEqual({ ok: false, code: 'WINDOW_PASSED', message: 'this request finished more than 14 days ago, so it can no longer be reopened' });
+  });
+
+  it('reports a plain failure without claiming anything happened', async () => {
+    stub({ status: false, message: 'That request could not be found.' });
+    expect(await reopenSupport('TKN', { ref: 'x', message: 'hi' }))
+      .toEqual({ ok: false, code: undefined, message: 'That request could not be found.' });
+  });
+
+  it('is blocked by the read-only guard', async () => {
+    (config as { readOnly: boolean }).readOnly = true;
+    stub({ status: true, data: { reopened: true, wf_status: 'reopened' } });
+    await expect(reopenSupport('TKN', { ref: 'x', message: 'hi' })).rejects.toThrow(/read-only/i);
   });
 });
