@@ -82,3 +82,6 @@ export const addressBody = z.object({
   is_default: z.boolean().optional(),
   kind: z.string().trim().max(40).optional(), // Home / Shop / Office / Other (app_address_kind)
 });
+
+// Wishlist (G3.5). The browser sends only a product id; add/remove key on product_id, token-bound.
+export const wishlistAddBody = z.object({ product_id: z.coerce.number().int().positive('Invalid product.') });
