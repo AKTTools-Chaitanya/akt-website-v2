@@ -190,3 +190,47 @@ export async function createSupport(token: string, input: CreateSupportInput): P
   const code = str(json?.code) || undefined;
   return { ok: false, code, message };
 }
+
+/* ===================== follow-up & reopen (api-support-follow-up / api-support-reopen) ===================== */
+
+export type SupportMutationResult =
+  | { ok: true }
+  | { ok: false; code?: string; message: string };
+
+/**
+ * api-support-follow-up — add a follow-up message to a ticket the TOKEN OWNER already raised. Writes
+ * akt_ticket_reply_tbl only: it creates no ticket, changes no status and sends no mail. The server
+ * scopes it to the token's email, so it can never reach another account's ticket. Body carries only
+ * ref + message (no identity). The server's own wording is surfaced verbatim.
+ */
+export async function followUpSupport(token: string, input: { ref: string; message: string }): Promise<SupportMutationResult> {
+  if (config.readOnly) {
+    throw new Error('[read-only guard] Blocked support write "api-support-follow-up" — API_READ_ONLY is on. Point at staging.');
+  }
+  const r = await call('api-support-follow-up', { ref: input.ref, message: input.message }, { token, auth: true });
+  if (r.status) return { ok: true };
+  return { ok: false, code: str(r.raw.code) || undefined, message: r.message || 'Your message could not be sent. Please try again.' };
+}
+
+export type ReopenSupportResult =
+  | { ok: true; reopened: boolean; status: string }
+  | { ok: false; code?: string; message: string };
+
+/**
+ * api-support-reopen — reopen an ENDED request and file the customer's comment, in one call. On success
+ * `data.reopened` is false when the ticket turned out to be live already (a stale screen, not an error),
+ * and `data.wf_status` is the new workflow status. WINDOW_PASSED is surfaced as its own code so the UI
+ * can point the customer at a new request. Token-bound (the server matches by the token's email); the
+ * body carries only ref + message. The server's wording is surfaced verbatim.
+ */
+export async function reopenSupport(token: string, input: { ref: string; message: string }): Promise<ReopenSupportResult> {
+  if (config.readOnly) {
+    throw new Error('[read-only guard] Blocked support write "api-support-reopen" — API_READ_ONLY is on. Point at staging.');
+  }
+  const r = await call('api-support-reopen', { ref: input.ref, message: input.message }, { token, auth: true });
+  if (r.status) {
+    const data = (r.raw.data && typeof r.raw.data === 'object' ? r.raw.data : {}) as Record<string, unknown>;
+    return { ok: true, reopened: data.reopened === true, status: str(data.wf_status) };
+  }
+  return { ok: false, code: str(r.raw.code) || undefined, message: r.message || 'This request could not be reopened. Please try again.' };
+}

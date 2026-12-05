@@ -104,3 +104,11 @@ export const walletTopupBody = z.object({
 export const walletStatusBody = z.object({
   order_id: z.union([z.string(), z.number()]).transform(String).refine((s) => s.length > 0, 'Missing top-up reference.'),
 });
+
+// Help & Support — follow-up / reopen (G3.6 Phase 3). The ref is in the URL; the body carries only the
+// action and the message (identity is derived server-side from the token). 2000-char cap mirrors the
+// backend (api-support-follow-up / api-support-reopen).
+export const supportMutationBody = z.object({
+  action: z.enum(['follow-up', 'reopen']),
+  message: z.string().trim().min(1, 'Please add a message.').max(2000, 'Please keep your message under 2000 characters.'),
+});

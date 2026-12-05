@@ -152,3 +152,35 @@ export function makeSingleFlight(): SingleFlight {
     },
   };
 }
+
+/* ============================= Phase 3 — follow-up & reopen ============================= */
+
+/** Server cap on a follow-up / reopen message (api-support-follow-up / api-support-reopen enforce it). */
+export const MAX_SUPPORT_MESSAGE = 2000;
+
+/**
+ * Which composer a request detail should offer (New App RequestDetailScreen):
+ *  - 'reopen'   — an ENDED request the SERVER says can still be reopened (its 14-day window is open).
+ *  - 'closed'   — an ENDED request that can NOT be reopened: offer NO composer, just an honest dead-end
+ *                 (a message on an ended ticket lands in no caller's worklist, so a button would lie).
+ *  - 'followup' — anything still live (Open, In progress, In review, Reopened, …): add a message to it.
+ *
+ * Reopen is DOUBLY guarded: it needs BOTH `isEndedStatus(status)` AND the server's strict `canReopen`.
+ * "In review" is NOT an ended status, so a reopen is never offered there even if the backend (wrongly)
+ * returns can_reopen=true — the Lead still holds the ticket and the customer must not fight the review.
+ * Eligibility is never inferred from status alone; the server stays authoritative.
+ */
+export type SupportComposerMode = 'reopen' | 'followup' | 'closed';
+export function supportComposerMode(status: string, canReopen: boolean): SupportComposerMode {
+  if (isEndedStatus(status)) return canReopen ? 'reopen' : 'closed';
+  return 'followup';
+}
+
+/** Validate a composer message. `ready` gates Send; `error` surfaces only once the box has content. */
+export interface ComposerValidation { ready: boolean; error: string | null }
+export function validateComposerMessage(message: string): ComposerValidation {
+  const trimmed = (message ?? '').trim();
+  if (trimmed.length === 0) return { ready: false, error: null };
+  if (trimmed.length > MAX_SUPPORT_MESSAGE) return { ready: false, error: 'Please keep your message under 2000 characters.' };
+  return { ready: true, error: null };
+}
