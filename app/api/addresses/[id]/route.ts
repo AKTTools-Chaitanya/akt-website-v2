@@ -25,9 +25,9 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const v = parse(addressBody, await req.json().catch(() => ({})));
   if (!v.ok) return v.response;
   try {
-    const r = await updateAddress(session.token, id, v.value);
+    const r = await updateAddress(session.token, session.user.id, id, v.value);
     if (!r.ok) return NextResponse.json({ ok: false, code: 'invalid_address', message: r.message || 'Could not update this address.' }, { status: 422, headers: NO_STORE });
-    const addresses = await listAddresses(session.token);
+    const addresses = await listAddresses(session.token, session.user.id);
     return NextResponse.json({ ok: true, data: { addresses } }, { status: 200, headers: NO_STORE });
   } catch (e) {
     return fail(e);
@@ -41,9 +41,9 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
   const id = idOf(params.id);
   if (id === null) return NextResponse.json({ ok: false, code: 'invalid_input', message: 'Invalid address.' }, { status: 422, headers: NO_STORE });
   try {
-    const r = await deleteAddress(session.token, id);
+    const r = await deleteAddress(session.token, session.user.id, id);
     if (!r.ok) return NextResponse.json({ ok: false, code: 'error', message: r.message || 'Could not delete this address.' }, { status: 400, headers: NO_STORE });
-    const addresses = await listAddresses(session.token);
+    const addresses = await listAddresses(session.token, session.user.id);
     return NextResponse.json({ ok: true, data: { addresses } }, { status: 200, headers: NO_STORE });
   } catch (e) {
     return fail(e);

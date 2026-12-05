@@ -80,4 +80,5 @@ export const addressBody = z.object({
   city: z.string().trim().min(1).max(255),
   pincode: z.string().regex(/^\d{6}$/, 'Enter a valid 6-digit pincode.'),
   is_default: z.boolean().optional(),
+  kind: z.string().trim().max(40).optional(), // Home / Shop / Office / Other (app_address_kind)
 });

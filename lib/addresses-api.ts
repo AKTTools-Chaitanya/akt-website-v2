@@ -14,8 +14,8 @@ import { config } from './config';
  *   api-delete-address        POST {address_id, user_id}       + raw token
  *
  * Notes from source:
- *   - Identity is the TOKEN owner (AKT-IDOR); `user_id` is required-by-validation but IGNORED — we
- *     send a placeholder. Never forward a browser-chosen id.
+ *   - Identity is the TOKEN owner (AKT-IDOR); `user_id` is required-by-validation but IGNORED by the
+ *     backend. We still send the token OWNER's id (resolved server-side), never a browser-chosen one.
  *   - STATE is derived server-side from the pincode (`checkValidState`); the client never sends it.
  *   - There is NO per-address phone field in add/update (the account phone is used).
  *   - A list with no rows answers status:false "Records not found." — that is EMPTY, not an error.
@@ -81,13 +81,15 @@ async function post(
   path: string,
   body: Record<string, string | number | undefined>,
   token: string,
+  userId: number | string,
 ): Promise<{ status: boolean; data: Record<string, unknown>; message: string }> {
   if (config.readOnly) {
     throw new Error(`[read-only guard] Blocked address write "${path}" — API_READ_ONLY is on. Point at staging.`);
   }
   const form = new URLSearchParams();
-  // Identity is token-bound; the required-but-ignored user_id is a placeholder, never from the browser.
-  form.append('user_id', '0');
+  // The backend ignores this user_id (it binds to the token), but we send the token OWNER's id —
+  // resolved server-side by validatedSession — never a browser-chosen id.
+  form.append('user_id', String(userId));
   for (const [k, v] of Object.entries(body)) if (v !== undefined && v !== '') form.append(k, String(v));
   let json: { status?: boolean; data?: unknown; message?: unknown };
   try {
@@ -125,8 +127,8 @@ function toBackendFields(input: AddressInput): Record<string, string | number | 
 }
 
 /** api-user-addresses — the token owner's address book ("Records not found." → []). */
-export async function listAddresses(token: string): Promise<Address[]> {
-  const r = await post('api-user-addresses', {}, token);
+export async function listAddresses(token: string, userId: number | string): Promise<Address[]> {
+  const r = await post('api-user-addresses', {}, token, userId);
   if (!r.status) {
     if (EMPTY_MESSAGES.test(r.message)) return [];
     throw new AddressUnavailableError();
@@ -141,26 +143,26 @@ export interface AddressWriteResult {
 }
 
 /** api-add-address — the backend validates address content, derives state, scopes the default. */
-export async function addAddress(token: string, input: AddressInput): Promise<AddressWriteResult> {
-  const r = await post('api-add-address', toBackendFields(input), token);
+export async function addAddress(token: string, userId: number | string, input: AddressInput): Promise<AddressWriteResult> {
+  const r = await post('api-add-address', toBackendFields(input), token, userId);
   return { ok: r.status, message: r.message || undefined };
 }
 
-export async function updateAddress(token: string, id: number, input: AddressInput): Promise<AddressWriteResult> {
-  const r = await post('api-update-address', { address_id: id, ...toBackendFields(input) }, token);
+export async function updateAddress(token: string, userId: number | string, id: number, input: AddressInput): Promise<AddressWriteResult> {
+  const r = await post('api-update-address', { address_id: id, ...toBackendFields(input) }, token, userId);
   return { ok: r.status, message: r.message || undefined };
 }
 
-export async function deleteAddress(token: string, id: number): Promise<AddressWriteResult> {
-  const r = await post('api-delete-address', { address_id: id }, token);
+export async function deleteAddress(token: string, userId: number | string, id: number): Promise<AddressWriteResult> {
+  const r = await post('api-delete-address', { address_id: id }, token, userId);
   if (!r.status && EMPTY_MESSAGES.test(r.message)) return { ok: true }; // already gone → success
   return { ok: r.status, message: r.message || undefined };
 }
 
-export async function setDefaultAddress(token: string, id: number): Promise<AddressWriteResult> {
+export async function setDefaultAddress(token: string, userId: number | string, id: number): Promise<AddressWriteResult> {
   // MUST post is_default_address:1 (AKT-ONEDEFAULT) — the backend branches on it; without it the
   // endpoint ADDS a default row instead of MOVING the default.
-  const r = await post('api-update-default-address', { address_id: id, is_default_address: '1' }, token);
+  const r = await post('api-update-default-address', { address_id: id, is_default_address: '1' }, token, userId);
   return { ok: r.status, message: r.message || undefined };
 }
 
