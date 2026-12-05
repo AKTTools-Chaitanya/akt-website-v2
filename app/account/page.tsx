@@ -27,9 +27,9 @@ const LIVE_LINKS = [
   { href: '/account/buy-again', label: 'Order again', sub: 'Everything you’ve bought before', d: HUB_D.repeat },
   { href: '/account/addresses', label: 'My Addresses', sub: 'Delivery addresses', d: HUB_D.pin },
   { href: '/account/wishlist', label: 'My Wishlist', sub: 'Saved products', d: HUB_D.heart },
+  { href: '/account/wallet', label: 'Wallet', sub: 'Balance & top-up', d: HUB_D.wallet },
 ];
 const SOON_LINKS = [
-  { label: 'Wallet', sub: 'Balance & top-up', d: HUB_D.wallet },
   { label: 'Help & Support', sub: 'Order help & requests', d: HUB_D.help },
 ];
 
