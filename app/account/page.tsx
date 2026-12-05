@@ -40,13 +40,17 @@ const SOON_LINKS = [
  */
 export default function AccountPage() {
   const router = useRouter();
-  const { refresh } = useCart();
+  const { refresh, mode, ready } = useCart();
   const { openLogin } = useAuthModal();
   const [state, setState] = useState<'loading' | 'guest' | 'authed'>('loading');
   const [user, setUser] = useState<SessionUser | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Key off the cart's login mode (the app's sign-in signal) so a modal sign-in loads the profile
+  // without a page refresh, and a logout returns to the signed-out card.
   useEffect(() => {
+    if (!ready) return;
+    if (mode !== 'server') { setState('guest'); setUser(null); return; }
     let alive = true;
     (async () => {
       try {
@@ -60,7 +64,7 @@ export default function AccountPage() {
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [ready, mode]);
 
   async function logout() {
     setBusy(true);

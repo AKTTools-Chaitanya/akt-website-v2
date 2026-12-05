@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuthModal } from '@/lib/auth-modal';
+import { useCart } from '@/lib/cart';
 import { ProductGrid } from '@/components/ProductGrid';
 import type { Product } from '@/lib/types';
 
@@ -15,6 +16,7 @@ type State = 'loading' | 'guest' | 'ready' | 'error';
 
 export default function BuyAgainAllPage() {
   const { openLogin } = useAuthModal();
+  const { mode, ready } = useCart();
   const [state, setState] = useState<State>('loading');
   const [products, setProducts] = useState<Product[]>([]);
 
@@ -32,9 +34,13 @@ export default function BuyAgainAllPage() {
     }
   }, []);
 
+  // Re-sync on the cart's login mode (the app's sign-in signal) so a modal sign-in loads the list
+  // without a page refresh; a signed-out session shows the guest prompt.
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!ready) return;
+    if (mode === 'server') void load();
+    else setState('guest');
+  }, [ready, mode, load]);
 
   return (
     <div className="container-x py-8">

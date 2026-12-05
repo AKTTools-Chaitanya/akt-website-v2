@@ -24,7 +24,7 @@ function fmtDate(s: string): string {
 
 export default function OrdersPage() {
   const router = useRouter();
-  const { refresh } = useCart();
+  const { refresh, mode, ready } = useCart();
   const { openLogin } = useAuthModal();
   const [state, setState] = useState<State>('loading');
   const [orders, setOrders] = useState<OrderSummary[]>([]);
@@ -50,9 +50,13 @@ export default function OrdersPage() {
     }
   }, []);
 
+  // Key off the cart's login mode (the app's sign-in signal) so signing in via the modal re-loads the
+  // orders without a page refresh, and signing out drops back to the guest prompt.
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!ready) return;
+    if (mode === 'server') void load();
+    else setState('guest');
+  }, [ready, mode, load]);
 
   const doReorder = async (id: string) => {
     setBusyId(id);

@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Product } from './types';
 import { useAuthModal } from './auth-modal';
+import { useCart } from './cart';
 
 /**
  * Website wishlist — on the shared New-App wishlist APIs (api-get-wishlist / api-add-wishlist /
@@ -51,6 +52,10 @@ const pidOf = (p: Product): number => Number(p.pro_id ?? (p as { id?: number }).
 
 export function WishlistProvider({ children }: { children: React.ReactNode }) {
   const { openLogin } = useAuthModal();
+  // The cart's login mode is the app's single sign-in signal (LoginModal calls cart.refresh() on
+  // success, flipping it guest→server; logout flips it back). Keying the wishlist off it re-syncs on
+  // sign-in without a page refresh, and clears it on logout so no list leaks to the next viewer.
+  const { mode: cartMode } = useCart();
   const [products, setProducts] = useState<Product[]>([]);
   const [ids, setIds] = useState<Set<number>>(new Set());
   const [mode, setMode] = useState<Mode>('loading');
@@ -78,7 +83,11 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     }
   }, [applyList]);
 
-  useEffect(() => { void init(); }, [init]);
+  useEffect(() => {
+    if (cartMode === 'loading') return;              // wait until auth is known
+    if (cartMode === 'server') { void init(); }       // signed in (incl. right after the login modal)
+    else { setMode('guest'); applyList([]); setError(false); setReady(true); } // guest / logout
+  }, [cartMode, init, applyList]);
 
   const flash = useCallback((text: string, tone: Notice['tone']) => {
     setNotice({ text, tone });
