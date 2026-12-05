@@ -67,3 +67,35 @@ export function normaliseDeletionDetails(v: unknown): { wallet_balance?: number;
   if (Array.isArray(o.order_ids)) out.order_ids = (o.order_ids as unknown[]).map((x) => String(x)).filter(Boolean);
   return out;
 }
+
+/* ============================= Phase 2 — confirm (OTP + typed DELETE) ============================= */
+
+/** A genuine deletion, as the backend reports it (api-confirm-account-deletion success). */
+export interface DeletionConfirmed {
+  kind: 'deleted';
+  ref: string;
+  state: DeletionState;
+  deletedAt: string | null;   // null in the brief `verified` window before started_on is set
+  authRevoked: boolean;       // the server revoked the session inside the call
+  retained: string[];         // the categories kept (lawful financial record)
+}
+
+/**
+ * The outcome of `api-confirm-account-deletion`. Like the request side, every business outcome is a
+ * VALUE — only transport faults / unmodelled responses throw (in the API client).
+ */
+export type DeletionConfirmResult =
+  | DeletionConfirmed
+  | { kind: 'bad_code'; message: string }   // wrong OTP — the ref is still alive, retry in place
+  | { kind: 'restart'; message: string }    // expired / too many attempts / unknown ref — start over
+  | DeletionBlocked;                          // gates re-checked at confirm (an order placed since request, etc.)
+
+/**
+ * The typed confirmation safeguard. STRICT exact match on uppercase `DELETE` — lowercase, surrounding
+ * whitespace and any other text are rejected. This is a CLIENT-ONLY safeguard; the word is NEVER sent
+ * to the backend (the contract takes only deletion_ref + otp).
+ */
+export const DELETE_WORD = 'DELETE';
+export function isTypedConfirmationValid(input: string): boolean {
+  return input === DELETE_WORD;
+}

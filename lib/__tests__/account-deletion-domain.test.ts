@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   normaliseDeletionDetails, deletionBlockedTitle, isDeletionState, isBlockedReason,
+  isTypedConfirmationValid,
 } from '../account-deletion-domain';
 
 describe('normaliseDeletionDetails (PHP empty-array quirk)', () => {
@@ -36,5 +37,16 @@ describe('type guards', () => {
   it('isBlockedReason accepts the three reasons only', () => {
     for (const r of ['wallet_balance', 'order_in_progress', 'payment_in_flight']) expect(isBlockedReason(r)).toBe(true);
     for (const r of ['other', '', null, undefined]) expect(isBlockedReason(r)).toBe(false);
+  });
+});
+
+describe('isTypedConfirmationValid (strict safeguard)', () => {
+  it('accepts exactly uppercase DELETE', () => {
+    expect(isTypedConfirmationValid('DELETE')).toBe(true);
+  });
+  it('rejects lowercase, mixed case, surrounding whitespace, partials and other text', () => {
+    for (const s of ['delete', 'Delete', 'dELETE', ' DELETE', 'DELETE ', ' DELETE ', 'DELET', 'DELETEE', 'DELETE account', '', '  ']) {
+      expect(isTypedConfirmationValid(s)).toBe(false);
+    }
   });
 });

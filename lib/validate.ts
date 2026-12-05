@@ -112,3 +112,10 @@ export const supportMutationBody = z.object({
   action: z.enum(['follow-up', 'reopen']),
   message: z.string().trim().min(1, 'Please add a message.').max(2000, 'Please keep your message under 2000 characters.'),
 });
+
+// Account deletion — confirm (G3.7 Phase 2). Body carries ONLY the server reference + the OTP. The
+// typed "DELETE" safeguard is client-only and is NEVER sent. Identity is derived from the token.
+export const accountDeletionConfirmBody = z.object({
+  deletion_ref: z.string().trim().min(1, 'Missing request reference.').max(64),
+  otp: otpSchema,
+});
