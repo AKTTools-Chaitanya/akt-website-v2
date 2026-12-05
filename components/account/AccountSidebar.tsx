@@ -31,9 +31,9 @@ const LIVE = [
   { href: '/account/orders', label: 'My Orders', d: ICONS.box, match: (p: string) => p.startsWith('/account/orders') },
   { href: '/account/addresses', label: 'My Addresses', d: ICONS.pin, match: (p: string) => p.startsWith('/account/addresses') },
   { href: '/account/wishlist', label: 'My Wishlist', d: ICONS.heart, match: (p: string) => p.startsWith('/account/wishlist') },
+  { href: '/account/wallet', label: 'Wallet', d: ICONS.wallet, match: (p: string) => p.startsWith('/account/wallet') },
 ];
 const SOON = [
-  { label: 'Wallet', d: ICONS.wallet },
   { label: 'Help & Support', d: ICONS.help },
 ];
 

@@ -85,3 +85,13 @@ export const addressBody = z.object({
 
 // Wishlist (G3.5). The browser sends only a product id; add/remove key on product_id, token-bound.
 export const wishlistAddBody = z.object({ product_id: z.coerce.number().int().positive('Invalid product.') });
+
+// Wallet (G3.4 Step 3). The browser never sends a balance. Top-up amount is whole rupees; the shared
+// backend validates only `amount: required`, so the real bounds live in lib/wallet-domain.ts and here
+// at the BFF boundary (mirrors TOPUP_MIN/TOPUP_MAX).
+export const walletTopupBody = z.object({
+  amount: z.coerce.number().int('Enter a whole rupee amount.').min(1, 'Enter at least ₹1.').max(200000, 'You can add up to ₹2,00,000 at a time.'),
+});
+export const walletStatusBody = z.object({
+  order_id: z.union([z.string(), z.number()]).transform(String).refine((s) => s.length > 0, 'Missing top-up reference.'),
+});
