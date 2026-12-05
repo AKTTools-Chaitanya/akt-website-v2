@@ -28,10 +28,9 @@ const LIVE_LINKS = [
   { href: '/account/addresses', label: 'My Addresses', sub: 'Delivery addresses', d: HUB_D.pin },
   { href: '/account/wishlist', label: 'My Wishlist', sub: 'Saved products', d: HUB_D.heart },
   { href: '/account/wallet', label: 'Wallet', sub: 'Balance & top-up', d: HUB_D.wallet },
+  { href: '/account/support', label: 'Help & Support', sub: 'Order help & requests', d: HUB_D.help },
 ];
-const SOON_LINKS = [
-  { label: 'Help & Support', sub: 'Order help & requests', d: HUB_D.help },
-];
+const SOON_LINKS: { label: string; sub: string; d: string }[] = [];
 
 /**
  * Account home. Identity is read from the SERVER (/api/auth/session → api-get-profile); the browser
