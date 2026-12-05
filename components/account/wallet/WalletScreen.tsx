@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useAuthModal } from '@/lib/auth-modal';
+import { useCart } from '@/lib/cart';
 import { formatINR } from '@/lib/price';
 import { launchCashfreeCheckout } from '@/lib/cashfree-web';
 import {
@@ -45,6 +46,9 @@ function isOffline(): boolean {
 
 export function WalletScreen() {
   const { openLogin } = useAuthModal();
+  // The cart's login mode is the app's sign-in signal (cart.refresh() flips it on login/logout), so the
+  // wallet re-loads on a modal sign-in without a page refresh and returns to the guest prompt on logout.
+  const { mode, ready } = useCart();
   const [guest, setGuest] = useState(false);
 
   const [balance, setBalance] = useState<Balance>({ kind: 'loading' });
@@ -110,10 +114,11 @@ export function WalletScreen() {
   }, [page]);
 
   useEffect(() => {
-    void loadBalance();
-    void loadFirstPage();
+    if (!ready) return;
+    if (mode === 'server') { setGuest(false); void loadBalance(); void loadFirstPage(); }
+    else { setGuest(true); }
     return () => abortRef.current?.abort();
-  }, [loadBalance, loadFirstPage]);
+  }, [ready, mode, loadBalance, loadFirstPage]);
 
   /* --------------------------------- top-up --------------------------------- */
   const refreshAfterSettle = useCallback(() => {
