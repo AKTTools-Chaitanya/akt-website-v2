@@ -5,19 +5,25 @@ import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { formatINR } from '@/lib/price';
-import { deletionBlockedTitle, type DeletionRequestResult } from '@/lib/account-deletion-domain';
+import { makeSingleFlight } from '@/lib/support-domain';
+import {
+  deletionBlockedTitle, isTypedConfirmationValid, DELETE_WORD,
+  type DeletionRequestResult, type DeletionConfirmResult,
+} from '@/lib/account-deletion-domain';
+import { submitConfirmDeletion } from '@/lib/account-deletion-client';
 
 /**
- * Delete account — G3.7 Phase 1 (request side only). Mirrors the New App DeleteAccountScreen's
- * `explain` and `blocked` views and sends the OTP via the BFF (POST /api/account/deletion/request →
- * api-request-account-deletion). It deliberately STOPS at "code sent": OTP verification, the typed
- * DELETE confirmation, the actual deletion and session teardown arrive in later phases.
+ * Delete account — G3.7 Phase 1 + Phase 2. Mirrors the New App DeleteAccountScreen:
+ *   explain → (blocked | otp → confirm) → processing
+ * Phase 2 adds OTP entry, the typed DELETE safeguard, and the confirm call (api-confirm-account-deletion
+ * via the BFF). It STOPS at a neutral "processing" state on success — the completion screen + session
+ * teardown belong to Phase 3. The confirm fires only on an explicit Delete press, never on mount, and a
+ * successful deletion is never re-sent.
  *
- * Nothing about eligibility is decided here — the backend owns the feature flag and every gate, and
- * this screen only renders the server's answer (blocked / unavailable / rate_limited / sent).
+ * Eligibility, OTP validity and revocation are ALL backend-decided; this screen only renders the answer.
  */
 type Load = 'loading' | 'guest' | 'ready';
-type View = 'explain' | 'blocked' | 'sent';
+type View = 'explain' | 'blocked' | 'otp' | 'confirm' | 'processing';
 
 const RETAINED = 'orders, invoices, GST records and payment history';
 
@@ -27,25 +33,39 @@ export default function DeleteAccountPage() {
 
   const [load, setLoad] = useState<Load>('loading');
   const [view, setView] = useState<View>('explain');
-  const [sending, setSending] = useState(false);
-  const inFlight = useRef(false);
-  const [notice, setNotice] = useState<string | null>(null);   // unavailable / rate_limited — a plain answer, not a fault
+
+  // request side
+  const [requesting, setRequesting] = useState(false);
+  const reqInFlight = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);   // unavailable / rate_limited / restart — a plain answer
   const [error, setError] = useState<string | null>(null);     // transport / unexpected — recoverable
   const [blocked, setBlocked] = useState<Extract<DeletionRequestResult, { kind: 'blocked' }> | null>(null);
-  const [sent, setSent] = useState<{ maskedPhone: string; expiresIn: number } | null>(null);
+
+  // otp / confirm side
+  const [ref, setRef] = useState('');
+  const [masked, setMasked] = useState('');
+  const [expiresIn, setExpiresIn] = useState(0);
+  const [otp, setOtp] = useState('');
+  const [typed, setTyped] = useState('');
+  const [otpError, setOtpError] = useState<string | null>(null);   // bad_code (retry in place)
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const confirmFlight = useRef(makeSingleFlight()).current;       // synchronous single-flight (unit-tested)
+  const [deletedRef, setDeletedRef] = useState('');
 
   useEffect(() => {
     if (!ready) return;
     setLoad(mode === 'server' ? 'ready' : 'guest');
   }, [ready, mode]);
 
-  // Only on an explicit Continue — never on mount/page-load.
-  const start = useCallback(async () => {
-    if (inFlight.current || sending) return;
-    inFlight.current = true;
-    setSending(true);
+  // Request an OTP — only on an explicit Continue / Resend, never on mount.
+  const requestOtp = useCallback(async () => {
+    if (reqInFlight.current || requesting) return;
+    reqInFlight.current = true;
+    setRequesting(true);
     setNotice(null);
     setError(null);
+    setOtpError(null);
     try {
       const res = await fetch('/api/account/deletion/request', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
       if (res.status === 401) { setLoad('guest'); return; }
@@ -56,19 +76,53 @@ export default function DeleteAccountPage() {
       }
       const d = j.data as DeletionRequestResult;
       if (d.kind === 'blocked') { setBlocked(d); setView('blocked'); return; }
-      if (d.kind === 'unavailable' || d.kind === 'rate_limited') { setNotice(d.message || 'Account deletion is not available right now.'); return; }
-      // sent | already — the code has been sent; the code-entry + confirmation step arrives in Phase 2.
-      setSent({ maskedPhone: d.kind === 'sent' ? d.maskedPhone : '', expiresIn: d.kind === 'sent' ? d.expiresIn : 0 });
-      setView('sent');
+      if (d.kind === 'unavailable' || d.kind === 'rate_limited') { setNotice(d.message || 'Account deletion is not available right now.'); setView('explain'); return; }
+      if (d.kind === 'already') {
+        // A deletion is already underway for this account — go straight to the neutral processing state.
+        setDeletedRef(d.ref); setView('processing'); return;
+      }
+      // sent — carry the ref forward to the OTP step.
+      setRef(d.ref); setMasked(d.maskedPhone); setExpiresIn(d.expiresIn);
+      setOtp(''); setTyped(''); setView('otp');
     } catch {
       setError('Your request could not be sent right now. Please try again.');
     } finally {
-      inFlight.current = false;
-      setSending(false);
+      reqInFlight.current = false;
+      setRequesting(false);
     }
-  }, [sending]);
+  }, [requesting]);
 
-  const minutes = sent && sent.expiresIn > 0 ? Math.max(1, Math.round(sent.expiresIn / 60)) : 10;
+  // Confirm — only on an explicit Delete press, both OTP and typed DELETE satisfied. Single-flight; a
+  // successful deletion is never re-sent (the latch stays taken on success).
+  const confirm = useCallback(async () => {
+    if (otp.length !== 6 || !isTypedConfirmationValid(typed) || confirmFlight.busy) return;
+    setConfirming(true);
+    setConfirmError(null);
+    const outcome = await confirmFlight.run(() => submitConfirmDeletion({ ref, otp }));
+    if (!outcome) { setConfirming(false); return; } // concurrent press dropped
+    if (outcome.kind === 'deleted') {
+      // Backend confirmed + revoked access. Hold the result in a neutral state — NO teardown, NO retry,
+      // NO reuse of the (now-dead) token. Phase 3 owns sign-out + the completion screen.
+      setDeletedRef(outcome.ref || ref);
+      setView('processing');
+      return; // deliberately NOT clearing `confirming` / NOT releasing the latch — nothing else may fire
+    }
+    setConfirming(false);
+    if (outcome.kind === 'blocked') { setBlocked(outcome as Extract<DeletionConfirmResult, { kind: 'blocked' }>); setView('blocked'); return; }
+    if (outcome.kind === 'bad_code') { setOtpError(outcome.message || 'That code is not correct.'); setOtp(''); setTyped(''); setView('otp'); return; }
+    if (outcome.kind === 'restart') { restart(outcome.message || 'That request has expired. Please start again.'); return; }
+    setConfirmError(outcome.message); // transport / unexpected — composer stays, draft kept
+  }, [otp, typed, ref, confirmFlight]);
+
+  const restart = (message: string) => {
+    setRef(''); setOtp(''); setTyped(''); setMasked(''); setExpiresIn(0);
+    setOtpError(null); setConfirmError(null); setBlocked(null);
+    setNotice(message);
+    setView('explain');
+  };
+
+  const minutes = expiresIn > 0 ? Math.max(1, Math.round(expiresIn / 60)) : 10;
+  const confirmReady = otp.length === 6 && isTypedConfirmationValid(typed) && !confirming;
 
   return (
     <div className="container-x py-8">
@@ -110,22 +164,16 @@ export default function DeleteAccountPage() {
               </section>
               {error && <p className="text-sm text-danger" role="alert" data-testid="delete-error">{error}</p>}
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => void start()}
-                  disabled={sending}
-                  data-testid="btn-delete-continue"
-                  className="inline-flex items-center rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {sending ? 'Please wait…' : 'Continue'}
+                <button onClick={() => void requestOtp()} disabled={requesting} data-testid="btn-delete-continue"
+                  className="inline-flex items-center rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">
+                  {requesting ? 'Please wait…' : 'Continue'}
                 </button>
-                <Link href="/account" className="inline-flex items-center rounded-xl px-4 py-3 text-sm font-semibold text-ink-soft transition hover:text-ink" data-testid="btn-delete-cancel">
-                  Cancel
-                </Link>
+                <Link href="/account" className="inline-flex items-center rounded-xl px-4 py-3 text-sm font-semibold text-ink-soft transition hover:text-ink" data-testid="btn-delete-cancel">Cancel</Link>
               </div>
             </div>
           )}
 
-          {/* blocked — money / fulfilment gate, from the server */}
+          {/* blocked — from request OR confirm re-check */}
           {view === 'blocked' && blocked && (
             <div className="mt-4 space-y-4" data-testid="delete-blocked">
               <section className="rounded-card border border-signal/30 bg-signal-soft/40 p-5">
@@ -150,17 +198,72 @@ export default function DeleteAccountPage() {
             </div>
           )}
 
-          {/* sent — Phase 1 stop: the code has been sent; verification + confirmation land in Phase 2 */}
-          {view === 'sent' && (
-            <div className="mt-4 space-y-4" data-testid="delete-sent">
+          {/* otp */}
+          {view === 'otp' && (
+            <div className="mt-4 space-y-4" data-testid="delete-otp">
               <section className="rounded-card border border-surface-border bg-surface p-5">
-                <p className="text-sm font-semibold text-ink">Check your phone</p>
+                <p className="text-sm font-semibold text-ink">Enter the code</p>
                 <p className="mt-1 text-sm text-ink-soft">
-                  We&apos;ve sent a 6-digit code{sent?.maskedPhone ? ` to ${sent.maskedPhone}` : ' to your registered number'}. It expires in about {minutes} minute{minutes === 1 ? '' : 's'}.
+                  We&apos;ve sent a 6-digit code{masked ? ` to ${masked}` : ' to your registered number'}. It expires in about {minutes} minute{minutes === 1 ? '' : 's'}.
                 </p>
-                <p className="mt-3 text-xs text-ink-muted">You&apos;ll enter the code and confirm the deletion in the next step.</p>
+                <input
+                  value={otp}
+                  onChange={(e) => { setOtp(e.target.value.replace(/\D/g, '').slice(0, 6)); setOtpError(null); }}
+                  inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                  placeholder="------"
+                  aria-label="6-digit code"
+                  data-testid="delete-otp-input"
+                  className="mt-3 w-40 rounded-xl border border-surface-border bg-surface px-3.5 py-2.5 text-center text-lg tracking-[0.3em] text-ink outline-none transition placeholder:text-ink-muted focus:border-ink/40"
+                />
+                {otpError && <p className="mt-2 text-sm text-danger" role="alert" data-testid="delete-otp-error">{otpError}</p>}
               </section>
-              <Link href="/account" className="inline-flex items-center rounded-xl border border-surface-border px-5 py-3 text-sm font-semibold text-ink transition hover:border-ink" data-testid="btn-delete-sent-back">Back to account</Link>
+              <div className="flex items-center gap-2">
+                <button onClick={() => { setView('confirm'); setConfirmError(null); }} disabled={otp.length !== 6} data-testid="btn-delete-otp-next"
+                  className="inline-flex items-center rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">Continue</button>
+                <button onClick={() => void requestOtp()} disabled={requesting} data-testid="btn-delete-resend"
+                  className="inline-flex items-center rounded-xl px-4 py-3 text-sm font-semibold text-ink-soft transition hover:text-ink disabled:opacity-50">{requesting ? 'Sending…' : 'Resend code'}</button>
+              </div>
+            </div>
+          )}
+
+          {/* confirm — typed DELETE */}
+          {view === 'confirm' && (
+            <div className="mt-4 space-y-4" data-testid="delete-confirm">
+              <section className="rounded-card border border-surface-border bg-surface p-5">
+                <p className="text-sm font-semibold text-ink">Type {DELETE_WORD} to confirm</p>
+                <p className="mt-1 text-sm text-ink-soft">This permanently deletes your account and cannot be undone.</p>
+                <p className="mt-1 text-xs text-ink-muted">We keep {RETAINED}, because we are required to.</p>
+                <input
+                  value={typed}
+                  onChange={(e) => { setTyped(e.target.value); setConfirmError(null); }}
+                  autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                  placeholder={DELETE_WORD}
+                  aria-label={`Type ${DELETE_WORD} to confirm`}
+                  data-testid="delete-typed-input"
+                  className="mt-3 w-48 rounded-xl border border-surface-border bg-surface px-3.5 py-2.5 text-sm tracking-wide text-ink outline-none transition placeholder:text-ink-muted focus:border-ink/40"
+                />
+                {confirmError && <p className="mt-2 text-sm text-danger" role="alert" data-testid="delete-confirm-error">{confirmError}</p>}
+              </section>
+              <div className="flex items-center gap-2">
+                <button onClick={() => void confirm()} disabled={!confirmReady} data-testid="btn-delete-final"
+                  className="inline-flex items-center rounded-xl bg-danger px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+                  {confirming ? 'Deleting…' : 'Delete my account'}
+                </button>
+                <button onClick={() => { setView('otp'); setConfirmError(null); }} disabled={confirming} data-testid="btn-delete-confirm-back"
+                  className="inline-flex items-center rounded-xl px-4 py-3 text-sm font-semibold text-ink-soft transition hover:text-ink disabled:opacity-50">Back</button>
+              </div>
+            </div>
+          )}
+
+          {/* processing — neutral transitional state (Phase 3 owns sign-out + completion) */}
+          {view === 'processing' && (
+            <div className="mt-4 space-y-4" data-testid="delete-processing">
+              <section className="rounded-card border border-surface-border bg-surface p-5">
+                <p className="text-sm font-semibold text-ink">Your account deletion has been confirmed</p>
+                <p className="mt-1 text-sm text-ink-soft">It is being processed and you will be signed out shortly. You will not be able to sign in to this account again.</p>
+                <p className="mt-2 text-xs text-ink-muted">We have kept {RETAINED} — records we are required to retain.</p>
+                {deletedRef && <p className="mt-2 text-xs text-ink-muted" data-testid="delete-ref">Reference: {deletedRef}</p>}
+              </section>
             </div>
           )}
         </div>

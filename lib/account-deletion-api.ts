@@ -1,7 +1,7 @@
 import { config } from './config';
 import {
   isBlockedReason, isDeletionState, normaliseDeletionDetails,
-  type DeletionRequestResult,
+  type DeletionRequestResult, type DeletionConfirmResult,
 } from './account-deletion-domain';
 
 /**
@@ -91,4 +91,68 @@ export async function requestAccountDeletion(token: string): Promise<DeletionReq
     throw new DeletionUnavailableError();
   }
   return parseDeletionRequest(json);
+}
+
+/* ============================= confirm (api-confirm-account-deletion) ============================= */
+
+/**
+ * Pure classifier for a raw `api-confirm-account-deletion` envelope → a modelled outcome. Mirrors the
+ * New App legacyAccount.confirmDeletion. Throws DeletionUnavailableError on an unmodelled status:false
+ * or schema drift.
+ *
+ *   blocked   — gates re-checked at confirm (an order placed since the request)
+ *   otp_invalid                 → bad_code (ref still alive, retry in place)
+ *   otp_expired | ref_unknown   → restart  (ref retired server-side, start over)
+ *   status:true                 → deleted  (deletion_ref, state, deleted_at, auth_revoked, retained[])
+ */
+export function parseDeletionConfirm(raw: unknown): DeletionConfirmResult {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+
+  if (r.status === false && r.blocked === true && isBlockedReason(r.reason)) {
+    const d = normaliseDeletionDetails(r.details);
+    return { kind: 'blocked', reason: r.reason, message: str(r.message), walletBalance: d.wallet_balance, orderIds: d.order_ids };
+  }
+  if (r.status === false && r.code === 'otp_invalid') return { kind: 'bad_code', message: str(r.message) };
+  if (r.status === false && (r.code === 'otp_expired' || r.code === 'ref_unknown')) return { kind: 'restart', message: str(r.message) };
+
+  if (r.status === true) {
+    return {
+      kind: 'deleted',
+      ref: str(r.deletion_ref),
+      state: isDeletionState(r.state) ? r.state : 'purging',
+      deletedAt: r.deleted_at == null ? null : str(r.deleted_at),
+      authRevoked: r.auth_revoked === true,
+      retained: Array.isArray(r.retained) ? (r.retained as unknown[]).map(str).filter(Boolean) : [],
+    };
+  }
+
+  throw new DeletionUnavailableError(str(r.message) || 'Account deletion could not be confirmed.');
+}
+
+/**
+ * api-confirm-account-deletion — verify the OTP and (on success) revoke access + start the purge.
+ * Body carries ONLY deletion_ref + otp (NO identity, NO typed-DELETE word). Idempotent on the ref
+ * server-side. Behind the write guard. The caller MUST NOT auto-retry a success.
+ */
+export async function confirmAccountDeletion(token: string, input: { ref: string; otp: string }): Promise<DeletionConfirmResult> {
+  if (config.readOnly) {
+    throw new Error('[read-only guard] Blocked account write "api-confirm-account-deletion" — API_READ_ONLY is on. Point at staging.');
+  }
+  let json: unknown;
+  try {
+    const form = new URLSearchParams();
+    form.append('deletion_ref', input.ref);
+    form.append('otp', input.otp);
+    const res = await fetch(`${config.apiBase}/api-confirm-account-deletion`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: token }, // RAW token; no identity
+      body: form.toString(),
+      cache: 'no-store',
+    });
+    json = await res.json();
+  } catch (err) {
+    console.error('[account-deletion] api-confirm-account-deletion → fetch failed:', err instanceof Error ? err.message : err);
+    throw new DeletionUnavailableError();
+  }
+  return parseDeletionConfirm(json);
 }
