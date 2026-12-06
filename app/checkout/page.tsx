@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
+import { checkoutGateView, shouldAutoOpenLogin } from '@/lib/checkout-gate';
 import { mediaUrl } from '@/lib/media';
 import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
@@ -27,7 +28,8 @@ type PayState = { ctx: PaymentCtx; phase: 'launching' | 'verifying' | 'session_m
 
 export default function CheckoutPage() {
   const { mode, ready, summary: cart, refresh } = useCart();
-  const { openLogin } = useAuthModal();
+  const { open: loginOpen, openLogin } = useAuthModal();
+  const autoOpenedLoginRef = useRef(false);
 
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressId, setAddressId] = useState<number | null>(null);
@@ -74,6 +76,17 @@ export default function CheckoutPage() {
       setLoading(false);
     })();
   }, [ready, mode]);
+
+  // Direct checkout: a signed-out customer who reaches checkout gets the sign-in modal straight away,
+  // with no intermediate "Sign in" page. Opened once — a dismissal is respected (the quiet fallback
+  // then offers Sign in again). On success the cart flips to server mode and this same route re-renders
+  // into the real checkout, so the customer never leaves /checkout (no redirect) and the cart is kept.
+  useEffect(() => {
+    if (shouldAutoOpenLogin(ready, mode === 'server', autoOpenedLoginRef.current)) {
+      autoOpenedLoginRef.current = true;
+      openLogin();
+    }
+  }, [ready, mode, openLogin]);
 
   const loadSummary = useCallback(async () => {
     if (!addressId) { setSummary(null); return; }
@@ -229,8 +242,12 @@ export default function CheckoutPage() {
     if (pay.outcome === 'EXPIRED') return <TerminalScreen ctx={pay.ctx} expired />;
     return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} />; // ACTIVE / UNKNOWN — resumable
   }
-  if (ready && mode !== 'server') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Sign in to continue to a secure checkout.</p><button onClick={openLogin} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">Sign in</button></Gate>;
-  if (ready && mode === 'server' && cart && cart.count === 0) return <Gate title="Checkout"><p className="text-sm text-ink-muted">Your cart is empty.</p><Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white">Browse parts</Link></Gate>;
+  const gate = checkoutGateView({ ready, isServer: mode === 'server', modalOpen: loginOpen, cartCount: cart?.count ?? null });
+  // Signed out, modal open → the checkout skeleton sits behind the sign-in modal (no intermediate page).
+  if (gate === 'signin') return <CheckoutSkeleton />;
+  // Signed out, modal dismissed → a quiet fallback that reopens sign-in; the cart is preserved.
+  if (gate === 'signin-dismissed') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Please sign in to continue — your cart is saved.</p><button onClick={openLogin} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">Sign in</button><Link href="/cart" className="mt-3 text-[13px] font-semibold text-ink-muted hover:text-ink">Back to cart</Link></Gate>;
+  if (gate === 'empty') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Your cart is empty.</p><Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white">Browse parts</Link></Gate>;
   if (loading) return <CheckoutSkeleton />;
 
   const t = summary?.totals;

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { lockScroll, unlockScroll } from '@/lib/scroll-lock';
 
 /**
  * Shared modal/sheet primitive — the single accessible dialog the whole site routes through
@@ -81,14 +82,16 @@ export function Sheet({
     }
   }, [open, mounted]);
 
-  // Lock background scroll while anything is mounted (fixes the background scrolling behind the sheet).
+  // Lock background scroll while anything is mounted. Reference-counted (lib/scroll-lock) so OVERLAPPING
+  // sheets can't leave the body stuck: tapping "Checkout" in the cart drawer closes it (its exit
+  // animation keeps it mounted ~220ms) while the checkout route opens the login modal — with a
+  // per-instance capture/restore the modal recorded the drawer's `overflow:hidden` as the value to
+  // restore and reapplied it on close, permanently locking the page. Counting restores the body only
+  // when the LAST sheet closes, to the value captured before any sheet locked it.
   useEffect(() => {
     if (!mounted) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prev;
-    };
+    lockScroll(document.body);
+    return () => unlockScroll(document.body);
   }, [mounted]);
 
   // Focus management + trap + Esc, active while mounted.
