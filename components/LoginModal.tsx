@@ -4,15 +4,24 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuthModal } from '@/lib/auth-modal';
 import { useCart } from '@/lib/cart';
 import { Sheet } from '@/components/ui/Sheet';
+import { formatSigninPhone } from '@/lib/login-success';
 
-type Step = 'phone' | 'otp' | 'email';
+type Step = 'phone' | 'otp' | 'email' | 'success';
 
 /**
- * OTP login modal — on the shared New-App auth (Phase 4B.2). Phone → OTP → (email, new customers)
- * → session. On success the BFF sets the httpOnly cookie; we then refresh() the cart, which flips it
- * to server mode and shows the backend-merged account cart. No password, no token in JS: the raw
- * app_access_token never touches the browser. All OTP security (rate limit, cooldown, expiry,
- * attempt cap, single-use) is enforced by the backend — the client adds none.
+ * OTP login modal — on the shared New-App auth (Phase 4B.2; G3 Login Redesign L1). Phone → OTP →
+ * (email, new customers) → success → session. On success the BFF sets the httpOnly cookie; we then
+ * refresh() the cart, which flips it to server mode and shows the backend-merged account cart, THEN
+ * confirm with a short success state before closing back onto the page the customer came from. No
+ * password, no token in JS: the raw app_access_token never touches the browser. All OTP security
+ * (rate limit, cooldown, expiry, attempt cap, single-use) is enforced by the backend — the client
+ * adds none.
+ *
+ * L1 is presentation + the success state only: the flow, endpoints, validation and raw-token contract
+ * are unchanged. The layout is responsive in three tiers — a two-panel modal at >=1024px (brand /
+ * illustration panel + form), a compact single-panel fallback at 768-1023px, and the existing
+ * single-column sheet below 768px. Six-cell OTP, WebOTP, server-driven resend and the deleted /
+ * expired / email-resume messages are deferred to L2/L3.
  */
 export function LoginModal() {
   const { open, closeLogin } = useAuthModal();
@@ -26,6 +35,8 @@ export function LoginModal() {
   const [busy, setBusy] = useState(false);
   const [resendIn, setResendIn] = useState(0); // seconds until resend is allowed (backend 30s cooldown)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const closeRef = useRef(closeLogin);
+  closeRef.current = closeLogin;
 
   const cleanPhone = () => phone.replace(/\D+/g, '').slice(-10);
 
@@ -50,6 +61,16 @@ export function LoginModal() {
 
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
+  // Success auto-dismiss: the cart is already synced before we land here, so after a brief
+  // confirmation we close back onto whatever page opened the modal. `closeRef` keeps this armed once
+  // (depends on `step` only), so an unrelated re-render never re-arms or delays it. The customer can
+  // also press Continue to close immediately.
+  useEffect(() => {
+    if (step !== 'success') return;
+    const t = setTimeout(() => closeRef.current(), 1800);
+    return () => clearTimeout(t);
+  }, [step]);
+
   async function post(path: string, body: Record<string, string>) {
     const r = await fetch(path, {
       method: 'POST',
@@ -57,6 +78,14 @@ export function LoginModal() {
       body: JSON.stringify(body),
     });
     return { r, j: await r.json().catch(() => ({})) };
+  }
+
+  /** Shared tail for every path that ends signed in: sync the cart (guest → server, backend-merged),
+   *  then show the success confirmation. The refresh is awaited so the page behind is already
+   *  signed-in by the time we close. */
+  async function finishSignedIn() {
+    await refresh();
+    setStep('success');
   }
 
   async function sendOtp(e?: React.FormEvent) {
@@ -95,8 +124,7 @@ export function LoginModal() {
       const { r, j } = await post('/api/auth/verify-otp', { phone: cleanPhone(), otp });
       if (r.ok && j.ok && j.email_required) { setStep('email'); return; } // new customer → collect email
       if (!r.ok || !j.ok) { setErr(j.message || 'Incorrect OTP. Please try again.'); return; }
-      await refresh(); // guest → server + backend-merged cart
-      closeLogin();
+      await finishSignedIn(); // guest → server + backend-merged cart, then confirm
     } catch { setErr('Network error. Please try again.'); }
     finally { setBusy(false); }
   }
@@ -109,8 +137,7 @@ export function LoginModal() {
     try {
       const { r, j } = await post('/api/auth/complete-email', { phone: cleanPhone(), email: email.trim() });
       if (!r.ok || !j.ok) { setErr(j.message || 'Could not complete sign-in. Please try again.'); return; }
-      await refresh();
-      closeLogin();
+      await finishSignedIn();
     } catch { setErr('Network error. Please try again.'); }
     finally { setBusy(false); }
   }
@@ -123,96 +150,189 @@ export function LoginModal() {
     try {
       const { r, j } = await post('/api/auth/dev-login', {});
       if (!r.ok || !j.ok) { setErr(j.message || 'Dev sign-in is unavailable here.'); return; }
-      await refresh();
-      closeLogin();
+      await finishSignedIn();
     } catch { setErr('Network error. Please try again.'); }
     finally { setBusy(false); }
   }
   const devLoginEnabled = process.env.NEXT_PUBLIC_AKT_DEV_LOGIN === '1';
 
-  const title = step === 'phone' ? 'Sign in' : step === 'otp' ? 'Enter OTP' : 'One last step';
+  const title = step === 'phone' ? 'Sign in' : step === 'otp' ? 'Enter OTP' : step === 'email' ? 'One last step' : 'You’re signed in';
   const sub =
     step === 'phone' ? 'We’ll text a one-time code to verify your number.'
     : step === 'otp' ? `Sent to +91 ${cleanPhone()}`
-    : 'Add your email to finish creating your account (used for order invoices).';
+    : step === 'email' ? 'Add your email to finish creating your account (used for order invoices).'
+    : 'Your cart and saved details are ready.';
 
   return (
-    <Sheet open={open} onClose={closeLogin} variant="sheet" labelledBy="login-title" panelClassName="p-6">
-      <button onClick={closeLogin} aria-label="Close" className="absolute right-4 top-4 text-ink-muted hover:text-ink">
-        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
-      </button>
+    <Sheet
+      open={open}
+      onClose={closeLogin}
+      variant="sheet"
+      labelledBy="login-title"
+      panelClassName="max-w-sm md:max-w-[480px] lg:max-w-[880px]"
+    >
+      <div className="relative lg:grid lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)]">
+        <button
+          onClick={closeLogin}
+          aria-label="Close"
+          className="absolute right-4 top-4 z-10 rounded-full p-1 text-ink-muted hover:bg-surface-strong hover:text-ink"
+        >
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
 
-      <h2 id="login-title" className="text-lg font-semibold text-ink">{title}</h2>
-      <p className="mt-1 text-[13px] text-ink-muted">{sub}</p>
+        {/* LEFT brand / illustration panel — desktop only (>=1024px). Decorative + reassurance. */}
+        <aside
+          aria-hidden
+          className="hidden flex-col gap-5 border-r border-surface-border bg-gradient-to-br from-surface to-brand-50 p-8 lg:flex"
+        >
+          <img src="/akt-mark.png" alt="" className="h-7 w-auto self-start" />
+          <img
+            src="/illustrations/auth-otp.webp"
+            alt=""
+            className="w-full max-w-[290px] self-center"
+            width={1568}
+            height={1003}
+          />
+          <p className="font-display text-xl font-black leading-tight tracking-tight text-ink">
+            Sign in to AKT&nbsp;Tools in seconds
+          </p>
+          <ul className="flex flex-col gap-3">
+            {[
+              'No password — just your number and a one-time code.',
+              'Your cart, orders and wallet travel with you.',
+              'GST invoices and order updates on every purchase.',
+            ].map((t) => (
+              <li key={t} className="flex items-start gap-2.5 text-[13px] leading-snug text-ink-soft">
+                <svg className="mt-0.5 h-4 w-4 flex-none text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+                <span>{t}</span>
+              </li>
+            ))}
+          </ul>
+        </aside>
 
-      {step === 'phone' && (
-        <form onSubmit={sendOtp} className="mt-5 space-y-3">
-          <div className="flex items-center rounded-lg border border-surface-border focus-within:border-brand">
-            <span className="pl-3 pr-2 text-sm text-ink-muted" aria-hidden>+91</span>
-            <input
-              autoFocus inputMode="numeric" type="tel" value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              aria-label="Mobile number"
-              placeholder="10-digit mobile number"
-              className="w-full rounded-r-lg bg-transparent py-3 pr-3 text-sm text-ink outline-none placeholder:text-ink-muted"
-            />
+        {/* RIGHT form panel. Below 1024px this is the whole modal; below 768px it matches the
+            pre-redesign single-column sheet (no mark / illustration). The 768-1023px tier adds a
+            compact mark + slim illustration above the form. */}
+        <section className="p-6 sm:p-8">
+          {/* Compact header for the tablet tier only (768-1023px). */}
+          <div className="mb-5 hidden md:block lg:hidden">
+            <img src="/akt-mark.png" alt="AK Info Tools" className="mx-auto h-6 w-auto" />
+            {step !== 'success' && (
+              <img src="/illustrations/auth-otp.webp" alt="" className="mx-auto mt-4 w-full max-w-[260px]" width={1568} height={1003} />
+            )}
           </div>
-          {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-            {busy ? 'Sending…' : 'Send OTP'}
-          </button>
-          {devLoginEnabled && (
-            <button
-              type="button"
-              onClick={devLogin}
-              disabled={busy}
-              className="w-full rounded-lg border border-dashed border-brand-400 py-2.5 text-xs font-semibold text-brand hover:bg-brand/5 disabled:opacity-60"
-            >
-              Dev sign-in · staging, no SMS
-            </button>
+
+          {step !== 'success' ? (
+            <>
+              <h2 id="login-title" className="text-lg font-semibold text-ink md:text-center lg:text-left">{title}</h2>
+              <p className="mt-1 text-[13px] text-ink-muted md:text-center lg:text-left">{sub}</p>
+            </>
+          ) : null}
+
+          {step === 'phone' && (
+            <form onSubmit={sendOtp} className="mt-5 space-y-3">
+              <div className="flex items-center rounded-lg border border-surface-border focus-within:border-brand">
+                <span className="pl-3 pr-2 text-sm text-ink-muted" aria-hidden>+91</span>
+                <input
+                  autoFocus inputMode="numeric" type="tel" value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  aria-label="Mobile number"
+                  placeholder="10-digit mobile number"
+                  className="w-full rounded-r-lg bg-transparent py-3 pr-3 text-sm text-ink outline-none placeholder:text-ink-muted"
+                />
+              </div>
+              {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
+              <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+                {busy ? 'Sending…' : 'Send OTP'}
+              </button>
+              {devLoginEnabled && (
+                <button
+                  type="button"
+                  onClick={devLogin}
+                  disabled={busy}
+                  className="w-full rounded-lg border border-dashed border-brand-400 py-2.5 text-xs font-semibold text-brand hover:bg-brand/5 disabled:opacity-60"
+                >
+                  Dev sign-in · staging, no SMS
+                </button>
+              )}
+            </form>
           )}
-        </form>
-      )}
 
-      {step === 'otp' && (
-        <form onSubmit={verify} className="mt-5 space-y-3">
-          <input
-            autoFocus inputMode="numeric" value={otp}
-            onChange={(e) => setOtp(e.target.value.replace(/\D+/g, ''))}
-            aria-label="One-time code (OTP)"
-            placeholder="Enter OTP"
-            className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-center text-lg tracking-[0.3em] text-ink outline-none focus:border-brand"
-          />
-          {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-            {busy ? 'Verifying…' : 'Verify & continue'}
-          </button>
-          <div className="flex items-center justify-between text-[13px]">
-            <button type="button" onClick={() => { setStep('phone'); setErr(''); }} className="text-ink-muted hover:text-ink">
-              Change number
-            </button>
-            <button type="button" onClick={resend} disabled={resendIn > 0 || busy} className="text-brand disabled:text-ink-muted">
-              {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend OTP'}
-            </button>
-          </div>
-        </form>
-      )}
+          {step === 'otp' && (
+            <form onSubmit={verify} className="mt-5 space-y-3">
+              <input
+                autoFocus inputMode="numeric" value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D+/g, ''))}
+                aria-label="One-time code (OTP)"
+                placeholder="Enter OTP"
+                className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-center text-lg tracking-[0.3em] text-ink outline-none focus:border-brand"
+              />
+              {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
+              <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+                {busy ? 'Verifying…' : 'Verify & continue'}
+              </button>
+              <div className="flex items-center justify-between text-[13px]">
+                <button type="button" onClick={() => { setStep('phone'); setErr(''); }} className="text-ink-muted hover:text-ink">
+                  Change number
+                </button>
+                <button type="button" onClick={resend} disabled={resendIn > 0 || busy} className="text-brand disabled:text-ink-muted">
+                  {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend OTP'}
+                </button>
+              </div>
+            </form>
+          )}
 
-      {step === 'email' && (
-        <form onSubmit={completeEmail} className="mt-5 space-y-3">
-          <input
-            autoFocus type="email" inputMode="email" value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            aria-label="Email address"
-            placeholder="you@example.com"
-            className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-sm text-ink outline-none focus:border-brand"
-          />
-          {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-            {busy ? 'Finishing…' : 'Finish sign-in'}
-          </button>
-        </form>
-      )}
+          {step === 'email' && (
+            <form onSubmit={completeEmail} className="mt-5 space-y-3">
+              <input
+                autoFocus type="email" inputMode="email" value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                aria-label="Email address"
+                placeholder="you@example.com"
+                className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-sm text-ink outline-none focus:border-brand"
+              />
+              {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
+              <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+                {busy ? 'Finishing…' : 'Finish sign-in'}
+              </button>
+            </form>
+          )}
+
+          {step === 'success' && (
+            <div aria-live="polite" className="pt-1 md:text-center lg:text-left">
+              <div className="mb-4 inline-grid h-14 w-14 place-items-center rounded-full bg-success-soft text-success md:mx-auto lg:mx-0">
+                <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+              </div>
+              <h2 id="login-title" className="text-lg font-semibold text-ink">You’re signed in</h2>
+              <p className="mt-1 text-[13px] text-ink-muted">Welcome back — {sub.toLowerCase()}</p>
+
+              <div className="mt-4 flex items-center gap-3 rounded-xl border border-surface-border bg-surface-alt px-3.5 py-3 md:justify-center lg:justify-start">
+                <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-brand text-base font-black text-white" aria-hidden>
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21a8 8 0 0 0-16 0" /><circle cx="12" cy="7" r="4" /></svg>
+                </span>
+                <span className="min-w-0 text-left">
+                  <span className="block text-sm font-bold text-ink">Signed in</span>
+                  <span className="block text-xs text-ink-muted">{formatSigninPhone(phone)}</span>
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeLogin}
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700"
+              >
+                Continue
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </button>
+
+              <p className="mt-3 flex items-center gap-2 text-[12px] text-ink-muted md:justify-center lg:justify-start">
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-border border-t-brand motion-reduce:animate-none" aria-hidden />
+                Taking you back…
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
     </Sheet>
   );
 }
