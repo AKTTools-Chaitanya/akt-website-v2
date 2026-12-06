@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GSTIN_PATTERN, normaliseGstin, isValidGstin, gstinError, orgNameError,
   gstPairReady, gstinTail, normaliseSavedGst, sameGst,
+  gstSaveMarker, shouldAttemptGstSave,
 } from '../gst-domain';
 
 // A structurally valid GSTIN (matches the shared AKT-GSTFMT pattern).
@@ -48,6 +49,44 @@ describe('normaliseSavedGst (api-get-gst-details payload → domain)', () => {
     expect(normaliseSavedGst(undefined)).toBeNull();
     expect(normaliseSavedGst({ org_name: '', gst_number: '' })).toBeNull();
     expect(normaliseSavedGst([])).toBeNull(); // PHP empty-array quirk
+  });
+});
+
+describe('shouldAttemptGstSave (the one save-decision used by blur, toggle and submit) — G1-1', () => {
+  const base = { signedIn: true, needGst: true, remember: true, org: 'Acme Tools', gstin: VALID, lastSavedMarker: '' };
+
+  it('toggle ON + valid + changed → save', () => {
+    expect(shouldAttemptGstSave(base)).toBe(true);
+  });
+  it('toggle OFF → never save (existing saved profile left unchanged)', () => {
+    expect(shouldAttemptGstSave({ ...base, remember: false })).toBe(false);
+  });
+  it('invalid / incomplete pair → no save', () => {
+    expect(shouldAttemptGstSave({ ...base, gstin: '27ABC' })).toBe(false);   // malformed
+    expect(shouldAttemptGstSave({ ...base, org: '' })).toBe(false);          // incomplete
+  });
+  it('unchanged pair (marker === last saved) → no save (no re-send of prefilled details)', () => {
+    expect(shouldAttemptGstSave({ ...base, lastSavedMarker: gstSaveMarker('Acme Tools', VALID) })).toBe(false);
+  });
+  it('GST invoice not requested (needGst false) → no save', () => {
+    expect(shouldAttemptGstSave({ ...base, needGst: false })).toBe(false);
+  });
+  it('not signed in → no save', () => {
+    expect(shouldAttemptGstSave({ ...base, signedIn: false })).toBe(false);
+  });
+  it('the SUBMIT path uses the same predicate: toggle-off submit → false, toggle-on changed submit → true', () => {
+    expect(shouldAttemptGstSave({ ...base, remember: false })).toBe(false);                 // submit, toggle off
+    expect(shouldAttemptGstSave({ ...base, lastSavedMarker: gstSaveMarker('Other', VALID) })).toBe(true); // submit, changed
+  });
+});
+
+describe('gstSaveMarker — stable change key', () => {
+  it('ignores case and surrounding whitespace (so re-blur of unchanged details is not a change)', () => {
+    expect(gstSaveMarker(' Acme ', ' 27abcde1234f1z5 ')).toBe(gstSaveMarker('Acme', VALID));
+  });
+  it('a different org or GSTIN produces a different marker', () => {
+    expect(gstSaveMarker('Acme', VALID)).not.toBe(gstSaveMarker('Other', VALID));
+    expect(gstSaveMarker('Acme', VALID)).not.toBe(gstSaveMarker('Acme', '29ABCDE1234F1Z8'));
   });
 });
 

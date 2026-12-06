@@ -7,7 +7,7 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { checkoutGateView, shouldAutoOpenLogin } from '@/lib/checkout-gate';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
-import { gstinError, orgNameError, gstPairReady, gstinTail, sameGst, normaliseGstin, type GstDetails } from '@/lib/gst-domain';
+import { gstinError, orgNameError, gstPairReady, gstinTail, sameGst, normaliseGstin, gstSaveMarker, shouldAttemptGstSave, type GstDetails } from '@/lib/gst-domain';
 import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
@@ -109,7 +109,7 @@ export default function CheckoutPage() {
       const saved = await fetchSavedGst();
       if (!alive || !saved) return;
       setSavedGst(saved);
-      lastSavedGstRef.current = saved.orgName + '|' + normaliseGstin(saved.gstin);
+      lastSavedGstRef.current = gstSaveMarker(saved.orgName, saved.gstin);
     })();
     return () => { alive = false; };
   }, [ready, mode]);
@@ -123,23 +123,38 @@ export default function CheckoutPage() {
     setGstNumber((g) => (g === '' ? savedGst.gstin : g));
   }, [needGst, savedGst]);
 
-  // Save / update the profile — only when signed in, the toggle is on, the pair is valid, and it
-  // differs from what is already saved. The single-flight latch + a last-saved marker prevent
-  // duplicate requests, and an empty/invalid pair never fires, so a saved profile is never blanked.
+  // Save / update the profile. The decision (signed in · wants an invoice · toggle on · valid · changed)
+  // lives in one pure predicate so every trigger — field blur, enabling the toggle, and checkout submit —
+  // behaves identically and can never disagree. `gstSaving` is set INSIDE the single-flight fn, so only
+  // the call that actually runs touches it (a concurrent call is dropped and leaves the indicator alone —
+  // the P3 flicker fix). The marker + single-flight together prevent duplicate POSTs across overlapping
+  // blur / toggle / submit events, and an empty/invalid/unchanged pair never fires, so a saved profile is
+  // never blanked or needlessly re-sent.
   const trySaveGst = useCallback(async () => {
-    if (mode !== 'server' || !rememberGst) return;
     const org = gstCompany.trim();
     const gstin = normaliseGstin(gstNumber);
-    if (!gstPairReady(org, gstin)) return;
-    const marker = org + '|' + gstin;
-    if (marker === lastSavedGstRef.current || gstSaving) return;
-    setGstSaveErr(null); setGstSaving(true);
-    const out = await gstSaveFlight.current.run(() => submitSaveGst({ orgName: org, gstin }));
-    setGstSaving(false);
-    if (!out) return; // dropped by the single-flight latch
+    if (!shouldAttemptGstSave({ signedIn: mode === 'server', needGst, remember: rememberGst, org, gstin, lastSavedMarker: lastSavedGstRef.current })) return;
+    const marker = gstSaveMarker(org, gstin);
+    setGstSaveErr(null);
+    const out = await gstSaveFlight.current.run(async () => {
+      setGstSaving(true);
+      try { return await submitSaveGst({ orgName: org, gstin }); }
+      finally { setGstSaving(false); }
+    });
+    if (!out) return; // a concurrent call was dropped by the single-flight latch — leave state untouched
     if (out.ok) { setSavedGst(out.saved); lastSavedGstRef.current = marker; }
     else setGstSaveErr(out.message);
-  }, [mode, rememberGst, gstCompany, gstNumber, gstSaving]);
+  }, [mode, needGst, rememberGst, gstCompany, gstNumber]);
+
+  // Enabling "Save for next time" (or any flip of the toggle) attempts the save for whatever valid
+  // details are already entered — the previous build only saved on a field blur, so toggling it on
+  // after typing never persisted (the G1-1 defect). Keyed on `rememberGst` ONLY, via a ref to the
+  // latest callback, so it fires on the toggle change and NOT on every keystroke.
+  const trySaveGstRef = useRef(trySaveGst);
+  trySaveGstRef.current = trySaveGst;
+  useEffect(() => {
+    if (rememberGst) void trySaveGstRef.current();
+  }, [rememberGst]);
 
   const loadSummary = useCallback(async () => {
     if (!addressId) { setSummary(null); return; }
@@ -233,6 +248,12 @@ export default function CheckoutPage() {
 
   async function placeOrder() {
     if (!addressId || placing || pay) return;
+    // Best-effort profile save on submit (G1-1): catches details populated without a trailing blur
+    // (autofill, Enter). Fire-and-forget — never awaited — so a failed/slow save can't block or delay
+    // the order, which always carries the GST entered for THIS order via the payload below. The
+    // predicate inside guards needGst/toggle/validity/changed, and the single-flight dedups any
+    // in-flight blur/toggle save.
+    void trySaveGst();
     setPlaceErr(''); setPlacing(true);
     let j: { ok?: boolean; code?: string; message?: string; data?: PlaceResult };
     try {

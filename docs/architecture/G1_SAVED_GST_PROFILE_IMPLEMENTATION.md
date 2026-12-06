@@ -55,3 +55,15 @@ Screenshots: `docs/testing/g1-saved-gst/01–04`.
 - **Missing/malformed API response** is unit-tested (`fetchSavedGst` → null on error/401/throw; `submitSaveGst` → generic error).
 - **Cross-customer isolation** is architectural (token-scoped, no id on the wire); not exercised with two live accounts.
 - Save triggers on field **blur** (the web analogue of the New App's "apply"); no separate apply button, matching the website's inline checkout design.
+
+---
+
+## Addendum — G1-1 fix (review follow-up, 2026-12-07)
+The review found the save was triggered **only** by a field blur, so enabling "Save for next time" after entry (or submitting without a trailing blur) didn't persist the profile. Fixed without changing the backend or the per-order path:
+
+- **One decision, three triggers.** Added pure `shouldAttemptGstSave()` + `gstSaveMarker()` to `lib/gst-domain.ts`; `trySaveGst` (checkout) now asks that predicate, and it is invoked from **(a)** field blur, **(b)** a `useEffect` keyed on `rememberGst` only (so enabling the toggle saves the already-entered valid details, but typing never does), and **(c)** `placeOrder` as a fire-and-forget `void trySaveGst()` (best-effort; never awaited, so a failed/slow save cannot block or delay the order; the order still carries its own GST payload).
+- **Toggle off** still never saves; **unchanged/invalid/incomplete/guest** still never save (predicate); a saved profile is never blanked.
+- **P3 race fixed:** `gstSaving` is now set inside the single-flight fn, so a dropped concurrent call no longer flips the indicator while a real save is in flight.
+- **Duplicates:** single-flight latch + last-saved marker ⇒ overlapping blur/toggle/submit yield at most one POST.
+
+**Tests:** +9 (`shouldAttemptGstSave` across all scenarios incl. the submit path; `gstSaveMarker` normalisation). Gates: tsc 0, vitest **414/39**, build clean. **Browser-verified** the exact previously-failing transition (toggle off → edit GSTIN → blur → toggle on): "Saved for next time" now appears and the network shows **exactly one** POST for the toggle-on save. Submit-save path is covered by the unit test + the `placeOrder` trigger (a live order was deliberately not placed to avoid creating a staging order / initiating payment).

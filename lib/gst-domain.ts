@@ -77,3 +77,33 @@ export function sameGst(a: GstDetails | null, b: GstDetails | null): boolean {
   if (!a || !b) return a === b;
   return a.orgName === b.orgName && normaliseGstin(a.gstin) === normaliseGstin(b.gstin);
 }
+
+/**
+ * A stable key for a GST pair, used to tell "already saved this exact pair" from "changed". Trimmed
+ * org + normalised GSTIN, so trailing spaces / case never read as a change.
+ */
+export function gstSaveMarker(org: string, gstin: string): string {
+  return (org ?? '').trim() + '|' + normaliseGstin(gstin);
+}
+
+/**
+ * The single source of truth for WHETHER to persist the GST profile (G1-1). Every trigger — a field
+ * blur, enabling "Save for next time", or submitting checkout — asks this one predicate, so the three
+ * paths can never disagree. A save is attempted only when: signed in, the customer wants a GST invoice
+ * (`needGst`), the "remember" toggle is on, the pair is valid, AND it differs from what is already
+ * saved (so an unchanged/prefilled pair is never re-sent and a saved profile is never blanked). The
+ * actual duplicate-request guard is the caller's single-flight latch; this just decides intent.
+ */
+export function shouldAttemptGstSave(args: {
+  signedIn: boolean;
+  needGst: boolean;
+  remember: boolean;
+  org: string;
+  gstin: string;
+  lastSavedMarker: string;
+}): boolean {
+  const { signedIn, needGst, remember, org, gstin, lastSavedMarker } = args;
+  if (!signedIn || !needGst || !remember) return false;
+  if (!gstPairReady(org, gstin)) return false;
+  return gstSaveMarker(org, gstin) !== lastSavedMarker;
+}
