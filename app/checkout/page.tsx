@@ -6,6 +6,8 @@ import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { checkoutGateView, shouldAutoOpenLogin } from '@/lib/checkout-gate';
 import { mediaUrl } from '@/lib/media';
+import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
+import { gstinError, orgNameError, gstPairReady, gstinTail, sameGst, normaliseGstin, type GstDetails } from '@/lib/gst-domain';
 import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
@@ -38,6 +40,15 @@ export default function CheckoutPage() {
   const [needGst, setNeedGst] = useState(false);
   const [gstCompany, setGstCompany] = useState('');
   const [gstNumber, setGstNumber] = useState('');
+  // Saved GST profile (G1): fetched when signed in → prefill + "save for next time".
+  const [savedGst, setSavedGst] = useState<GstDetails | null>(null);
+  const [rememberGst, setRememberGst] = useState(true);
+  const [gstSaving, setGstSaving] = useState(false);
+  const [gstSaveErr, setGstSaveErr] = useState<string | null>(null);
+  const gstFetchedRef = useRef(false);
+  const gstPrefilledRef = useRef(false);
+  const gstSaveFlight = useRef(makeGstSaveFlight());
+  const lastSavedGstRef = useRef<string>('');
   const [useWallet, setUseWallet] = useState(false);
   const [summary, setSummary] = useState<CheckoutSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,6 +98,48 @@ export default function CheckoutPage() {
       openLogin();
     }
   }, [ready, mode, openLogin]);
+
+  // Saved GST profile (G1): fetch once when signed in so the GST fields can prefill. Failure is
+  // silent — GST is optional, and `null` covers both "nothing saved" and "could not load".
+  useEffect(() => {
+    if (!(ready && mode === 'server') || gstFetchedRef.current) return;
+    gstFetchedRef.current = true;
+    let alive = true;
+    (async () => {
+      const saved = await fetchSavedGst();
+      if (!alive || !saved) return;
+      setSavedGst(saved);
+      lastSavedGstRef.current = saved.orgName + '|' + normaliseGstin(saved.gstin);
+    })();
+    return () => { alive = false; };
+  }, [ready, mode]);
+
+  // Prefill the GST fields from the saved profile the first time the customer opens the GST section —
+  // never over something they are already typing, and only when a profile exists.
+  useEffect(() => {
+    if (!needGst || !savedGst || gstPrefilledRef.current) return;
+    gstPrefilledRef.current = true;
+    setGstCompany((c) => (c === '' ? savedGst.orgName : c));
+    setGstNumber((g) => (g === '' ? savedGst.gstin : g));
+  }, [needGst, savedGst]);
+
+  // Save / update the profile — only when signed in, the toggle is on, the pair is valid, and it
+  // differs from what is already saved. The single-flight latch + a last-saved marker prevent
+  // duplicate requests, and an empty/invalid pair never fires, so a saved profile is never blanked.
+  const trySaveGst = useCallback(async () => {
+    if (mode !== 'server' || !rememberGst) return;
+    const org = gstCompany.trim();
+    const gstin = normaliseGstin(gstNumber);
+    if (!gstPairReady(org, gstin)) return;
+    const marker = org + '|' + gstin;
+    if (marker === lastSavedGstRef.current || gstSaving) return;
+    setGstSaveErr(null); setGstSaving(true);
+    const out = await gstSaveFlight.current.run(() => submitSaveGst({ orgName: org, gstin }));
+    setGstSaving(false);
+    if (!out) return; // dropped by the single-flight latch
+    if (out.ok) { setSavedGst(out.saved); lastSavedGstRef.current = marker; }
+    else setGstSaveErr(out.message);
+  }, [mode, rememberGst, gstCompany, gstNumber, gstSaving]);
 
   const loadSummary = useCallback(async () => {
     if (!addressId) { setSummary(null); return; }
@@ -338,18 +391,48 @@ export default function CheckoutPage() {
                 </label>
               )}
             </div>
-            {/* GST invoice — optional, tucked */}
+            {/* GST invoice — optional, tucked. Saved-profile prefill + "save for next time" (G1). */}
             <div className="mt-3 border-t border-surface-border pt-3">
               <label className="flex items-center gap-2 text-[12.5px] text-ink-soft">
                 <input type="checkbox" checked={needGst} onChange={(e) => setNeedGst(e.target.checked)} className="accent-brand" /> I need a GST invoice
               </label>
-              {needGst && (
-                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
-                  <input value={gstCompany} onChange={(e) => setGstCompany(e.target.value)} placeholder="Company name" className="rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm outline-none focus:border-brand" />
-                  <input value={gstNumber} onChange={(e) => setGstNumber(e.target.value.toUpperCase())} placeholder="GSTIN (15 chars)" className="rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm uppercase outline-none focus:border-brand" />
-                  {gstNumber.length > 0 && summary && !summary.gst.valid && <p className="text-[12px] text-danger sm:col-span-2">Enter a valid 15-character GSTIN.</p>}
-                </div>
-              )}
+              {needGst && (() => {
+                const org = gstCompany.trim();
+                const gstin = normaliseGstin(gstNumber);
+                const oErr = orgNameError(gstCompany);
+                const gErr = gstinError(gstNumber);
+                const pairOk = gstPairReady(org, gstin);
+                const savedMatch = pairOk && sameGst(savedGst, { orgName: org, gstin });
+                return (
+                  <div className="mt-2.5 space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input value={gstCompany} onChange={(e) => setGstCompany(e.target.value)} onBlur={() => void trySaveGst()} placeholder="Company name" aria-label="GST company name" className="rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm outline-none focus:border-brand" />
+                      <input value={gstNumber} onChange={(e) => setGstNumber(normaliseGstin(e.target.value))} onBlur={() => void trySaveGst()} placeholder="GSTIN (15 chars)" aria-label="GSTIN" maxLength={15} className="rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm uppercase outline-none focus:border-brand" />
+                    </div>
+                    {(gErr || oErr) && <p className="text-[12px] text-danger">{gErr || oErr}</p>}
+                    {mode === 'server' && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-2 text-[12px] text-ink-muted">
+                          <input type="checkbox" checked={rememberGst} onChange={(e) => setRememberGst(e.target.checked)} className="accent-brand" /> Save for next time
+                        </label>
+                        {gstSaving ? (
+                          <span className="text-[12px] text-ink-muted">Saving…</span>
+                        ) : gstSaveErr ? (
+                          <span className="text-[12px] text-signal">{gstSaveErr}</span>
+                        ) : savedMatch ? (
+                          <span className="inline-flex items-center gap-1 text-[12px] text-success">
+                            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+                            Saved for next time
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
+                    {savedGst && !savedMatch && pairOk && (
+                      <p className="text-[11.5px] text-ink-muted">Using GSTIN ending {gstinTail(gstin)} for this order.</p>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </Section>
 
