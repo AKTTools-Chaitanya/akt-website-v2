@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { formatINR } from '@/lib/price';
@@ -13,23 +14,26 @@ import {
 import { submitConfirmDeletion } from '@/lib/account-deletion-client';
 
 /**
- * Delete account — G3.7 Phase 1 + Phase 2. Mirrors the New App DeleteAccountScreen:
- *   explain → (blocked | otp → confirm) → processing
- * Phase 2 adds OTP entry, the typed DELETE safeguard, and the confirm call (api-confirm-account-deletion
- * via the BFF). It STOPS at a neutral "processing" state on success — the completion screen + session
- * teardown belong to Phase 3. The confirm fires only on an explicit Delete press, never on mount, and a
- * successful deletion is never re-sent.
+ * Delete account — G3.7 Phase 1 + 2 + 3. Mirrors the New App DeleteAccountScreen:
+ *   explain → (blocked | otp → confirm) → done
+ * Phase 3 adds the completion lifecycle: on a confirmed deletion (or one already underway) the session
+ * is torn down locally — the website auth cookie is cleared and the cart flips back to the guest device
+ * cart — and a completion screen is shown. The confirm fires only on an explicit Delete press, never on
+ * mount; a success is never re-sent; the dead token is never reused. Once the account is gone the
+ * completion screen is frozen — a revoked session re-gates to guest on refresh/navigation and is never
+ * mistaken for an ordinary login failure.
  *
  * Eligibility, OTP validity and revocation are ALL backend-decided; this screen only renders the answer.
  */
 type Load = 'loading' | 'guest' | 'ready';
-type View = 'explain' | 'blocked' | 'otp' | 'confirm' | 'processing';
+type View = 'explain' | 'blocked' | 'otp' | 'confirm' | 'done';
 
 const RETAINED = 'orders, invoices, GST records and payment history';
 
 export default function DeleteAccountPage() {
-  const { mode, ready } = useCart();
+  const { mode, ready, refresh } = useCart();
   const { openLogin } = useAuthModal();
+  const router = useRouter();
 
   const [load, setLoad] = useState<Load>('loading');
   const [view, setView] = useState<View>('explain');
@@ -52,11 +56,29 @@ export default function DeleteAccountPage() {
   const [confirming, setConfirming] = useState(false);
   const confirmFlight = useRef(makeSingleFlight()).current;       // synchronous single-flight (unit-tested)
   const [deletedRef, setDeletedRef] = useState('');
+  const [completed, setCompleted] = useState(false);             // the account is gone — freeze the screen
+  const toreDown = useRef(false);                                 // run the local teardown exactly once
 
+  // Once the account is gone, the completion screen stays put: don't re-gate when the cart flips to
+  // guest (which the teardown itself causes) or on any later mode change.
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || completed) return;
     setLoad(mode === 'server' ? 'ready' : 'guest');
-  }, [ready, mode]);
+  }, [ready, mode, completed]);
+
+  // Local session teardown after a confirmed / already-underway deletion. The backend has already
+  // revoked access; mirror it here — clear the website auth cookie and flip the cart to the guest
+  // device cart — exactly once, then show completion. Best-effort, non-reentrant; the dead token is
+  // never reused and the request is never retried.
+  const completeDeletion = useCallback(async (finalRef: string) => {
+    setDeletedRef(finalRef);
+    setCompleted(true);
+    setView('done');
+    if (toreDown.current) return;
+    toreDown.current = true;
+    try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' } }); } catch { /* best-effort */ }
+    try { await refresh(); } catch { /* best-effort */ }
+  }, [refresh]);
 
   // Request an OTP — only on an explicit Continue / Resend, never on mount.
   const requestOtp = useCallback(async () => {
@@ -78,8 +100,8 @@ export default function DeleteAccountPage() {
       if (d.kind === 'blocked') { setBlocked(d); setView('blocked'); return; }
       if (d.kind === 'unavailable' || d.kind === 'rate_limited') { setNotice(d.message || 'Account deletion is not available right now.'); setView('explain'); return; }
       if (d.kind === 'already') {
-        // A deletion is already underway for this account — go straight to the neutral processing state.
-        setDeletedRef(d.ref); setView('processing'); return;
+        // A deletion is already underway for this account — tear down this session and show completion.
+        await completeDeletion(d.ref); return;
       }
       // sent — carry the ref forward to the OTP step.
       setRef(d.ref); setMasked(d.maskedPhone); setExpiresIn(d.expiresIn);
@@ -90,7 +112,7 @@ export default function DeleteAccountPage() {
       reqInFlight.current = false;
       setRequesting(false);
     }
-  }, [requesting]);
+  }, [requesting, ref, completeDeletion]);
 
   // Confirm — only on an explicit Delete press, both OTP and typed DELETE satisfied. Single-flight; a
   // successful deletion is never re-sent (the latch stays taken on success).
@@ -101,18 +123,17 @@ export default function DeleteAccountPage() {
     const outcome = await confirmFlight.run(() => submitConfirmDeletion({ ref, otp }));
     if (!outcome) { setConfirming(false); return; } // concurrent press dropped
     if (outcome.kind === 'deleted') {
-      // Backend confirmed + revoked access. Hold the result in a neutral state — NO teardown, NO retry,
-      // NO reuse of the (now-dead) token. Phase 3 owns sign-out + the completion screen.
-      setDeletedRef(outcome.ref || ref);
-      setView('processing');
-      return; // deliberately NOT clearing `confirming` / NOT releasing the latch — nothing else may fire
+      // Backend confirmed + revoked access. Tear down the local session and show completion. The latch
+      // stays taken and `confirming` stays set — nothing else may fire and the deletion is never re-sent.
+      await completeDeletion(outcome.ref || ref);
+      return;
     }
     setConfirming(false);
     if (outcome.kind === 'blocked') { setBlocked(outcome as Extract<DeletionConfirmResult, { kind: 'blocked' }>); setView('blocked'); return; }
     if (outcome.kind === 'bad_code') { setOtpError(outcome.message || 'That code is not correct.'); setOtp(''); setTyped(''); setView('otp'); return; }
     if (outcome.kind === 'restart') { restart(outcome.message || 'That request has expired. Please start again.'); return; }
     setConfirmError(outcome.message); // transport / unexpected — composer stays, draft kept
-  }, [otp, typed, ref, confirmFlight]);
+  }, [otp, typed, ref, confirmFlight, completeDeletion]);
 
   const restart = (message: string) => {
     setRef(''); setOtp(''); setTyped(''); setMasked(''); setExpiresIn(0);
@@ -255,14 +276,18 @@ export default function DeleteAccountPage() {
             </div>
           )}
 
-          {/* processing — neutral transitional state (Phase 3 owns sign-out + completion) */}
-          {view === 'processing' && (
-            <div className="mt-4 space-y-4" data-testid="delete-processing">
-              <section className="rounded-card border border-surface-border bg-surface p-5">
-                <p className="text-sm font-semibold text-ink">Your account deletion has been confirmed</p>
-                <p className="mt-1 text-sm text-ink-soft">It is being processed and you will be signed out shortly. You will not be able to sign in to this account again.</p>
-                <p className="mt-2 text-xs text-ink-muted">We have kept {RETAINED} — records we are required to retain.</p>
-                {deletedRef && <p className="mt-2 text-xs text-ink-muted" data-testid="delete-ref">Reference: {deletedRef}</p>}
+          {/* done — the account is gone; session torn down, completion shown */}
+          {view === 'done' && (
+            <div className="mt-4 space-y-4" data-testid="delete-done">
+              <section className="rounded-card border border-surface-border bg-surface p-6 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-success-soft text-success">
+                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 6 9 17l-5-5" /></svg>
+                </div>
+                <h2 className="mt-3 text-lg font-bold text-ink">Your account has been deleted</h2>
+                <p className="mx-auto mt-1 max-w-sm text-sm text-ink-soft">You&apos;ve been signed out on this device and cannot sign in to this account again.</p>
+                <p className="mx-auto mt-2 max-w-sm text-xs text-ink-muted">We have kept {RETAINED} — records we are required to retain.</p>
+                {deletedRef && <p className="mt-1 text-xs text-ink-muted" data-testid="delete-ref">Reference: {deletedRef}</p>}
+                <button onClick={() => router.push('/')} data-testid="btn-delete-home" className="mt-5 inline-flex rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700">Back to home</button>
               </section>
             </div>
           )}
