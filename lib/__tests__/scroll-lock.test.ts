@@ -33,6 +33,14 @@ describe('scroll-lock (reference counted)', () => {
     expect(body.style.overflow).toBe('scroll'); // the original, not 'hidden'
   });
 
+  it('self-heals a body left stuck at "hidden": never restores the stale lock value', () => {
+    const body = makeBody('hidden'); // a previous build/hot-update left it locked at rest
+    lockScroll(body);
+    expect(body.style.overflow).toBe('hidden');
+    unlockScroll(body);
+    expect(body.style.overflow).toBe(''); // coerced to default, not back to the stuck 'hidden'
+  });
+
   it('is defensive against an extra unlock (never underflows or clobbers)', () => {
     const body = makeBody('');
     unlockScroll(body);        // no active lock → no-op

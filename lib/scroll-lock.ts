@@ -8,8 +8,17 @@
  * closes — leaving the page permanently unscrollable (the confirmed bug).
  *
  * Counting fixes it: the body is locked when the FIRST sheet opens (saving whatever `overflow` was there
- * before any lock) and restored only when the LAST sheet closes. Nested opens never re-capture, so the
- * saved value is always the genuine pre-lock one.
+ * before any lock) and restored only when the LAST sheet closes.
+ *
+ * Two robustness guarantees on top of plain counting:
+ *  - The count lives on `globalThis`, not a module `let`. In dev, React Fast Refresh re-evaluates a
+ *    changed module (new scope → a module `let` would reset to 0 while sheets are still open and the
+ *    body is still `hidden`, desyncing the count from reality and stranding the lock). A global survives
+ *    the reload, so the count stays truthful across hot updates. (Production has no HMR; this is belt-and-
+ *    braces.)
+ *  - A resting `overflow:hidden` is never legitimate for this app (only this lock sets it), so it is
+ *    never captured as the value to restore — it is coerced to '' . That self-heals any body left stuck
+ *    by an earlier build/hot-update, instead of faithfully restoring the stuck value.
  *
  * Framework-free and injectable so the counting is unit-tested without a DOM.
  */
@@ -19,28 +28,40 @@ export interface ScrollLockTarget {
   style: { overflow: string };
 }
 
-let lockCount = 0;
-let savedOverflow = '';
+interface LockState {
+  count: number;
+  saved: string;
+}
+
+const KEY = '__aktScrollLock__';
+function state(): LockState {
+  const g = globalThis as unknown as Record<string, LockState | undefined>;
+  return (g[KEY] ??= { count: 0, saved: '' });
+}
 
 export function lockScroll(target: ScrollLockTarget): void {
-  if (lockCount === 0) {
-    savedOverflow = target.style.overflow;
+  const s = state();
+  if (s.count === 0) {
+    const current = target.style.overflow;
+    // 'hidden' at rest can only be a leftover from a previous stuck lock (nothing else sets it), so
+    // never adopt it as the value to restore — treat it as the default and self-heal.
+    s.saved = current === 'hidden' ? '' : current;
     target.style.overflow = 'hidden';
   }
-  lockCount += 1;
+  s.count += 1;
 }
 
 export function unlockScroll(target: ScrollLockTarget): void {
-  if (lockCount === 0) return; // defensive: never underflow or restore when nothing is locked
-  lockCount -= 1;
-  if (lockCount === 0) {
-    target.style.overflow = savedOverflow;
-    savedOverflow = '';
+  const s = state();
+  if (s.count === 0) return; // defensive: never underflow or restore when nothing is locked
+  s.count -= 1;
+  if (s.count === 0) {
+    target.style.overflow = s.saved;
+    s.saved = '';
   }
 }
 
-/** Test-only: reset the module counter between cases. */
+/** Test-only: reset the shared counter between cases. */
 export function _resetScrollLock(): void {
-  lockCount = 0;
-  savedOverflow = '';
+  (globalThis as unknown as Record<string, LockState | undefined>)[KEY] = { count: 0, saved: '' };
 }
