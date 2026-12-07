@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { CartCount } from './CartCount';
 import { useMobileTitleEntry } from '@/lib/mobile-header';
+import { chromeFor } from '@/lib/chrome';
 
 /**
  * Mobile (<sm) app-style top bar — the New App's category/detail chrome: a back arrow, the page
@@ -37,6 +38,7 @@ export function MobileTopBar() {
   const entry = useMobileTitleEntry();
   const isHome = pathname === '/';
   const title = (entry && entry.path === pathname ? entry.title : TITLES[pathname]) ?? 'AKTTOOLS';
+  const chrome = chromeFor(pathname); // central per-route config (search icon + cart visibility)
 
   return (
     <div className="container-x flex items-center gap-1.5 py-2.5">
@@ -61,8 +63,23 @@ export function MobileTopBar() {
         <h1 className="min-w-0 flex-1 truncate text-[17px] font-bold leading-tight text-ink">{title}</h1>
       )}
 
-      <div className="ml-auto shrink-0">
-        <CartCount variant="icon" />
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {/* PDP: a search icon (keeps the gallery high), mirroring the New App's Product header. */}
+        {chrome.search === 'icon' && (
+          <Link
+            href="/search"
+            aria-label="Search products"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-ink transition hover:bg-surface-strong"
+          >
+            <svg className="h-[21px] w-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+          </Link>
+        )}
+        {/* Header cart icon only where the New App shows it (browse + PDP). The Cart bottom-tab is
+            always present, so this is omitted on Home/Search/Cart/Checkout/Account to avoid duplication. */}
+        {chrome.headerCart && <CartCount variant="icon" />}
       </div>
     </div>
   );
