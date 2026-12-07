@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { CartCount } from './CartCount';
+import { SearchSheet } from './SearchSheet';
 import { useMobileTitleEntry } from '@/lib/mobile-header';
 import { chromeFor } from '@/lib/chrome';
 
@@ -64,19 +65,9 @@ export function MobileTopBar() {
       )}
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
-        {/* PDP: a search icon (keeps the gallery high), mirroring the New App's Product header. */}
-        {chrome.search === 'icon' && (
-          <Link
-            href="/search"
-            aria-label="Search products"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-ink transition hover:bg-surface-strong"
-          >
-            <svg className="h-[21px] w-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <circle cx="11" cy="11" r="7" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
-          </Link>
-        )}
+        {/* PDP: a search icon (keeps the gallery high), mirroring the New App's Product header. Opens
+            the keyboard-aware search sheet (a bare /search link would redirect to /categories). */}
+        {chrome.search === 'icon' && <SearchSheet variant="icon" />}
         {/* Header cart icon only where the New App shows it (browse + PDP). The Cart bottom-tab is
             always present, so this is omitted on Home/Search/Cart/Checkout/Account to avoid duplication. */}
         {chrome.headerCart && <CartCount variant="icon" />}
