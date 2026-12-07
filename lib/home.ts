@@ -243,7 +243,7 @@ function toBanner(it: RawItem, maps: SlugMaps): BannerView {
 
 // ---- Section classification ---------------------------------------------------------------------
 
-function classify(key: string, items: RawItem[]): HomeSectionKind {
+export function classify(key: string, items: RawItem[]): HomeSectionKind {
   if (key === 'hero') return 'hero';
   if (key === 'categories') return 'categories';
   if (key === 'brands') return 'brands';
