@@ -43,6 +43,7 @@ export function StickyBar({
   amount,
   note,
   navOffset,
+  busy,
 }: {
   primaryLabel: string;
   onPrimary?: () => void;
@@ -55,6 +56,8 @@ export function StickyBar({
   /** Raise the bar above the mobile bottom tab-bar (h-14 + safe-area) on routes where that nav is
    *  visible (e.g. /cart). Omit on routes where BottomNav is hidden (e.g. /checkout) so it sits flush. */
   navOffset?: boolean;
+  /** Recalculation in flight — dim the amount so a transiently-stale total doesn't read as final (C1). */
+  busy?: boolean;
 }) {
   const cta = (
     <button
@@ -76,7 +79,7 @@ export function StickyBar({
       }`}
     >
       <div className="flex items-center justify-between gap-3 px-4 py-3">
-        <div className="min-w-0">
+        <div className={`min-w-0 ${busy ? 'opacity-50 transition-opacity' : 'transition-opacity'}`} aria-busy={busy || undefined}>
           {amount ? (
             <>
               <div className="truncate text-[11px] font-medium uppercase tracking-wide text-ink-muted">{amountLabel ?? 'Total'}</div>
