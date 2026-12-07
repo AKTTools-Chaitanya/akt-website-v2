@@ -21,7 +21,14 @@ export function HeroBanner({ hero }: { hero?: BannerView }) {
         alt={hero.title ?? 'Campaign'}
         fill
         priority
-        sizes="(max-width:1280px) 100vw, 1280px"
+        /* The hero is the LCP element. It lives inside `container-x` (max-width 1280 minus the
+           responsive side padding px-4/6/8), so its rendered width never exceeds ~1216px — the old
+           `100vw / 1280px` over-stated it and made DPR-1 desktops fetch the 1280 bucket instead of
+           1200. These container-accurate sizes let next/image pick the smallest sufficient source at
+           every breakpoint (DPR still honoured, so retina is unchanged) — fewer pixels to optimize
+           and download, no visual/crop change. (The residual cold LCP is the next/image optimizer
+           transforming a remote image on first hit; see the PR — that is cache/CDN/origin bound.) */
+        sizes="(min-width:1280px) 1216px, (min-width:1024px) calc(100vw - 64px), (min-width:640px) calc(100vw - 48px), calc(100vw - 32px)"
         className="object-cover object-center sm:object-[center_42%]"
       />
     </div>
