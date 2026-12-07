@@ -39,6 +39,10 @@ export default async function Home() {
   // then ALL descriptive / SEO link text at the very bottom (SeoLinks) — never between the sections.
   return (
     <>
+      {/* The hero is an admin campaign image with no text heading, so the homepage had no <h1> — a
+          SEO/a11y gap on the site's highest-traffic page. A visually-hidden h1 gives the document its
+          single top-level heading (brand + value) without altering the hero's visual design. */}
+      <h1 className="sr-only">AKT Tools — mobile &amp; laptop repair tools and genuine spare parts</h1>
       <HeroBanner hero={view.hero} />
       {/* "Order again" (the New App's Buy-again section: the customer's paid history + View-all) renders
           right AFTER New Arrivals, inside the shelves. Signed-in only; nothing for guests/empty. */}
