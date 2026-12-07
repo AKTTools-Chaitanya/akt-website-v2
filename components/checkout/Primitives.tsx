@@ -42,6 +42,7 @@ export function StickyBar({
   amountLabel,
   amount,
   note,
+  navOffset,
 }: {
   primaryLabel: string;
   onPrimary?: () => void;
@@ -51,6 +52,9 @@ export function StickyBar({
   amountLabel?: string;
   amount?: string;
   note?: string;
+  /** Raise the bar above the mobile bottom tab-bar (h-14 + safe-area) on routes where that nav is
+   *  visible (e.g. /cart). Omit on routes where BottomNav is hidden (e.g. /checkout) so it sits flush. */
+  navOffset?: boolean;
 }) {
   const cta = (
     <button
@@ -64,7 +68,13 @@ export function StickyBar({
     </button>
   );
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-surface-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
+    <div
+      className={`fixed inset-x-0 z-40 border-t border-surface-border bg-surface/95 backdrop-blur sm:hidden ${
+        navOffset
+          ? 'bottom-[calc(3.5rem+env(safe-area-inset-bottom))]' // sit above the 56px BottomNav + its safe-area
+          : 'bottom-0 pb-[env(safe-area-inset-bottom)]'
+      }`}
+    >
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <div className="min-w-0">
           {amount ? (
