@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { config } from './config';
+import { AUTH_NOTICE_COOKIE, AUTH_NOTICE_MAX_AGE, type AuthNoticeReason } from './auth-notice';
 
 /**
  * Auth bridge: V2 reuses the existing app OTP login. On verify, the shared react-api returns an
@@ -37,4 +38,24 @@ export function clearAuthToken() {
 
 export function isLoggedIn(): boolean {
   return Boolean(getAuthToken());
+}
+
+/**
+ * Set the login-modal "reason" notice (L3). A readable (NON-httpOnly) short-lived cookie — the client
+ * modal reads and clears it. Called server-side only: resolveSession sets 'expired' when it clears a
+ * dead token; the account-deletion teardown (Phase 3) will set 'deleted'. Not a security cookie: it
+ * carries no identity, only which message to show. Must be written from a route handler / action.
+ */
+export function setAuthNotice(reason: AuthNoticeReason) {
+  cookies().set(AUTH_NOTICE_COOKIE, reason, {
+    httpOnly: false, // the client login modal reads it
+    secure: config.cookieSecure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: AUTH_NOTICE_MAX_AGE,
+  });
+}
+
+export function clearAuthNotice() {
+  cookies().delete(AUTH_NOTICE_COOKIE);
 }

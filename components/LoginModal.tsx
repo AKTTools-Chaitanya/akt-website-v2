@@ -5,6 +5,7 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { useCart } from '@/lib/cart';
 import { Sheet } from '@/components/ui/Sheet';
 import { formatSigninPhone } from '@/lib/login-success';
+import { readResumableEmailGate, rememberEmailGate, clearEmailGate } from '@/lib/email-gate';
 
 type Step = 'phone' | 'otp' | 'email' | 'success';
 
@@ -20,11 +21,14 @@ type Step = 'phone' | 'otp' | 'email' | 'success';
  * L1 is presentation + the success state only: the flow, endpoints, validation and raw-token contract
  * are unchanged. The layout is responsive in three tiers — a two-panel modal at >=1024px (brand /
  * illustration panel + form), a compact single-panel fallback at 768-1023px, and the existing
- * single-column sheet below 768px. Six-cell OTP, WebOTP, server-driven resend and the deleted /
- * expired / email-resume messages are deferred to L2/L3.
+ * single-column sheet below 768px. Six-cell OTP, WebOTP and server-driven resend are deferred to L2.
+ *
+ * L3 adds here: the signed-out reason notices (session-expired / account-deleted, from `reason`), and
+ * email-gate resume — a new customer who abandoned the email step resumes straight to it within the
+ * server's hold window, never re-sending an OTP (see lib/email-gate).
  */
 export function LoginModal() {
-  const { open, closeLogin } = useAuthModal();
+  const { open, closeLogin, reason, clearReason } = useAuthModal();
   const { refresh } = useCart();
 
   const [step, setStep] = useState<Step>('phone');
@@ -51,13 +55,20 @@ export function LoginModal() {
     }, 1000);
   }
 
-  // Reset when the modal closes.
+  // On open: resume to the email step when a verified-but-unfinished sign-up is still inside the
+  // server's hold window (L3 email-gate resume — never re-send an OTP); otherwise start at phone.
+  // On close: clear transient state and the one-shot signed-out reason.
   useEffect(() => {
-    if (!open) {
+    if (open) {
+      setErr(''); setBusy(false);
+      const gate = readResumableEmailGate();
+      if (gate) { setPhone(gate.phone); setStep('email'); } else { setStep('phone'); }
+    } else {
       setStep('phone'); setOtp(''); setEmail(''); setErr(''); setBusy(false); setResendIn(0);
       if (timer.current) { clearInterval(timer.current); timer.current = null; }
+      clearReason();
     }
-  }, [open]);
+  }, [open, clearReason]);
 
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
@@ -84,6 +95,7 @@ export function LoginModal() {
    *  then show the success confirmation. The refresh is awaited so the page behind is already
    *  signed-in by the time we close. */
   async function finishSignedIn() {
+    clearEmailGate(); // the sign-up completed — forget the resumable email-gate
     await refresh();
     setStep('success');
   }
@@ -122,7 +134,8 @@ export function LoginModal() {
     setBusy(true);
     try {
       const { r, j } = await post('/api/auth/verify-otp', { phone: cleanPhone(), otp });
-      if (r.ok && j.ok && j.email_required) { setStep('email'); return; } // new customer → collect email
+      // new customer → collect email; remember it so a reopen resumes here (no fresh OTP) within the window
+      if (r.ok && j.ok && j.email_required) { rememberEmailGate(cleanPhone()); setStep('email'); return; }
       if (!r.ok || !j.ok) { setErr(j.message || 'Incorrect OTP. Please try again.'); return; }
       await finishSignedIn(); // guest → server + backend-merged cart, then confirm
     } catch { setErr('Network error. Please try again.'); }
@@ -229,6 +242,20 @@ export function LoginModal() {
             </>
           ) : null}
 
+          {/* L3 signed-out reason — shown once on the sign-in step. Expired is an alert; deleted is a
+              calm statement (the number still works, so signing in starts a fresh account). */}
+          {step === 'phone' && reason === 'expired' && (
+            <p role="alert" className="mt-3 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2.5 text-[13px] leading-snug text-danger md:text-left">
+              Your session has expired (you may have signed in on another device). Please sign in again.
+            </p>
+          )}
+          {step === 'phone' && reason === 'deleted' && (
+            <p role="status" className="mt-3 flex items-start gap-2 rounded-lg border border-surface-border bg-surface-alt px-3 py-2.5 text-[13px] leading-snug text-ink-soft md:text-left">
+              <svg className="mt-0.5 h-4 w-4 flex-none text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 11v4M12 8h.01" /></svg>
+              <span>Your account has been deleted. You can still sign in with this number, but it will create a new, empty account — the deleted one cannot be recovered.</span>
+            </p>
+          )}
+
           {step === 'phone' && (
             <form onSubmit={sendOtp} className="mt-5 space-y-3">
               <div className="flex items-center rounded-lg border border-surface-border focus-within:border-brand">
@@ -294,6 +321,10 @@ export function LoginModal() {
               {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
               <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
                 {busy ? 'Finishing…' : 'Finish sign-in'}
+              </button>
+              {/* Escape hatch from a resumed email step: drop the gate and start over with a new number. */}
+              <button type="button" onClick={() => { clearEmailGate(); setEmail(''); setErr(''); setStep('phone'); }} disabled={busy} className="w-full py-1 text-[13px] text-ink-muted hover:text-ink disabled:opacity-60">
+                Use a different number
               </button>
             </form>
           )}
