@@ -6,6 +6,7 @@ import { SearchAutocomplete } from './SearchAutocomplete';
 import { SmartTopNav } from './SmartTopNav';
 import { MobileTopBar } from './MobileTopBar';
 import { MobileSearchSlot } from './MobileSearchSlot';
+import { HeaderHeightVar } from './HeaderHeightVar';
 
 /**
  * Header.
@@ -18,6 +19,7 @@ import { MobileSearchSlot } from './MobileSearchSlot';
 export function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-surface-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85">
+      <HeaderHeightVar />
       {/* Desktop row */}
       <div className="container-x hidden items-center gap-3 py-3 sm:flex sm:gap-5">
         <Link href="/" className="shrink-0" aria-label="AKTTOOLS home">

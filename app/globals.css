@@ -4,10 +4,17 @@
 
 :root {
   --container: 1280px;
+  /* Live height of the sticky site header, kept current by <HeaderHeightVar> (ResizeObserver).
+     Drives the listing sticky-filter offset and scroll-padding so nothing is hard-coded to a
+     header height that the mobile-chrome work has since changed. Fallback ≈ the mobile browse
+     header (app bar + search pill) for the first paint before hydration. */
+  --app-header-h: 116px;
 }
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* Anchored/keyboard-focus scrolls land below the sticky header rather than under it. */
+  scroll-padding-top: var(--app-header-h, 116px);
 }
 
 /* NOTE: `scroll-behavior: smooth` is deliberately NOT set globally. On html it makes Next's App
