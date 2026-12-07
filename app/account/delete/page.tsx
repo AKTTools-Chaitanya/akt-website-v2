@@ -12,6 +12,8 @@ import {
   type DeletionRequestResult, type DeletionConfirmResult,
 } from '@/lib/account-deletion-domain';
 import { submitConfirmDeletion } from '@/lib/account-deletion-client';
+import { runAccountDeletionTeardown, markAccountDeleted, readAccountDeleted } from '@/lib/account-deletion-teardown';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 
 /**
  * Delete account — G3.7 Phase 1 + 2 + 3. Mirrors the New App DeleteAccountScreen:
@@ -74,11 +76,27 @@ export default function DeleteAccountPage() {
     setDeletedRef(finalRef);
     setCompleted(true);
     setView('done');
+    // Persist the completion so a refresh or a hard Back/Forward re-shows it — never authed content
+    // or a misleading sign-in prompt (req 6/7). Written only here, after a confirmed deletion.
+    markAccountDeleted(finalRef);
     if (toreDown.current) return;
     toreDown.current = true;
-    try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' } }); } catch { /* best-effort */ }
-    try { await refresh(); } catch { /* best-effort */ }
+    // logout (clears the auth cookie + checkout identity) then flip the cart to guest — best-effort,
+    // order-fixed; the backend already revoked the token so a failed leg self-heals (req 1/2/8).
+    await runAccountDeletionTeardown({
+      logout: () => fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' } }),
+      refreshCart: refresh,
+    });
   }, [refresh]);
+
+  // Re-assert the completion screen from the marker on mount (refresh) and on a bfcache Back/Forward
+  // restore, so a revoked session is never revealed as the authed flow or a "sign in" card (req 6/7).
+  const restoreCompletion = useCallback(() => {
+    const mark = readAccountDeleted();
+    if (mark) { setDeletedRef(mark.ref); setCompleted(true); setView('done'); setLoad('ready'); }
+  }, []);
+  useEffect(() => { restoreCompletion(); }, [restoreCompletion]);
+  useRevalidateOnRestore(restoreCompletion);
 
   // Request an OTP — only on an explicit Continue / Resend, never on mount.
   const requestOtp = useCallback(async () => {

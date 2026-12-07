@@ -9,6 +9,7 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { formatINR } from '@/lib/price';
 import type { OrderSummary } from '@/lib/orders-api';
 import { StatusBadge } from '@/components/account/StatusBadge';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 
 /**
  * My Orders — the signed-in customer's past orders (api-my-orders via /api/orders), newest first,
@@ -57,6 +58,10 @@ export default function OrdersPage() {
     if (mode === 'server') void load();
     else setState('guest');
   }, [ready, mode, load]);
+
+  // bfcache Back/Forward restores frozen state without re-mounting; re-fetch so a revoked session
+  // re-gates (a 401 → guest) instead of showing restored authed orders (G3.7 Phase 3, req 6).
+  useRevalidateOnRestore(() => { void load(); });
 
   const doReorder = async (id: string) => {
     setBusyId(id);
