@@ -75,7 +75,7 @@ export function CatalogView({
       {/* MOBILE: the filter row is PINNED full-width right below the sticky header (like the app), so
           it stays put while the grid scrolls. Desktop keeps its filter row inside the results column. */}
       <FilterBar
-        className="sticky top-[124px] z-30 -mx-4 border-b border-surface-border bg-surface/95 px-4 py-2 backdrop-blur sm:hidden"
+        className="sticky top-[var(--app-header-h,116px)] z-30 -mx-4 border-b border-surface-border bg-surface/95 px-4 py-2 backdrop-blur sm:hidden"
         basePath={basePath}
         params={params}
         brandEntries={brandEntries}
