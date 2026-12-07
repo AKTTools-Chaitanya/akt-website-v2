@@ -13,6 +13,7 @@ export const metadata: Metadata = buildMetadata({
     'Buy genuine mobile and laptop repair tools and spare parts at AKTTOOLS (Akinfo Tools) — microscopes, soldering and rework stations, OCA and screen machines, power supplies and more, from Mechanic, Sunshine, RELIFE, 2UUL and Quick. GST invoice, all-inclusive pricing, dispatched across India.',
   path: '/',
 });
+import { HomeSearch } from '@/components/HomeSearch';
 import { HomeSections } from '@/components/HomeSections';
 import { BuyAgain } from '@/components/BuyAgain';
 import { RecentlyViewed } from '@/components/RecentlyViewed';
@@ -43,6 +44,9 @@ export default async function Home() {
           SEO/a11y gap on the site's highest-traffic page. A visually-hidden h1 gives the document its
           single top-level heading (brand + value) without altering the hero's visual design. */}
       <h1 className="sr-only">AKT Tools — mobile &amp; laptop repair tools and genuine spare parts</h1>
+      {/* Home's in-content search (mobile) — mirrors the New App's HomeSearch block. The mobile header
+          carries no search on Home (lib/chrome), so this is the single, prominent Home search control. */}
+      <HomeSearch />
       <HeroBanner hero={view.hero} />
       {/* "Order again" (the New App's Buy-again section: the customer's paid history + View-all) renders
           right AFTER New Arrivals, inside the shelves. Signed-in only; nothing for guests/empty. */}

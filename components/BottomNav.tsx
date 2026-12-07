@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCart } from '@/lib/cart';
+import { chromeFor } from '@/lib/chrome';
 
 /** Mobile-only bottom tab bar — mirrors the New App (Home · Explore · Categories · Cart · Account). */
 const ITEMS = [
@@ -13,9 +14,6 @@ const ITEMS = [
   { href: '/account', label: 'Account', icon: 'user' },
 ] as const;
 
-// Hidden during the checkout funnel — a focused flow with no exit ramps.
-const HIDE_ON = ['/checkout'];
-
 function isActive(path: string, href: string) {
   return href === '/' ? path === '/' : path === href || path.startsWith(href + '/');
 }
@@ -23,7 +21,9 @@ function isActive(path: string, href: string) {
 export function BottomNav() {
   const pathname = usePathname();
   const { count } = useCart();
-  if (HIDE_ON.some((p) => pathname === p || pathname.startsWith(p + '/'))) return null;
+  // Visibility is centralised in lib/chrome: hidden on focused flows (checkout, orders, account tasks,
+  // support), shown on browsing + tab roots — matching the New App's per-screen `bottomNav` decisions.
+  if (!chromeFor(pathname).bottomNav) return null;
   return (
     <nav
       aria-label="Primary"

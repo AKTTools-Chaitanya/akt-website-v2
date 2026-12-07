@@ -16,7 +16,7 @@ interface Suggestion {
  * to the thin `/api/search/suggest` BFF (shared `api-app-search` term index) and shows a dropdown.
  * A failed/empty suggest yields no dropdown — the field still searches. Keyboard: ↑/↓/Enter/Esc.
  */
-export function SearchAutocomplete({ initialQuery = '' }: { initialQuery?: string }) {
+export function SearchAutocomplete({ initialQuery = '', autoFocus = false }: { initialQuery?: string; autoFocus?: boolean }) {
   const router = useRouter();
   const [q, setQ] = useState(initialQuery);
   const [items, setItems] = useState<Suggestion[]>([]);
@@ -103,6 +103,7 @@ export function SearchAutocomplete({ initialQuery = '' }: { initialQuery?: strin
             name="q"
             type="search"
             autoComplete="off"
+            autoFocus={autoFocus}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onKeyDown}

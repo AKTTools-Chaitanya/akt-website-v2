@@ -5,6 +5,7 @@ import { AccountButton } from './AccountButton';
 import { SearchAutocomplete } from './SearchAutocomplete';
 import { SmartTopNav } from './SmartTopNav';
 import { MobileTopBar } from './MobileTopBar';
+import { MobileSearchSlot } from './MobileSearchSlot';
 
 /**
  * Header.
@@ -39,9 +40,10 @@ export function Header() {
         <MobileTopBar />
       </div>
 
-      {/* Mobile search — same pinned search, full-width row. */}
-      <div className="container-x pb-3 sm:hidden">
-        <SearchAutocomplete />
+      {/* Mobile search — contextual per route (lib/chrome): the live input on /search, a tappable pill
+          on browse screens, an icon on PDP (in the top bar), and nothing on Home/cart/checkout/account. */}
+      <div className="sm:hidden">
+        <MobileSearchSlot />
       </div>
 
       {/* Desktop smart top nav (hides the current page's own link). Mobile uses the bottom tab bar. */}
