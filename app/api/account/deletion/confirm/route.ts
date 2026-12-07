@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { validatedSession } from '@/lib/session';
 import { confirmAccountDeletion, DeletionUnavailableError } from '@/lib/account-deletion-api';
 import { parse, accountDeletionConfirmBody } from '@/lib/validate';
+import { setAuthNotice } from '@/lib/auth';
 
 /**
  * POST /api/account/deletion/confirm (G3.7 Phase 2) — verify the OTP for a prior deletion request and,
@@ -27,6 +28,12 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await confirmAccountDeletion(session.token, { ref: parsed.value.deletion_ref, otp: parsed.value.otp });
+    // L3: the ONLY place a genuine, backend-confirmed deletion is known server-side. Raise the one-shot
+    // 'deleted' login notice so the next sign-in explains the account is gone (the completion screen +
+    // the client-driven logout teardown are unchanged). Never set for bad_code / blocked / restart, nor
+    // on a transport/unmodelled fault (that throws below and never reaches here) — so an OTP failure,
+    // eligibility block, incomplete deletion or network error can never produce the deleted notice.
+    if (result.kind === 'deleted') setAuthNotice('deleted');
     return NextResponse.json({ ok: true, data: result }, { headers: NO_STORE });
   } catch (err) {
     if (err instanceof DeletionUnavailableError) return NextResponse.json({ ok: false, code: 'deletion_unavailable', message: err.message }, { status: 502, headers: NO_STORE });
