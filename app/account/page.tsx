@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 
 interface SessionUser { id: number; name: string; email: string; phone: string }
 
@@ -64,6 +65,16 @@ export default function AccountPage() {
     })();
     return () => { alive = false; };
   }, [ready, mode]);
+
+  // A cross-document Back/Forward restores this page from the bfcache with frozen React state and no
+  // re-mount. Re-check the LIVE session against the server (cookie) so a signed-out or deleted customer
+  // can never see restored authenticated content (G3.7 Phase 3, req 6).
+  useRevalidateOnRestore(() => {
+    fetch('/api/auth/session', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => { if (!j?.authenticated) { setState('guest'); setUser(null); } })
+      .catch(() => { setState('guest'); setUser(null); });
+  });
 
   async function logout() {
     setBusy(true);
