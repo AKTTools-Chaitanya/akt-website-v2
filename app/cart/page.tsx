@@ -48,7 +48,7 @@ export default function CartPage() {
   const savings = t && t.savings_paise > 0 ? t.savings_paise / 100 : 0;
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-28 pt-5 sm:pb-10">
+    <div className="mx-auto max-w-5xl px-4 pb-36 pt-5 sm:pb-10">
       <div className="mb-4 flex items-baseline gap-2">
         <h1 className="text-lg font-semibold text-ink">Cart</h1>
         <span className="text-sm text-ink-muted">· {summary?.count ?? items.length} item{(summary?.count ?? items.length) > 1 ? 's' : ''}</span>
@@ -168,6 +168,7 @@ export default function CartPage() {
         amount={inr(grand)}
         amountLabel="To pay"
         note={savings > 0 ? `Saving ${inr(savings)}` : mode === 'guest' ? 'Sign in at checkout' : undefined}
+        navOffset /* /cart shows the BottomNav — keep the checkout bar above it (F1) */
       />
       {syncing && <span className="sr-only" aria-live="polite">Updating cart</span>}
     </div>
