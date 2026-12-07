@@ -3,7 +3,7 @@ import { ProductGrid } from './ProductGrid';
 import { Pagination } from './Pagination';
 import { SortSelect } from './SortSelect';
 import { FilterBar } from './FilterBar';
-import { SubcategoryRail } from './SubcategoryRail';
+import { SubcategoryRail, SubcategoryChips } from './SubcategoryRail';
 import { SetMobileTitle } from '@/lib/mobile-header';
 import { catalogHref, CLEARED_FILTERS, type CatalogParams } from '@/lib/query';
 import type { SearchResult } from '@/lib/search';
@@ -85,15 +85,16 @@ export function CatalogView({
         filtersActive={filtersActive}
       />
 
-      <div className={`mt-4 sm:mt-5 ${subNav ? 'grid grid-cols-[84px_1fr] gap-3 lg:grid-cols-[260px_1fr] lg:gap-8' : ''}`}>
-        {/* Left column at EVERY width: the established AKT subcategory rail (the app's own left rail).
-            Mobile = a narrow vertical rail; desktop (≥lg) = a single-column list (one per row). The
-            rail is PINNED and independently scrollable at all widths — it stays beside the grid and
-            scrolls on its own (like the New App), rather than scrolling away with the page. The sticky
-            top clears the header + (on mobile) the pinned filter bar; max-height leaves room for the
-            fixed bottom tab bar on mobile. */}
+      {/* Mobile/tablet (<lg): a horizontal subcategory chip strip ABOVE a full-width grid, so product
+          cards get the whole width (readable names/prices) instead of sharing it with a left rail. */}
+      {subNav && <SubcategoryChips subNav={subNav} className="mt-3 lg:hidden" />}
+
+      <div className={`mt-4 sm:mt-5 ${subNav ? 'lg:grid lg:grid-cols-[260px_1fr] lg:gap-8' : ''}`}>
+        {/* Desktop (≥lg) only: the established AKT subcategory image rail — a single-column list beside
+            the grid, pinned and independently scrollable (like the New App). Hidden on mobile/tablet,
+            where the chip strip above replaces it so the grid is never squeezed. */}
         {subNav && (
-          <aside className="scrollbar-hide sticky top-[176px] z-20 self-start max-h-[calc(100dvh-15rem)] overflow-y-auto lg:top-[128px] lg:max-h-[calc(100vh-9rem)]">
+          <aside className="scrollbar-hide hidden self-start lg:sticky lg:top-[128px] lg:block lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto">
             <SubcategoryRail subNav={subNav} />
           </aside>
         )}

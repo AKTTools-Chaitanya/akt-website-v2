@@ -60,6 +60,33 @@ const PLATE =
   "flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg bg-surface-alt lg:aspect-auto lg:h-10 lg:w-10 lg:shrink-0";
 const LABEL = "line-clamp-2 text-[10.5px] leading-[13px] lg:flex-1 lg:text-[13px] lg:leading-tight";
 
+/**
+ * Mobile/tablet subcategory selector (<lg): a single horizontally-scrollable row of chips ("All" +
+ * each subcategory), the current one tinted. This replaces the narrow 84px left image-rail on phones
+ * (which squeezed the product grid into two cramped, truncated columns) — the grid now gets the full
+ * width. The established left image-rail is kept for desktop (≥lg) via <SubcategoryRail> below.
+ * Same authoritative data, ordering and canonical scat_id destinations as the rail.
+ */
+export function SubcategoryChips({ subNav, className = '' }: { subNav: SubNav; className?: string }) {
+  const allActive = !subNav.activeSlug;
+  const chip = (on: boolean) =>
+    `inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition ${
+      on ? 'border-brand bg-brand/10 text-brand-700' : 'border-surface-border bg-surface text-ink-soft active:bg-surface-alt'
+    }`;
+  return (
+    <nav aria-label={`${subNav.categoryName} subcategories`} className={`scrollbar-hide -mx-4 flex items-center gap-2 overflow-x-auto px-4 ${className}`}>
+      <Link href={subNav.allHref} aria-current={allActive ? 'page' : undefined} className={chip(allActive)}>
+        All
+      </Link>
+      {subNav.items.map((s) => (
+        <Link key={s.slug} href={s.href} aria-current={s.slug === subNav.activeSlug ? 'page' : undefined} className={chip(s.slug === subNav.activeSlug)}>
+          {s.name}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 export function SubcategoryRail({ subNav }: { subNav: SubNav }) {
   const allActive = !subNav.activeSlug;
   return (
