@@ -1,4 +1,5 @@
 import { config } from './config';
+import { RESEND_AFTER_SEC, parseResendCooldownSec } from './otp';
 
 /**
  * Central server-side authentication client over the EXISTING shared New-App "react-api".
@@ -102,20 +103,33 @@ export interface OtpSendResult {
   ok: boolean;
   message?: string;
   networkError?: boolean;
+  /** On success: seconds before resend is offered (L2). Derived from the server's cooldown rules. */
+  resendAfterSec?: number;
+  /** On a server throttle ("Please wait N seconds…"): the seconds the server demands — it WINS. */
+  retryAfterSec?: number;
+}
+
+/**
+ * Map an OTP send/resend reply to the client result. The backend returns no cooldown field, so on
+ * success we surface the parity default (RESEND_AFTER_SEC, from the 30 s controller + 60 s rate-limit
+ * rules); on a throttle we parse the exact seconds out of the server's own message so it wins.
+ */
+export function toOtpSendResult(j: RawJson | { __networkError: true }): OtpSendResult {
+  if (isNetErr(j)) return { ok: false, networkError: true, message: 'Network error. Please try again.' };
+  if (j.status === true) return { ok: true, resendAfterSec: RESEND_AFTER_SEC };
+  const message = str(j.message) || undefined;
+  const retryAfterSec = parseResendCooldownSec(message);
+  return { ok: false, message, ...(retryAfterSec != null ? { retryAfterSec } : {}) };
 }
 
 /** api-mobile-login — send an OTP. NEVER surfaces `customer_email` (account-enumeration oracle). */
 export async function requestOtp(phone: string): Promise<OtpSendResult> {
-  const j = await post('api-mobile-login', { phone });
-  if (isNetErr(j)) return { ok: false, networkError: true, message: 'Network error. Please try again.' };
-  return { ok: j.status === true, message: str(j.message) || undefined };
+  return toOtpSendResult(await post('api-mobile-login', { phone }));
 }
 
 /** api-resend-otp — resend an OTP (same throttle contract as send). */
 export async function resendOtp(phone: string): Promise<OtpSendResult> {
-  const j = await post('api-resend-otp', { phone });
-  if (isNetErr(j)) return { ok: false, networkError: true, message: 'Network error. Please try again.' };
-  return { ok: j.status === true, message: str(j.message) || undefined };
+  return toOtpSendResult(await post('api-resend-otp', { phone }));
 }
 
 /* ------------------------------------- Verify ------------------------------------- */
@@ -154,15 +168,29 @@ export async function completeEmail(phone: string, email: string, deviceId: stri
 /* --------------------------------- Profile / logout --------------------------------- */
 
 /**
+ * The outcome of validating a token against api-get-profile. A DEAD token ('invalid') must be cleared
+ * and surfaced as "session expired"; a transport/backend fault ('network') must NOT — an ordinary
+ * blip is not an expiry, so the session is kept and the next read reconciles.
+ */
+export type ProfileResult =
+  | { ok: true; user: AuthUser }
+  | { ok: false; reason: 'invalid' | 'network' };
+
+/** Pure classifier of the api-get-profile reply, split out so the invalid/network distinction is unit-tested. */
+export function toProfileResult(j: RawJson | { __networkError: true }): ProfileResult {
+  if (isNetErr(j)) return { ok: false, reason: 'network' };
+  const user = j.status === true ? pickUser(j.user) : undefined;
+  return user ? { ok: true, user } : { ok: false, reason: 'invalid' };
+}
+
+/**
  * api-get-profile — validates the session and returns the token OWNER's profile. `user_id` is
  * required by backend validation but IGNORED (AKT-IDOR binds to the token), so we send a harmless
- * placeholder. Returns null when the token is not valid (so a stale cookie can be cleared).
+ * placeholder. Returns a discriminated result (never throws) so a dead token is distinguished from a
+ * transient network fault.
  */
-export async function getProfile(token: string): Promise<AuthUser | null> {
-  const j = await post('api-get-profile', { user_id: '0' }, token);
-  if (isNetErr(j)) return null;
-  if (j.status === true && j.user) return pickUser(j.user) ?? null;
-  return null;
+export async function getProfile(token: string): Promise<ProfileResult> {
+  return toProfileResult(await post('api-get-profile', { user_id: '0' }, token));
 }
 
 /** api-logout — the backend blanks the stored token (server-side invalidation). Best-effort. */

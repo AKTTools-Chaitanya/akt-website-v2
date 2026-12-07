@@ -16,11 +16,13 @@ export async function POST(req: Request) {
 
   const r = await requestOtp(v.value.phone);
   if (!r.ok) {
-    // Surfaces the backend's own throttle message ("Please wait 30 seconds…") without leaking identity.
+    // Surfaces the backend's own throttle message ("Please wait N seconds…") and the seconds it demands
+    // (retryAfterSec) — so the client countdown reflects the server, not an assumed value. No identity leak.
     return NextResponse.json(
-      { ok: false, message: r.message || 'Could not send OTP. Please try again.' },
+      { ok: false, message: r.message || 'Could not send OTP. Please try again.', ...(r.retryAfterSec != null ? { retryAfterSec: r.retryAfterSec } : {}) },
       { status: r.networkError ? 502 : 400, headers: NO_STORE },
     );
   }
-  return NextResponse.json({ ok: true }, { status: 200, headers: NO_STORE });
+  // resendAfterSec drives the client's resend countdown (L2) — derived from the backend's cooldown rules.
+  return NextResponse.json({ ok: true, resendAfterSec: r.resendAfterSec }, { status: 200, headers: NO_STORE });
 }
