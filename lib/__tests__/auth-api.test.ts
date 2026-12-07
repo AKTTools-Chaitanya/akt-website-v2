@@ -65,6 +65,25 @@ describe('auth-api — OTP send/resend', () => {
     expect(r.message).toMatch(/30 seconds/);
   });
 
+  it('L2: a successful send/resend carries the derived resend cooldown (60s), no hardcoded value', async () => {
+    stubFetch({ status: true, message: 'OTP sent' });
+    await expect(requestOtp('9000000199')).resolves.toMatchObject({ ok: true, resendAfterSec: 60 });
+    stubFetch({ status: true, message: 'OTP sent' });
+    await expect(resendOtp('9000000199')).resolves.toMatchObject({ ok: true, resendAfterSec: 60 });
+  });
+
+  it('L2: a server throttle surfaces retryAfterSec parsed from the message (server wins)', async () => {
+    stubFetch({ status: false, message: 'Please wait 42 seconds before requesting another OTP.' });
+    await expect(resendOtp('9000000199')).resolves.toMatchObject({ ok: false, retryAfterSec: 42 });
+  });
+
+  it('L2: a non-throttle failure carries NO retryAfterSec', async () => {
+    stubFetch({ status: false, message: 'User is not valid.' });
+    const r = await resendOtp('9000000199');
+    expect(r.ok).toBe(false);
+    expect(r.retryAfterSec).toBeUndefined();
+  });
+
   it('network failure → { ok:false, networkError:true }, never a thrown error', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNRESET'); }));
     const r = await requestOtp('9000000199');

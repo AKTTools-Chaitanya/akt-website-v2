@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuthModal } from '@/lib/auth-modal';
 import { useCart } from '@/lib/cart';
 import { Sheet } from '@/components/ui/Sheet';
+import { OtpInput } from '@/components/OtpInput';
+import { useWebOtp } from '@/lib/useWebOtp';
+import { OTP_LENGTH, RESEND_AFTER_SEC, sanitizeOtp, shouldSubmitOtp } from '@/lib/otp';
 import { formatSigninPhone } from '@/lib/login-success';
 import { readResumableEmailGate, rememberEmailGate, clearEmailGate } from '@/lib/email-gate';
 
@@ -18,10 +21,15 @@ type Step = 'phone' | 'otp' | 'email' | 'success';
  * (rate limit, cooldown, expiry, attempt cap, single-use) is enforced by the backend — the client
  * adds none.
  *
- * L1 is presentation + the success state only: the flow, endpoints, validation and raw-token contract
- * are unchanged. The layout is responsive in three tiers — a two-panel modal at >=1024px (brand /
- * illustration panel + form), a compact single-panel fallback at 768-1023px, and the existing
- * single-column sheet below 768px. Six-cell OTP, WebOTP and server-driven resend are deferred to L2.
+ * L1 is presentation + the success state: the flow, endpoints and raw-token contract are unchanged.
+ * The layout is responsive in three tiers — a two-panel modal at >=1024px (brand / illustration panel
+ * + form), a compact single-panel fallback at 768-1023px, and the single-column sheet below 768px.
+ *
+ * L2 adds here: six individually visible OTP cells (components/OtpInput), WebOTP auto-read as
+ * progressive enhancement (lib/useWebOtp) that fills the cells and auto-verifies, a duplicate-safe
+ * single verification path (inFlight/lastSubmitted, shouldSubmitOtp), and a resend countdown driven by
+ * the backend's cooldown (resendAfterSec on success, retryAfterSec when the server throttles) — never a
+ * hardcoded value. Manual entry + full-code paste always work; WebOTP is best-effort and never blocks.
  *
  * L3 adds here: the signed-out reason notices (session-expired / account-deleted, from `reason`), and
  * email-gate resume — a new customer who abandoned the email step resumes straight to it within the
@@ -37,22 +45,35 @@ export function LoginModal() {
   const [email, setEmail] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [resendIn, setResendIn] = useState(0); // seconds until resend is allowed (backend 30s cooldown)
+  const [resendIn, setResendIn] = useState(0); // seconds until resend is allowed (backend-driven, L2)
+  const [rearmKey, setRearmKey] = useState(0); // bump to re-arm WebOTP for a re-sent SMS
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const deadline = useRef(0);                  // absolute resend deadline (robust to a backgrounded tab)
+  const inFlight = useRef(false);              // ONE complete OTP → ONE verify request, whatever fires it
+  const lastSubmitted = useRef<string | null>(null);
+  const lastRetryable = useRef(false);         // a transport/server failure lets the same code be retried
   const closeRef = useRef(closeLogin);
   closeRef.current = closeLogin;
 
   const cleanPhone = () => phone.replace(/\D+/g, '').slice(-10);
 
-  function startCooldown(secs = 30) {
-    setResendIn(secs);
-    if (timer.current) clearInterval(timer.current);
+  // Deadline-based so a backgrounded tab cannot stretch or freeze the countdown. `secs` is always the
+  // backend's number (resendAfterSec on success, retryAfterSec on a throttle) — never a client default.
+  function startCooldown(secs: number) {
+    const s = Math.max(0, Math.floor(secs || 0));
+    deadline.current = Date.now() + s * 1000;
+    setResendIn(s);
+    if (timer.current) { clearInterval(timer.current); timer.current = null; }
+    if (s <= 0) return;
     timer.current = setInterval(() => {
-      setResendIn((s) => {
-        if (s <= 1 && timer.current) { clearInterval(timer.current); timer.current = null; return 0; }
-        return s - 1;
-      });
+      const left = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
+      setResendIn(left);
+      if (left <= 0 && timer.current) { clearInterval(timer.current); timer.current = null; }
     }, 1000);
+  }
+
+  function resetOtpState() {
+    setOtp(''); lastSubmitted.current = null; lastRetryable.current = false;
   }
 
   // On open: resume to the email step when a verified-but-unfinished sign-up is still inside the
@@ -65,6 +86,7 @@ export function LoginModal() {
       if (gate) { setPhone(gate.phone); setStep('email'); } else { setStep('phone'); }
     } else {
       setStep('phone'); setOtp(''); setEmail(''); setErr(''); setBusy(false); setResendIn(0);
+      lastSubmitted.current = null; lastRetryable.current = false; inFlight.current = false; deadline.current = 0;
       if (timer.current) { clearInterval(timer.current); timer.current = null; }
       clearReason();
     }
@@ -81,6 +103,15 @@ export function LoginModal() {
     const t = setTimeout(() => closeRef.current(), 1800);
     return () => clearTimeout(t);
   }, [step]);
+
+  // WebOTP auto-read (L2): armed only on the OTP step and while not verifying. It fills the cells; the
+  // OtpInput's once-per-value onComplete then auto-verifies. Re-armed on resend (rearmKey); aborted on
+  // close, number change, success, verify or unmount (enabled flips false / the hook tears down).
+  const { supported: webOtpSupported } = useWebOtp({
+    enabled: step === 'otp' && !busy,
+    rearmKey,
+    onCode: (code) => { setOtp(code); setErr(''); },
+  });
 
   async function post(path: string, body: Record<string, string>) {
     const r = await fetch(path, {
@@ -108,38 +139,69 @@ export function LoginModal() {
     setBusy(true);
     try {
       const { r, j } = await post('/api/auth/send-otp', { phone: clean });
-      if (!r.ok || !j.ok) { setErr(j.message || 'Could not send OTP. Please try again.'); return; }
+      if (!r.ok || !j.ok) {
+        if (typeof j.retryAfterSec === 'number') startCooldown(j.retryAfterSec); // a server throttle wins
+        setErr(j.message || 'Could not send OTP. Please try again.');
+        return;
+      }
+      resetOtpState();
       setStep('otp');
-      startCooldown(30);
+      startCooldown(j.resendAfterSec ?? RESEND_AFTER_SEC);
     } catch { setErr('Network error. Please try again.'); }
     finally { setBusy(false); }
   }
 
   async function resend() {
-    if (resendIn > 0 || busy) return;
+    if (resendIn > 0 || busy) return; // duplicate-resend prevention (server cooldown stays authoritative)
     setErr('');
+    resetOtpState();
     setBusy(true);
     try {
       const { r, j } = await post('/api/auth/resend-otp', { phone: cleanPhone() });
-      if (!r.ok || !j.ok) { setErr(j.message || 'Could not resend OTP.'); return; }
-      startCooldown(30);
+      if (!r.ok || !j.ok) {
+        if (typeof j.retryAfterSec === 'number') startCooldown(j.retryAfterSec); // "Please wait N seconds" wins
+        setErr(j.message || 'Could not resend OTP.');
+        return;
+      }
+      startCooldown(j.resendAfterSec ?? RESEND_AFTER_SEC);
+      setRearmKey((k) => k + 1); // WebOTP is one-shot per request — listen again for the re-sent SMS
     } catch { setErr('Network error. Please try again.'); }
     finally { setBusy(false); }
   }
 
-  async function verify(e?: React.FormEvent) {
-    e?.preventDefault();
-    setErr('');
-    if (!/^\d{4,8}$/.test(otp)) { setErr('Enter the OTP sent to your phone.'); return; }
-    setBusy(true);
+  // The ONE verification path for every code source — typed, pasted, `one-time-code` autofill and
+  // WebOTP. inFlight + lastSubmitted (shouldSubmitOtp) guarantee one request per complete value and
+  // block a duplicate; a spent/wrong code (401) clears the cells, a transport/server blip (502/throw)
+  // keeps them so the same code may be retried.
+  async function submitOtp(code: string) {
+    const clean = sanitizeOtp(code);
+    if (!shouldSubmitOtp({ code: clean, inFlight: inFlight.current, lastSubmitted: lastSubmitted.current, lastWasRetryable: lastRetryable.current })) return;
+    inFlight.current = true; lastSubmitted.current = clean; lastRetryable.current = false;
+    setErr(''); setBusy(true);
     try {
-      const { r, j } = await post('/api/auth/verify-otp', { phone: cleanPhone(), otp });
+      const { r, j } = await post('/api/auth/verify-otp', { phone: cleanPhone(), otp: clean });
       // new customer → collect email; remember it so a reopen resumes here (no fresh OTP) within the window
       if (r.ok && j.ok && j.email_required) { rememberEmailGate(cleanPhone()); setStep('email'); return; }
-      if (!r.ok || !j.ok) { setErr(j.message || 'Incorrect OTP. Please try again.'); return; }
+      if (!r.ok || !j.ok) {
+        const retryable = r.status >= 500; // 502 transport/server → keep code; 401 wrong/expired → clear cells
+        lastRetryable.current = retryable;
+        if (!retryable) { setOtp(''); lastSubmitted.current = null; }
+        setErr(j.message || 'Incorrect OTP. Please try again.');
+        return;
+      }
       await finishSignedIn(); // guest → server + backend-merged cart, then confirm
-    } catch { setErr('Network error. Please try again.'); }
-    finally { setBusy(false); }
+    } catch {
+      lastRetryable.current = true; // a network throw is retryable with the same code
+      setErr('Network error. Please try again.');
+    } finally {
+      inFlight.current = false; setBusy(false);
+    }
+  }
+
+  function changeNumber() {
+    resetOtpState();
+    setErr('');
+    setStep('phone'); // leaving the OTP step flips WebOTP `enabled` false → the pending request aborts
   }
 
   async function completeEmail(e?: React.FormEvent) {
@@ -238,7 +300,7 @@ export function LoginModal() {
           {step !== 'success' ? (
             <>
               <h2 id="login-title" className="text-lg font-semibold text-ink md:text-center lg:text-left">{title}</h2>
-              <p className="mt-1 text-[13px] text-ink-muted md:text-center lg:text-left">{sub}</p>
+              <p id="login-sub" className="mt-1 text-[13px] text-ink-muted md:text-center lg:text-left">{sub}</p>
             </>
           ) : null}
 
@@ -286,20 +348,24 @@ export function LoginModal() {
           )}
 
           {step === 'otp' && (
-            <form onSubmit={verify} className="mt-5 space-y-3">
-              <input
-                autoFocus inputMode="numeric" value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D+/g, ''))}
-                aria-label="One-time code (OTP)"
-                placeholder="Enter OTP"
-                className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-center text-lg tracking-[0.3em] text-ink outline-none focus:border-brand"
+            <form onSubmit={(e) => { e.preventDefault(); submitOtp(otp); }} className="mt-5 space-y-3">
+              <OtpInput
+                value={otp}
+                onChange={(v) => { setOtp(v); if (err) setErr(''); }}
+                onComplete={submitOtp}
+                disabled={busy}
+                error={err || null}
+                autoFocus
+                describedBy="login-sub"
               />
-              {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
-              <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+              {webOtpSupported && otp.length === 0 && !err && (
+                <p role="status" className="text-[12px] text-ink-muted">Waiting for the SMS — the code fills in automatically.</p>
+              )}
+              <button type="submit" disabled={busy || otp.length !== OTP_LENGTH} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
                 {busy ? 'Verifying…' : 'Verify & continue'}
               </button>
               <div className="flex items-center justify-between text-[13px]">
-                <button type="button" onClick={() => { setStep('phone'); setErr(''); }} className="text-ink-muted hover:text-ink">
+                <button type="button" onClick={changeNumber} className="text-ink-muted hover:text-ink">
                   Change number
                 </button>
                 <button type="button" onClick={resend} disabled={resendIn > 0 || busy} className="text-brand disabled:text-ink-muted">

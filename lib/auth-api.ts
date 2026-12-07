@@ -1,4 +1,5 @@
 import { config } from './config';
+import { RESEND_AFTER_SEC, parseResendCooldownSec } from './otp';
 
 /**
  * Central server-side authentication client over the EXISTING shared New-App "react-api".
@@ -102,20 +103,33 @@ export interface OtpSendResult {
   ok: boolean;
   message?: string;
   networkError?: boolean;
+  /** On success: seconds before resend is offered (L2). Derived from the server's cooldown rules. */
+  resendAfterSec?: number;
+  /** On a server throttle ("Please wait N seconds…"): the seconds the server demands — it WINS. */
+  retryAfterSec?: number;
+}
+
+/**
+ * Map an OTP send/resend reply to the client result. The backend returns no cooldown field, so on
+ * success we surface the parity default (RESEND_AFTER_SEC, from the 30 s controller + 60 s rate-limit
+ * rules); on a throttle we parse the exact seconds out of the server's own message so it wins.
+ */
+export function toOtpSendResult(j: RawJson | { __networkError: true }): OtpSendResult {
+  if (isNetErr(j)) return { ok: false, networkError: true, message: 'Network error. Please try again.' };
+  if (j.status === true) return { ok: true, resendAfterSec: RESEND_AFTER_SEC };
+  const message = str(j.message) || undefined;
+  const retryAfterSec = parseResendCooldownSec(message);
+  return { ok: false, message, ...(retryAfterSec != null ? { retryAfterSec } : {}) };
 }
 
 /** api-mobile-login — send an OTP. NEVER surfaces `customer_email` (account-enumeration oracle). */
 export async function requestOtp(phone: string): Promise<OtpSendResult> {
-  const j = await post('api-mobile-login', { phone });
-  if (isNetErr(j)) return { ok: false, networkError: true, message: 'Network error. Please try again.' };
-  return { ok: j.status === true, message: str(j.message) || undefined };
+  return toOtpSendResult(await post('api-mobile-login', { phone }));
 }
 
 /** api-resend-otp — resend an OTP (same throttle contract as send). */
 export async function resendOtp(phone: string): Promise<OtpSendResult> {
-  const j = await post('api-resend-otp', { phone });
-  if (isNetErr(j)) return { ok: false, networkError: true, message: 'Network error. Please try again.' };
-  return { ok: j.status === true, message: str(j.message) || undefined };
+  return toOtpSendResult(await post('api-resend-otp', { phone }));
 }
 
 /* ------------------------------------- Verify ------------------------------------- */

@@ -13,9 +13,9 @@ export async function POST(req: Request) {
   const r = await resendOtp(v.value.phone);
   if (!r.ok) {
     return NextResponse.json(
-      { ok: false, message: r.message || 'Could not resend OTP. Please try again.' },
+      { ok: false, message: r.message || 'Could not resend OTP. Please try again.', ...(r.retryAfterSec != null ? { retryAfterSec: r.retryAfterSec } : {}) },
       { status: r.networkError ? 502 : 400, headers: NO_STORE },
     );
   }
-  return NextResponse.json({ ok: true }, { status: 200, headers: NO_STORE });
+  return NextResponse.json({ ok: true, resendAfterSec: r.resendAfterSec }, { status: 200, headers: NO_STORE });
 }
