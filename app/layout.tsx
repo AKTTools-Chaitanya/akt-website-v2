@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Lato } from 'next/font/google';
 import { config, org } from '@/lib/config';
 import { Header } from '@/components/Header';
@@ -23,6 +23,22 @@ const sans = Lato({ subsets: ['latin'], weight: ['400', '700', '900'], variable:
 const title = 'AKTTOOLS — Mobile, Laptop & Repair Tools';
 const description =
   'AKTTOOLS (Akinfo Tools) — genuine tools and spare parts for mobile, laptop and board-level repair. 24+ brands, GST invoice, same-day dispatch across India.';
+
+/**
+ * F2 — keyboard-aware bottom sheets. The shared `Sheet` primitive anchors the panel to the bottom of
+ * the LAYOUT viewport (`items-end`). Android Chrome's default (`resizes-visual`) overlays the on-screen
+ * keyboard WITHOUT shrinking the layout viewport, so a short bottom sheet (e.g. the login OTP sheet)
+ * and its submit button end up BEHIND the keyboard. `interactive-widget=resizes-content` makes the
+ * layout viewport shrink when the keyboard opens, so every bottom sheet (login, address, coupon,
+ * support filters) — and its CTA — stays above the keyboard. width/initialScale restate Next's
+ * defaults so adding this export does not change the base responsive meta.
+ * NOTE: iOS Safari ignores `interactive-widget`; that path must be validated on a real device.
+ */
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  interactiveWidget: 'resizes-content',
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(config.siteUrl),
