@@ -70,6 +70,9 @@ export const placeOrderBody = z.object({
   idempotency_key: z.string().trim().max(128).optional(),
   gst_number: z.string().trim().max(20).optional(),
   gst_company: z.string().trim().max(190).optional(),
+  // The caller (agent) the customer credits for this order, sent as agent_id. Optional and never
+  // preselected; omitted = no attribution (agent_id defaults to 0 server-side).
+  agent_id: z.union([z.string(), z.number()]).transform(String).optional(),
   // A SAVED address id chosen as the billing address (invoice only), when it differs from delivery.
   // Omitted/empty = bill to the delivery address (the server stores NULL in the _ship columns — the
   // behaviour every order has had). The browser sends an id, never address strings; the route reads

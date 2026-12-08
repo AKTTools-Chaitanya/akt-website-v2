@@ -66,6 +66,11 @@ export default function CheckoutPage() {
   // A chosen SAVED-address id different from delivery is sent to the invoice, never the courier.
   const [billingAddressId, setBillingAddressId] = useState<number | null>(null);
   const [billingPicker, setBillingPicker] = useState(false);
+  // Agent Name (New App) — the caller the customer credits for this order. Optional, never preselected.
+  const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
+  const [agentId, setAgentId] = useState<string | null>(null);
+  const [agentPicker, setAgentPicker] = useState(false);
+  const agentsLoadedRef = useRef(false);
   // Coupons & offers (New App parity). The applied coupon is the server's own (summary.coupon);
   // apply / remove / list are the existing BFF routes — the backend owns every reservation.
   const [couponOpen, setCouponOpen] = useState(false);
@@ -217,6 +222,17 @@ export default function CheckoutPage() {
     })();
   }, []);
 
+  // Agent picker — lazy-load the roster the first time it opens (New App loadAgents). A failure is
+  // silent; attribution is optional, so an empty list just means "no one to credit".
+  const openAgentPicker = useCallback(() => {
+    setAgentPicker(true);
+    if (agentsLoadedRef.current) return;
+    agentsLoadedRef.current = true;
+    (async () => {
+      try { const r = await fetch('/api/agents'); const j = await r.json(); if (j.ok) setAgents(j.data?.agents ?? []); } catch { /* optional */ }
+    })();
+  }, []);
+
   // Apply / remove go through the existing BFF routes; the backend owns the reservation. On success we
   // re-read BOTH the cart (so the badge/drawer reflect the new total) and the checkout summary (the
   // authoritative money shown here). The browser never sends an amount.
@@ -339,6 +355,7 @@ export default function CheckoutPage() {
           idempotency_key: idemKey, address_id: addressId, shipping_method: shippingMethod ?? summary?.shipping?.id ?? 'standard',
           cart_hash: cart?.cart_hash, use_wallet: useWallet,
           ...(billingAddressId && billingAddressId !== addressId ? { billing_address_id: billingAddressId } : {}),
+          ...(agentId ? { agent_id: agentId } : {}),
           ...(gstOpen && gstNumber ? { gst_number: gstNumber, gst_company: gstCompany } : {}),
         }),
       });
@@ -410,6 +427,7 @@ export default function CheckoutPage() {
   const selectedShip = shippingMethod ?? summary?.shipping?.id ?? null;
   const billingSame = !billingAddressId || billingAddressId === addressId;
   const billingAddr = billingSame ? null : (addresses.find((a) => a.id === billingAddressId) ?? null);
+  const selectedAgent = agentId ? (agents.find((a) => a.id === agentId) ?? null) : null;
   const savingsPaise = cart?.totals.savings_paise ?? 0;
   // Pay bar amount: when the wallet covers part of the order, the customer pays the online remainder;
   // otherwise the full grand total. Every figure here is the server's (summary.wallet / totals).
@@ -599,6 +617,33 @@ export default function CheckoutPage() {
                 );
               })() : (
                 <p className="text-[13px] text-ink-muted">{gstPairReady(gstCompany.trim(), normaliseGstin(gstNumber)) ? `GSTIN ending ${gstinTail(normaliseGstin(gstNumber))} will be on the invoice.` : 'Add a GST invoice for this order (optional).'}</p>
+              )}
+            </Block>
+
+            <GroupRule />
+
+            {/* Agent Name — the caller the customer credits for this order. Optional, never
+                preselected; the backend owns attribution (agent_id). */}
+            <Block title="Agent Name" actionLabel={agentPicker ? undefined : (selectedAgent ? 'Change' : 'Choose')} onAction={openAgentPicker}>
+              {agentPicker ? (
+                <div className="space-y-2" role="radiogroup" aria-label="Agent name">
+                  <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${!agentId ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
+                    <input type="radio" name="agent" checked={!agentId} onChange={() => { setAgentId(null); setAgentPicker(false); }} className="accent-brand" />
+                    <span className="text-[13px] text-ink">No one — don’t credit an agent</span>
+                  </label>
+                  {agents.map((a) => (
+                    <label key={a.id} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${agentId === a.id ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
+                      <input type="radio" name="agent" checked={agentId === a.id} onChange={() => { setAgentId(a.id); setAgentPicker(false); }} className="accent-brand" />
+                      <span className="text-[13px] font-semibold text-ink">{a.name}</span>
+                    </label>
+                  ))}
+                  {agents.length === 0 && <p className="text-[13px] text-ink-muted">No agents available.</p>}
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 text-[13px]">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-strong text-ink-muted"><PersonIcon /></span>
+                  <div>{selectedAgent ? <span className="font-semibold text-ink">{selectedAgent.name}</span> : <span className="text-ink-muted">Not selected</span>}</div>
+                </div>
               )}
             </Block>
           </GroupCard>
@@ -795,6 +840,7 @@ function WalletIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fil
 function ShieldIcon() { return (<svg className="h-3.5 w-3.5 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" /><path d="m9 12 2 2 4-4" /></svg>); }
 function CheckIcon() { return (<svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>); }
 function ReceiptIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M5 3v18l2-1.2L9 21l2-1.2L13 21l2-1.2L17 21l2-1.2V3l-2 1.2L15 3l-2 1.2L11 3 9 4.2 7 3 5 4.2Z" /><path d="M8 8h8M8 12h8" /></svg>); }
+function PersonIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>); }
 function ChevronIcon({ className = '' }: { className?: string }) { return (<svg className={`h-4 w-4 text-ink-muted ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>); }
 
 function CheckoutSkeleton() {

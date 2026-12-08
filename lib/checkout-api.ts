@@ -229,6 +229,30 @@ export async function removeCoupon(token: string, userId: string, usedCouponId: 
   return { ok: r.status, message: r.message };
 }
 
+/* ---------------------------------------------------------------------------------------- agents */
+
+export interface AgentRow { id: string; name: string }
+
+/**
+ * api-agent-lists (GET, auth) — the callers a customer may credit for this order. The backend strips
+ * the projection to {id, agent_name} behind its own app_response_strip flag. An empty roster answers
+ * status:false "Agent not found.", which is not an error — the New App shows an empty list and lets
+ * checkout continue, so we return []. The selected agent is submitted as agent_id; the backend owns
+ * the attribution (agent_id > 0 is what makes an order a conversion-credit candidate).
+ */
+export async function listAgents(token: string): Promise<AgentRow[]> {
+  const r = await call('api-agent-lists', null, { token, method: 'GET' });
+  if (!r.status) return [];
+  const inner = (r.data.agents ?? (r.raw.data as Record<string, unknown>)?.agents) as unknown;
+  const rows = Array.isArray(inner) ? inner : [];
+  return rows
+    .map((row) => {
+      const o = row as Record<string, unknown>;
+      return { id: str(o.id).trim(), name: str(o.agent_name).trim() };
+    })
+    .filter((a) => a.id !== '' && a.name !== '');
+}
+
 /* --------------------------------------------------------------------------- submit (order create) */
 
 export interface SubmitArgs {

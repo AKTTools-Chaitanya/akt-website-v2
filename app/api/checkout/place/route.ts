@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = parse(placeOrderBody, await req.json().catch(() => ({})));
   if (!parsed.ok) return parsed.response;
-  const { address_id: addressId, shipping_method: shippingMethod, cart_hash: passedCartHash, use_wallet: useWallet, gst_number: gstNumber, gst_company: gstCompany, billing_address_id: billingAddressId } = parsed.value;
+  const { address_id: addressId, shipping_method: shippingMethod, cart_hash: passedCartHash, use_wallet: useWallet, gst_number: gstNumber, gst_company: gstCompany, billing_address_id: billingAddressId, agent_id: agentId } = parsed.value;
 
   const deviceId = getOrCreateDeviceId();
   try {
@@ -109,6 +109,7 @@ export async function POST(req: NextRequest) {
       usedCouponId: totals.coupon?.id ?? null,
       gstCompany: gstCompany ?? null,
       gstNumber: gstNumber ?? null,
+      agentId: agentId ?? null,
       billing,
     };
 
