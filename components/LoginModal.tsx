@@ -288,7 +288,7 @@ export function LoginModal() {
         {/* RIGHT form panel. Below 1024px this is the whole modal; below 768px it matches the
             pre-redesign single-column sheet (no mark / illustration). The 768-1023px tier adds a
             compact mark + slim illustration above the form. */}
-        <section className="p-6 sm:p-8">
+        <section className="min-h-[268px] p-6 sm:p-8 lg:min-h-0">
           {/* Compact header for the tablet tier only (768-1023px). */}
           <div className="mb-5 hidden md:block lg:hidden">
             <img src="/akt-mark.png" alt="AK Info Tools" className="mx-auto h-6 w-auto" />
