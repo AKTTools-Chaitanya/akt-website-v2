@@ -46,34 +46,50 @@ export default function AccountPage() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Key off the cart's login mode (the app's sign-in signal) so a modal sign-in loads the profile
-  // without a page refresh, and a logout returns to the signed-out card.
+  // The session COOKIE is the single source of truth for identity — the same signal checkout reads
+  // server-side. Verify it directly (not via the cart's `mode`) and set the state in BOTH directions,
+  // on mount, whenever the tab regains focus, and on a Back/Forward bfcache restore.
+  //
+  // Previously this keyed off `mode === 'server'` and short-circuited to 'guest' otherwise. On Android,
+  // after a customer signed in on another screen (e.g. checkout), returning to a cached/bfcache-restored
+  // Account page left `mode` frozen at 'guest', so the page showed "You're not signed in" even though the
+  // server session was valid. Trusting the session and re-syncing on every opportunity fixes that without
+  // weakening anything: a signed-out or deleted customer still always falls back to 'guest'.
   useEffect(() => {
     if (!ready) return;
-    if (mode !== 'server') { setState('guest'); setUser(null); return; }
     let alive = true;
-    (async () => {
+    const sync = async () => {
       try {
-        const r = await fetch('/api/auth/session', { cache: 'no-store' });
-        const j = await r.json().catch(() => ({}));
+        const j = await fetch('/api/auth/session', { cache: 'no-store' }).then((r) => r.json());
         if (!alive) return;
         if (j?.authenticated && j?.user) { setUser(j.user); setState('authed'); }
-        else setState('guest');
+        else { setUser(null); setState('guest'); }
       } catch {
-        if (alive) setState('guest');
+        if (alive) { setUser(null); setState('guest'); }
       }
-    })();
-    return () => { alive = false; };
+    };
+    void sync();
+    const onVisible = () => { if (document.visibilityState === 'visible') void sync(); };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [ready, mode]);
 
   // A cross-document Back/Forward restores this page from the bfcache with frozen React state and no
-  // re-mount. Re-check the LIVE session against the server (cookie) so a signed-out or deleted customer
-  // can never see restored authenticated content (G3.7 Phase 3, req 6).
+  // re-mount. Re-check the LIVE session both ways: a signed-out/deleted customer can never see restored
+  // authenticated content (G3.7 Phase 3, req 6), AND one who signed in elsewhere sees the authed hub.
   useRevalidateOnRestore(() => {
     fetch('/api/auth/session', { cache: 'no-store' })
       .then((r) => r.json())
-      .then((j) => { if (!j?.authenticated) { setState('guest'); setUser(null); } })
-      .catch(() => { setState('guest'); setUser(null); });
+      .then((j) => {
+        if (j?.authenticated && j?.user) { setUser(j.user); setState('authed'); }
+        else { setUser(null); setState('guest'); }
+      })
+      .catch(() => { setUser(null); setState('guest'); });
   });
 
   async function logout() {
