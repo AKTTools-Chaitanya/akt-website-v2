@@ -59,22 +59,18 @@ export function SearchSheet({ variant }: { variant: 'pill' | 'icon' }) {
         </button>
       )}
 
-      {/* TOP-anchored like the sign-in sheet: the input pins near the top and the keyboard overlays the
-          empty space below, so nothing tracks the keyboard (jump-proof) AND the autocomplete dropdown —
-          which renders directly under the input — lands in the VISIBLE area above the keyboard instead of
-          behind it (the bottom-sheet bug where typed results were unreachable). `!overflow-visible` lets
-          the absolute dropdown float past the short input card; the dropdown caps its own height + scrolls. */}
+      {/* Full-screen search surface, like the New App: input bar pinned at the top, results in-flow on the
+          SAME surface directly below (one box, not a floating dropdown over a separate input card). The
+          input sits at the top so the keyboard just overlays the empty space below — nothing tracks it. */}
       <Sheet
         open={open}
         onClose={() => setOpen(false)}
         variant="sheet"
         anchor="top"
+        fullBleed
         ariaLabel="Search products"
-        panelClassName="!overflow-visible"
       >
-        <div className="p-4">
-          <SearchAutocomplete autoFocus />
-        </div>
+        <SearchAutocomplete autoFocus layout="panel" onClose={() => setOpen(false)} />
       </Sheet>
     </>
   );

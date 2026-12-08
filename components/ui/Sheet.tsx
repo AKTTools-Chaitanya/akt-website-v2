@@ -25,9 +25,11 @@ type Anchor = 'bottom' | 'top';
 
 // The positioning LAYER (holds the panel). `pointer-events-none` so taps on its empty area fall through
 // to the full-screen backdrop behind it (tap-outside-to-close); the panel re-enables pointer events.
-function containerClass(variant: Variant, anchor: Anchor): string {
+function containerClass(variant: Variant, anchor: Anchor, fullBleed: boolean): string {
   // right-edge full-height slide-over — used by the cart.
   if (variant === 'drawer') return 'fixed inset-0 z-[60] pointer-events-none';
+  // FULL-BLEED top panel (search): edge-to-edge, fills the whole viewport — a search SCREEN, not a card.
+  if (anchor === 'top' && fullBleed) return 'fixed inset-0 z-[60] flex pointer-events-none';
   if (anchor === 'top')
     // TOP-anchored (prod-style, jump-proof): the panel sits near the top in a normally-scrolling layer and
     // does NOT track the keyboard at all. The keyboard simply overlays the empty space below the form, so
@@ -40,9 +42,12 @@ function containerClass(variant: Variant, anchor: Anchor): string {
   return 'fixed inset-x-0 top-0 z-[60] flex items-end justify-center sm:items-center pointer-events-none';
 }
 
-function panelClass(variant: Variant, anchor: Anchor): string {
+function panelClass(variant: Variant, anchor: Anchor, fullBleed: boolean): string {
   if (variant === 'drawer')
     return 'pointer-events-auto absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-surface shadow-hover outline-none';
+  // Full-bleed: an opaque full-screen column (no card, no rounding) — the child owns the header + list.
+  if (anchor === 'top' && fullBleed)
+    return 'pointer-events-auto relative flex h-full w-full flex-col overflow-hidden bg-surface outline-none';
   if (anchor === 'top')
     // A rounded card (all corners) — it is not glued to a screen edge. Caps to the layer and scrolls inside.
     return 'pointer-events-auto relative w-full max-w-sm overflow-y-auto rounded-2xl bg-surface shadow-hover outline-none max-h-full';
@@ -56,9 +61,10 @@ function panelClass(variant: Variant, anchor: Anchor): string {
 function shownClass(variant: Variant): string {
   return variant === 'drawer' ? 'translate-x-0' : 'translate-y-0 opacity-100';
 }
-function hiddenClass(variant: Variant, anchor: Anchor): string {
+function hiddenClass(variant: Variant, anchor: Anchor, fullBleed: boolean): string {
   if (variant === 'drawer') return 'translate-x-full';
-  return anchor === 'top' ? '-translate-y-4 opacity-0' : 'translate-y-4 opacity-0 sm:translate-y-2';
+  if (anchor === 'top') return fullBleed ? 'opacity-0' : '-translate-y-4 opacity-0';
+  return 'translate-y-4 opacity-0 sm:translate-y-2';
 }
 
 const FOCUSABLE =
@@ -69,6 +75,7 @@ export function Sheet({
   onClose,
   variant = 'sheet',
   anchor = 'bottom',
+  fullBleed = false,
   labelledBy,
   ariaLabel,
   panelClassName = '',
@@ -80,6 +87,9 @@ export function Sheet({
   /** `bottom` (default): keyboard-tracking bottom sheet. `top`: pinned near the top like the production
    *  login, so the keyboard overlays the space below the form and nothing tracks it (jump-proof). */
   anchor?: Anchor;
+  /** Only with `anchor="top"`: fill the whole viewport edge-to-edge as an opaque screen (no card/rounding/
+   *  gutter) — used by the full-screen search so the input + results read as ONE surface, like the app. */
+  fullBleed?: boolean;
   /** id of the heading element inside — gives the dialog an accessible name. */
   labelledBy?: string;
   /** fallback name when there is no visible heading to point at. */
@@ -254,7 +264,7 @@ export function Sheet({
           so it tracks the keyboard; for a TOP anchor (and drawer / desktop) it is the full, normally
           scrolling viewport. pointer-events-none so taps on its empty area fall through to the backdrop. */}
       <div
-        className={containerClass(variant, anchor)}
+        className={containerClass(variant, anchor, fullBleed)}
         role="presentation"
         style={
           variant === 'sheet' && anchor === 'bottom'
@@ -273,8 +283,8 @@ export function Sheet({
           aria-labelledby={labelledBy}
           aria-label={labelledBy ? undefined : ariaLabel}
           tabIndex={-1}
-          className={`${panelClass(variant, anchor)} transition-[transform,opacity] duration-200 ease-out ${
-            shown ? shownClass(variant) : hiddenClass(variant, anchor)
+          className={`${panelClass(variant, anchor, fullBleed)} transition-[transform,opacity] duration-200 ease-out ${
+            shown ? shownClass(variant) : hiddenClass(variant, anchor, fullBleed)
           } ${panelClassName}`}
         >
           {children}

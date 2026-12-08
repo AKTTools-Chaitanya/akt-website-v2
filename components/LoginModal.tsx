@@ -7,10 +7,9 @@ import { Sheet } from '@/components/ui/Sheet';
 import { OtpInput } from '@/components/OtpInput';
 import { useWebOtp } from '@/lib/useWebOtp';
 import { OTP_LENGTH, RESEND_AFTER_SEC, sanitizeOtp, shouldSubmitOtp } from '@/lib/otp';
-import { formatSigninPhone } from '@/lib/login-success';
 import { readResumableEmailGate, rememberEmailGate, clearEmailGate } from '@/lib/email-gate';
 
-type Step = 'phone' | 'otp' | 'email' | 'success';
+type Step = 'phone' | 'otp' | 'email';
 
 /**
  * OTP login modal — on the shared New-App auth (Phase 4B.2; G3 Login Redesign L1). Phone → OTP →
@@ -94,16 +93,6 @@ export function LoginModal() {
 
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
-  // Success auto-dismiss: the cart is already synced before we land here, so after a brief
-  // confirmation we close back onto whatever page opened the modal. `closeRef` keeps this armed once
-  // (depends on `step` only), so an unrelated re-render never re-arms or delays it. The customer can
-  // also press Continue to close immediately.
-  useEffect(() => {
-    if (step !== 'success') return;
-    const t = setTimeout(() => closeRef.current(), 1800);
-    return () => clearTimeout(t);
-  }, [step]);
-
   // WebOTP auto-read (L2): armed only on the OTP step and while not verifying. It fills the cells; the
   // OtpInput's once-per-value onComplete then auto-verifies. Re-armed on resend (rearmKey); aborted on
   // close, number change, success, verify or unmount (enabled flips false / the hook tears down).
@@ -123,12 +112,14 @@ export function LoginModal() {
   }
 
   /** Shared tail for every path that ends signed in: sync the cart (guest → server, backend-merged),
-   *  then show the success confirmation. The refresh is awaited so the page behind is already
-   *  signed-in by the time we close. */
+   *  then close straight onto the page the customer came from — no success interstitial. The refresh is
+   *  awaited so the page behind is already signed-in when we close (matches the New App: sign in and
+   *  you're simply in; the old "You're signed in / Taking you back…" card lingered with a spinner over an
+   *  already-loaded account page, which read as the sign-in still working). */
   async function finishSignedIn() {
     clearEmailGate(); // the sign-up completed — forget the resumable email-gate
     await refresh();
-    setStep('success');
+    closeRef.current();
   }
 
   async function sendOtp(e?: React.FormEvent) {
@@ -231,12 +222,11 @@ export function LoginModal() {
   }
   const devLoginEnabled = process.env.NEXT_PUBLIC_AKT_DEV_LOGIN === '1';
 
-  const title = step === 'phone' ? 'Sign in' : step === 'otp' ? 'Enter OTP' : step === 'email' ? 'One last step' : 'You’re signed in';
+  const title = step === 'phone' ? 'Sign in' : step === 'otp' ? 'Enter OTP' : 'One last step';
   const sub =
     step === 'phone' ? 'We’ll text a one-time code to verify your number.'
     : step === 'otp' ? `Sent to +91 ${cleanPhone()}`
-    : step === 'email' ? 'Add your email to finish creating your account (used for order invoices).'
-    : 'Your cart and saved details are ready.';
+    : 'Add your email to finish creating your account (used for order invoices).';
 
   return (
     <Sheet
@@ -293,17 +283,11 @@ export function LoginModal() {
           {/* Compact header for the tablet tier only (768-1023px). */}
           <div className="mb-5 hidden md:block lg:hidden">
             <img src="/akt-mark.png" alt="AK Info Tools" className="mx-auto h-6 w-auto" />
-            {step !== 'success' && (
-              <img src="/illustrations/auth-otp.webp" alt="" className="mx-auto mt-4 w-full max-w-[260px]" width={1568} height={1003} />
-            )}
+            <img src="/illustrations/auth-otp.webp" alt="" className="mx-auto mt-4 w-full max-w-[260px]" width={1568} height={1003} />
           </div>
 
-          {step !== 'success' ? (
-            <>
-              <h2 id="login-title" className="text-lg font-semibold text-ink md:text-center lg:text-left">{title}</h2>
-              <p id="login-sub" className="mt-1 text-[13px] text-ink-muted md:text-center lg:text-left">{sub}</p>
-            </>
-          ) : null}
+          <h2 id="login-title" className="text-lg font-semibold text-ink md:text-center lg:text-left">{title}</h2>
+          <p id="login-sub" className="mt-1 text-[13px] text-ink-muted md:text-center lg:text-left">{sub}</p>
 
           {/* L3 signed-out reason — shown once on the sign-in step. Expired is an alert; deleted is a
               calm statement (the number still works, so signing in starts a fresh account). */}
@@ -394,40 +378,6 @@ export function LoginModal() {
                 Use a different number
               </button>
             </form>
-          )}
-
-          {step === 'success' && (
-            <div aria-live="polite" className="pt-1 md:text-center lg:text-left">
-              <div className="mb-4 inline-grid h-14 w-14 place-items-center rounded-full bg-success-soft text-success md:mx-auto lg:mx-0">
-                <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
-              </div>
-              <h2 id="login-title" className="text-lg font-semibold text-ink">You’re signed in</h2>
-              <p className="mt-1 text-[13px] text-ink-muted">Welcome back — {sub.toLowerCase()}</p>
-
-              <div className="mt-4 flex items-center gap-3 rounded-xl border border-surface-border bg-surface-alt px-3.5 py-3 md:justify-center lg:justify-start">
-                <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-brand text-base font-black text-white" aria-hidden>
-                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21a8 8 0 0 0-16 0" /><circle cx="12" cy="7" r="4" /></svg>
-                </span>
-                <span className="min-w-0 text-left">
-                  <span className="block text-sm font-bold text-ink">Signed in</span>
-                  <span className="block text-xs text-ink-muted">{formatSigninPhone(phone)}</span>
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={closeLogin}
-                className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700"
-              >
-                Continue
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-              </button>
-
-              <p className="mt-3 flex items-center gap-2 text-[12px] text-ink-muted md:justify-center lg:justify-start">
-                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-border border-t-brand motion-reduce:animate-none" aria-hidden />
-                Taking you back…
-              </p>
-            </div>
           )}
         </section>
       </div>
