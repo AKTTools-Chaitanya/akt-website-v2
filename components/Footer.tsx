@@ -1,6 +1,10 @@
+'use client';
+
 import Link from 'next/link';
 import Image from 'next/image';
+import { usePathname } from 'next/navigation';
 import { org } from '@/lib/config';
+import { chromeFor } from '@/lib/chrome';
 import { CookieSettingsButton } from './CookieSettingsButton';
 
 const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] = [
@@ -38,6 +42,12 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
 
 /** Rich dark footer — brand, utility columns, contact, payment/shipping trust, and social. */
 export function Footer() {
+  const pathname = usePathname();
+  // Focused flows (checkout + its steps, account task pages, login/OTP) are distraction-free: no
+  // marketing footer. These are exactly the routes where the shared chrome hides the bottom nav, and
+  // where the fixed Place-Order / action bar would otherwise overlap the footer's last rows (F5).
+  if (!chromeFor(pathname).bottomNav) return null;
+
   return (
     <footer className="mt-16 bg-ink text-white/70">
       <div className="container-x grid grid-cols-2 gap-8 py-14 sm:grid-cols-3 lg:grid-cols-5">
