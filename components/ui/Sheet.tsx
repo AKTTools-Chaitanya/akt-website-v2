@@ -20,23 +20,26 @@ import { lockScroll, unlockScroll } from '@/lib/scroll-lock';
 
 type Variant = 'sheet' | 'drawer';
 
-// Container positions the panel; backdrop + panel animate off these.
+// The positioning LAYER (holds the panel). `pointer-events-none` so taps on its empty area fall through
+// to the full-screen backdrop behind it (tap-outside-to-close); the panel re-enables pointer events.
 const CONTAINER: Record<Variant, string> = {
-  // bottom sheet on mobile, centred dialog on >=sm — used by sign-in, filters, etc.
-  sheet: 'fixed inset-0 z-[60] flex items-end justify-center sm:items-center',
+  // Bottom sheet on mobile, centred dialog on >=sm. Anchored to the TOP with an explicit height
+  // (`--sheet-vh`) + `translateY(--sheet-top)` so the layer maps onto the visual viewport and tracks the
+  // on-screen keyboard (see the keyboard effect) — `items-end` then rests the panel exactly on the
+  // keyboard's top edge. Height/transform default to the full viewport (inert on desktop / no keyboard).
+  sheet: 'fixed inset-x-0 top-0 z-[60] flex items-end justify-center sm:items-center pointer-events-none',
   // right-edge full-height slide-over — used by the cart.
-  drawer: 'fixed inset-0 z-[60]',
+  drawer: 'fixed inset-0 z-[60] pointer-events-none',
 };
 
 const PANEL: Record<Variant, string> = {
   sheet:
-    'relative w-full max-w-sm overflow-y-auto rounded-t-2xl bg-surface shadow-hover outline-none ' +
-    // max-height is the visible area above the keyboard: `--kb-inset` is 0 with no keyboard, so this is
-    // 92dvh as before; when the keyboard is up the panel shrinks and scrolls internally (D-02) instead
-    // of being pushed behind it.
-    'max-h-[calc(92dvh-var(--kb-inset,0px))] sm:rounded-2xl pb-[env(safe-area-inset-bottom)]',
+    'pointer-events-auto relative w-full max-w-sm overflow-y-auto rounded-t-2xl bg-surface shadow-hover outline-none ' +
+    // The positioning layer is already sized to the space above the keyboard, so the panel simply fills it
+    // (and scrolls internally — D-02) and is capped on desktop where the layer is the whole viewport.
+    'max-h-full sm:max-h-[90dvh] sm:rounded-2xl pb-[env(safe-area-inset-bottom)]',
   drawer:
-    'absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-surface shadow-hover outline-none',
+    'pointer-events-auto absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-surface shadow-hover outline-none',
 };
 
 // Enter target vs resting(closed) transform for each variant.
@@ -142,23 +145,54 @@ export function Sheet({
     restoreRef.current?.focus?.();
   }, [mounted]);
 
-  // Keyboard-aware positioning via the VisualViewport API (F2). When the on-screen keyboard opens, the
-  // visual viewport shrinks while the layout viewport (and `position: fixed`) stays put, so a bottom
-  // sheet anchored with `items-end` would sit BEHIND the keyboard. We publish the keyboard height as
-  // `--kb-inset` and lift the sheet by exactly that much — tracking the keyboard on both Android Chrome
-  // and iOS Safari, with the layout viewport left stable so nothing behind the sheet reflows. The inset
-  // is 0 whenever there is no keyboard (or no VisualViewport support), so this is inert on desktop.
+  // Keyboard-aware positioning (F2) — map the positioning layer onto the VisualViewport so a bottom sheet
+  // rests exactly on the keyboard, on both Android Chrome and iOS Safari, with nothing behind it reflowing.
+  //
+  // Why mapping and not a `padding-bottom` lift: when the keyboard opens, Android Chrome keeps the LAYOUT
+  // viewport (and therefore `position: fixed`) put but *pans* the visual viewport to reveal the focused
+  // input (`visualViewport.offsetTop` grows). A fixed sheet is dragged by that pan — it floats up to the
+  // top with a grey gap down to the keyboard (measured offsetTop == keyboard height). So instead of lifting
+  // the panel, we size the layer to `visualViewport.height` and `translateY(visualViewport.offsetTop)`:
+  // the layer always covers exactly the visible region above the keyboard, and `items-end` rests the panel
+  // on the keyboard. This tracks the pan by construction. (iOS doesn't pan — offsetTop stays 0, height
+  // shrinks — and the same math degrades to a plain bottom-anchored layer.)
+  //
+  // HOLD across step transitions — the key to "no jump": a multi-step sheet (phone -> OTP -> email) blurs
+  // one input before the next auto-focuses, and the network step ("Sending…") can keep the keyboard closed
+  // for a second or more. If the layer grew back to full height each time, the panel would drop to the
+  // bottom and spring back — the jump the user reported. So once the keyboard has opened we HOLD the
+  // keyboard-open geometry through brief closes (the keyboard always returns within the flow) and only
+  // follow it back open. On sheet close the effect cleanup clears the vars, so the next open starts fresh.
   useEffect(() => {
     if (!mounted || variant !== 'sheet') return;
-    const vv = window.visualViewport;
-    if (!vv) return;
     const root = document.documentElement;
+    const setVars = (h: number, top: number) => {
+      root.style.setProperty('--sheet-vh', `${Math.round(h)}px`);
+      root.style.setProperty('--sheet-top', `${Math.round(top)}px`);
+    };
+    const clear = () => {
+      root.style.removeProperty('--sheet-vh');
+      root.style.removeProperty('--sheet-top');
+    };
+    const vv = window.visualViewport;
+    if (!vv) {
+      // No VisualViewport (old desktop browsers): leave the layer at its full-viewport default.
+      return clear;
+    }
     let raf = 0;
+    let heldOpen = false; // once the keyboard has opened, hold the open geometry through brief closes
+    const KB_OPEN = 120; // px of occluded viewport that counts as "keyboard up"
     const update = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
-        const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-        root.style.setProperty('--kb-inset', `${kb}px`);
+        const kb = window.innerHeight - vv.height - vv.offsetTop;
+        if (kb > KB_OPEN) {
+          heldOpen = true;
+          setVars(vv.height, vv.offsetTop); // keyboard up — map to the visible region above it
+        } else if (!heldOpen) {
+          setVars(vv.height, vv.offsetTop); // keyboard never opened — track normally (e.g. rotation)
+        }
+        // else: keyboard briefly closed mid-flow — HOLD the last open geometry (no update) to avoid the jump.
       });
     };
     update();
@@ -168,7 +202,7 @@ export function Sheet({
       cancelAnimationFrame(raf);
       vv.removeEventListener('resize', update);
       vv.removeEventListener('scroll', update);
-      root.style.removeProperty('--kb-inset');
+      clear();
     };
   }, [mounted, variant]);
 
@@ -178,31 +212,46 @@ export function Sheet({
   // with transform / filter / backdrop-filter (e.g. the sticky, backdrop-blurred Header) would
   // otherwise trap `position: fixed` to that parent's box instead of the viewport.
   return createPortal(
-    <div
-      className={CONTAINER[variant]}
-      role="presentation"
-      // Lift the bottom sheet above the on-screen keyboard (F2). `items-end` aligns the panel to the
-      // container's content-box bottom, so padding-bottom = keyboard height raises it by exactly that.
-      // Inert for the drawer and whenever `--kb-inset` is 0 (no keyboard / desktop).
-      style={variant === 'sheet' ? { paddingBottom: 'var(--kb-inset, 0px)' } : undefined}
-    >
+    <div role="presentation">
+      {/* Full-screen backdrop — stays over the WHOLE viewport (not just the keyboard-mapped layer) so no
+          undimmed strip flashes where the keyboard is animating. Tapping it closes the sheet. */}
       <div
         aria-hidden
         onClick={onClose}
-        className={`absolute inset-0 bg-ink/40 transition-opacity duration-200 ${shown ? 'opacity-100' : 'opacity-0'}`}
+        className={`pointer-events-auto fixed inset-0 z-[60] bg-ink/40 transition-opacity duration-200 ${
+          shown ? 'opacity-100' : 'opacity-0'
+        }`}
       />
+      {/* Positioning layer — for the sheet variant it is mapped onto the visual viewport (height +
+          translateY) so it covers exactly the area above the on-screen keyboard; `items-end` then rests the
+          panel on the keyboard. Defaults to the full viewport (drawer, desktop, no keyboard). It is
+          pointer-events-none so taps on its empty area fall through to the backdrop above. */}
       <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-        aria-label={labelledBy ? undefined : ariaLabel}
-        tabIndex={-1}
-        className={`${PANEL[variant]} transition-[transform,opacity] duration-200 ease-out ${
-          shown ? SHOWN[variant] : HIDDEN[variant]
-        } ${panelClassName}`}
+        className={CONTAINER[variant]}
+        role="presentation"
+        style={
+          variant === 'sheet'
+            ? {
+                height: 'var(--sheet-vh, 100dvh)',
+                transform: 'translateY(var(--sheet-top, 0px))',
+                transition: 'height 160ms ease-out, transform 160ms ease-out',
+              }
+            : undefined
+        }
       >
-        {children}
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={labelledBy}
+          aria-label={labelledBy ? undefined : ariaLabel}
+          tabIndex={-1}
+          className={`${PANEL[variant]} transition-[transform,opacity] duration-200 ease-out ${
+            shown ? SHOWN[variant] : HIDDEN[variant]
+          } ${panelClassName}`}
+        >
+          {children}
+        </div>
       </div>
     </div>,
     document.body,
