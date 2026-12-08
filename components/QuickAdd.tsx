@@ -30,35 +30,39 @@ export function QuickAdd({ item, disabled }: { item: Omit<CartItem, 'qty'>; disa
   const incOne = () => { setQty(item.id, qty + 1); track.addToCart(unit(1)); };
   const decOne = () => { setQty(item.id, qty - 1); track.removeFromCart(unit(1)); };
 
+  // Compact add — a brand "+" chip that expands into a tight − n + stepper (mirrors the New App's
+  // compact card control). Narrow by design so the saving line beside it stays readable even in the
+  // ~125px cards of the subcategory-rail listing.
   if (qty === 0) {
     return (
       <button
         type="button"
         onClick={stop(addOne)}
         aria-label={`Add ${item.name} to cart`}
-        className="inline-flex h-9 items-center rounded-lg border border-brand/50 px-4 text-[13px] font-semibold text-brand transition hover:bg-brand hover:text-white sm:px-5"
+        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-brand/50 px-2.5 text-[13px] font-semibold text-brand transition hover:bg-brand hover:text-white"
       >
-        Add
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
+        <span className="hidden min-[400px]:inline">Add</span>
       </button>
     );
   }
 
   return (
-    <div className="inline-flex h-9 items-center rounded-lg border border-brand/50 text-brand">
+    <div className="inline-flex h-9 shrink-0 items-center rounded-lg border border-brand/50 text-brand">
       <button
         type="button"
         onClick={stop(decOne)}
         aria-label="Decrease quantity"
-        className="flex h-full w-9 items-center justify-center text-base leading-none transition hover:bg-brand/[0.06]"
+        className="flex h-full w-7 items-center justify-center text-base leading-none transition hover:bg-brand/[0.06]"
       >
         −
       </button>
-      <span className="w-7 text-center text-[13px] font-semibold tabular-nums">{qty}</span>
+      <span className="w-6 text-center text-[13px] font-semibold tabular-nums">{qty}</span>
       <button
         type="button"
         onClick={stop(incOne)}
         aria-label="Increase quantity"
-        className="flex h-full w-9 items-center justify-center text-base leading-none transition hover:bg-brand/[0.06]"
+        className="flex h-full w-7 items-center justify-center text-base leading-none transition hover:bg-brand/[0.06]"
       >
         +
       </button>

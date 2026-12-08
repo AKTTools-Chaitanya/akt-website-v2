@@ -71,8 +71,8 @@ export function ProductCard({ p, badge, listName }: { p: Product; badge?: Badge;
       </SelectItemLink>
 
       {/* Saving (red) + add — one row, matching the app's action row. */}
-      <div className="mt-1 flex items-center justify-between gap-1.5 px-0.5 pb-0.5">
-        <span className="min-w-0 truncate text-[12px] leading-[16px]">
+      <div className="mt-1 flex items-center gap-1.5 px-0.5 pb-0.5">
+        <span className="min-w-0 flex-1 truncate text-[12px] leading-[16px]">
           {!available ? (
             <span className="text-ink-muted">Sold out</span>
           ) : savings > 0 ? (
