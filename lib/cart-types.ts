@@ -60,6 +60,10 @@ export interface CheckoutSummary {
   coupon?: { code: string | null; discount_paise: number; invalidated: boolean };
   address: Address | null;
   shipping: ShippingOption | null;
+  /** All courier options the backend returned for this address + weight (api-show-courier-charges).
+   *  `shipping` is the one currently selected/priced; the UI lets the customer pick another, which
+   *  re-prices server-side. Empty when there is no address yet or the pincode is unserviceable. */
+  shipping_options: ShippingOption[];
   gst: { company: string; number: string; valid: boolean };
   wallet: { available_paise: number; enabled: boolean; applied_paise: number; online_paise: number; combined_enabled: boolean };
   mov: { required_paise: number; met: boolean; shortfall_paise: number };

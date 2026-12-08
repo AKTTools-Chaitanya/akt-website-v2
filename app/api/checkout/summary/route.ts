@@ -102,6 +102,7 @@ export async function GET(req: NextRequest) {
         : undefined,
       address,
       shipping: option ? { id: option.id, name: option.courier, rate_paise: toPaise(option.charge), eta: option.eta } : null,
+      shipping_options: options.map((o) => ({ id: o.id, name: o.courier, rate_paise: toPaise(o.charge), eta: o.eta })),
       gst: { company: gstCompany, number: gstNumber, valid: gstValid },
       wallet: {
         available_paise: toPaise(totals.walletBalance),

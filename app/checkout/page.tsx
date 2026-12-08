@@ -58,6 +58,10 @@ export default function CheckoutPage() {
   const gstSaveFlight = useRef(makeGstSaveFlight());
   const lastSavedGstRef = useRef<string>('');
   const [useWallet, setUseWallet] = useState(false);
+  // Delivery courier selection (New App DeliveryOptions). `null` = follow the server's default pick
+  // (cheapest standard); a chosen id re-prices server-side via the summary's shipping_method param.
+  const [shippingMethod, setShippingMethod] = useState<string | null>(null);
+  const [repricing, setRepricing] = useState(false);
   // Coupons & offers (New App parity). The applied coupon is the server's own (summary.coupon);
   // apply / remove / list are the existing BFF routes — the backend owns every reservation.
   const [couponOpen, setCouponOpen] = useState(false);
@@ -178,11 +182,24 @@ export default function CheckoutPage() {
     if (cart?.cart_hash) q.set('cart_hash', cart.cart_hash);
     if (gstOpen && gstNumber) { q.set('gst_number', gstNumber); if (gstCompany) q.set('gst_company', gstCompany); }
     if (useWallet) q.set('use_wallet', '1');
-    const r = await fetch(`/api/checkout/summary?${q.toString()}`);
-    const j = await r.json();
-    if (j.ok) setSummary(j.data);
-  }, [addressId, gstOpen, gstNumber, gstCompany, useWallet, cart?.cart_hash]);
+    if (shippingMethod) q.set('shipping_method', shippingMethod);
+    setRepricing(true);
+    try {
+      const r = await fetch(`/api/checkout/summary?${q.toString()}`);
+      const j = await r.json();
+      if (j.ok) {
+        setSummary(j.data);
+        // Follow the server's default pick until the customer chooses — so the selected radio and the
+        // priced charge never disagree, and the default is the server's, not a client guess.
+        if (!shippingMethod && j.data.shipping?.id) setShippingMethod(j.data.shipping.id);
+      }
+    } finally { setRepricing(false); }
+  }, [addressId, gstOpen, gstNumber, gstCompany, useWallet, shippingMethod, cart?.cart_hash]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
+
+  // Changing the address invalidates the courier selection (a different pincode has different
+  // couriers); fall back to the server's default pick for the new address.
+  useEffect(() => { setShippingMethod(null); }, [addressId]);
 
   /* --------------------------------------------------------------------------------- coupons */
   // Lazy-load the eligible list the first time the coupon panel opens (New App AKT-CPNPEEK). A
@@ -315,7 +332,7 @@ export default function CheckoutPage() {
       const r = await fetch('/api/checkout/place', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          idempotency_key: idemKey, address_id: addressId, shipping_method: summary?.shipping?.id ?? 'standard',
+          idempotency_key: idemKey, address_id: addressId, shipping_method: shippingMethod ?? summary?.shipping?.id ?? 'standard',
           cart_hash: cart?.cart_hash, use_wallet: useWallet,
           ...(gstOpen && gstNumber ? { gst_number: gstNumber, gst_company: gstCompany } : {}),
         }),
@@ -384,6 +401,8 @@ export default function CheckoutPage() {
   const selected = addresses.find((a) => a.id === addressId);
   const items = summary?.items ?? [];
   const w = summary?.wallet;
+  const deliveryOptions = summary?.shipping_options ?? [];
+  const selectedShip = shippingMethod ?? summary?.shipping?.id ?? null;
   const savingsPaise = cart?.totals.savings_paise ?? 0;
   // Pay bar amount: when the wallet covers part of the order, the customer pays the online remainder;
   // otherwise the full grand total. Every figure here is the server's (summary.wallet / totals).
@@ -468,19 +487,29 @@ export default function CheckoutPage() {
 
             <GroupRule />
 
-            {/* Delivery — shows the server's chosen courier + charge. The in-place courier CHOOSER
-                lands in the next milestone; the figure here is already the server's own. */}
-            <Block title="Delivery">
-              {summary?.shipping ? (
-                <div className="flex items-center justify-between gap-3 text-[13px]">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-ink">{summary.shipping.name}</div>
-                    {summary.shipping.eta && <div className="text-ink-muted">{summary.shipping.eta}</div>}
-                  </div>
-                  <div className="shrink-0 font-semibold tabular-nums text-ink">{summary.shipping.rate_paise === 0 ? 'Free' : inr(summary.shipping.rate_paise / 100)}</div>
+            {/* Delivery — a courier chooser. The options and their charges are the backend's own
+                (api-show-courier-charges); picking one re-prices the order server-side. Nothing is
+                simulated client-side. */}
+            <Block title="Delivery option">
+              {deliveryOptions.length > 0 ? (
+                <div className="space-y-2" role="radiogroup" aria-label="Delivery option">
+                  {deliveryOptions.map((o) => {
+                    const on = (selectedShip ?? '') === o.id;
+                    return (
+                      <label key={o.id} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${on ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
+                        <input type="radio" name="courier" checked={on} onChange={() => setShippingMethod(o.id)} disabled={repricing} className="accent-brand" />
+                        <div className="min-w-0 flex-1 text-[13px]">
+                          <div className="font-semibold text-ink">{o.name}</div>
+                          {o.eta && <div className="text-ink-muted">{o.eta}</div>}
+                        </div>
+                        <div className="shrink-0 text-[13px] font-semibold tabular-nums text-ink">{o.rate_paise === 0 ? 'Free' : inr(o.rate_paise / 100)}</div>
+                      </label>
+                    );
+                  })}
+                  {repricing && <p className="text-[11.5px] text-ink-muted">Updating the total…</p>}
                 </div>
               ) : (
-                <p className="text-[13px] text-ink-muted">{selected ? 'Checking delivery for this address…' : 'Choose a delivery address to see options.'}</p>
+                <p className="text-[13px] text-ink-muted">{!selected ? 'Choose a delivery address to see options.' : repricing ? 'Checking delivery for this address…' : 'We don’t deliver to this address yet — try another.'}</p>
               )}
             </Block>
           </GroupCard>
