@@ -48,7 +48,7 @@ export default function CartPage() {
   const savings = t && t.savings_paise > 0 ? t.savings_paise / 100 : 0;
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-28 pt-5 sm:pb-10">
+    <div className="mx-auto max-w-5xl px-4 pb-36 pt-5 sm:pb-10">
       <div className="mb-4 flex items-baseline gap-2">
         <h1 className="text-lg font-semibold text-ink">Cart</h1>
         <span className="text-sm text-ink-muted">· {summary?.count ?? items.length} item{(summary?.count ?? items.length) > 1 ? 's' : ''}</span>
@@ -121,7 +121,10 @@ export default function CartPage() {
         <aside className="h-fit lg:sticky lg:top-24">
           <div className="rounded-2xl border border-surface-border bg-surface-alt p-4">
             <h2 className="text-[13px] font-semibold uppercase tracking-wide text-ink-muted">Bill details</h2>
-            <dl className="mt-3 space-y-2 text-[13px]">
+            {/* While a quantity change is reconciling with the server, the per-line price updates
+                optimistically but these server totals lag ~0.3s. Dim them (not the line) so a
+                transiently-stale amount never reads as the final total (C1). Server stays authoritative. */}
+            <dl className={`mt-3 space-y-2 text-[13px] transition-opacity ${syncing ? 'opacity-50' : ''}`} aria-busy={syncing || undefined}>
               {t ? (
                 <>
                   <Row label="Item total" value={inr(t.subtotal_paise / 100)} />
@@ -132,7 +135,7 @@ export default function CartPage() {
                 <Row label="Item total" value={inr(subtotal)} />
               )}
             </dl>
-            <div className="mt-3 flex items-center justify-between border-t border-surface-border pt-3">
+            <div className={`mt-3 flex items-center justify-between border-t border-surface-border pt-3 transition-opacity ${syncing ? 'opacity-50' : ''}`} aria-busy={syncing || undefined}>
               <span className="text-sm font-semibold text-ink">To pay</span>
               <span className="text-lg font-bold tabular-nums text-ink">{inr(grand)}</span>
             </div>
@@ -164,10 +167,12 @@ export default function CartPage() {
       <StickyBar
         primaryLabel="Checkout"
         href="/checkout"
-        disabled={summary ? !summary.mov.met : false}
+        disabled={(summary ? !summary.mov.met : false) || syncing}
         amount={inr(grand)}
         amountLabel="To pay"
         note={savings > 0 ? `Saving ${inr(savings)}` : mode === 'guest' ? 'Sign in at checkout' : undefined}
+        busy={syncing} /* dim the amount while totals reconcile (C1) */
+        navOffset /* /cart shows the BottomNav — keep the checkout bar above it (F1) */
       />
       {syncing && <span className="sr-only" aria-live="polite">Updating cart</span>}
     </div>
