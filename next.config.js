@@ -5,6 +5,14 @@ const nextConfig = {
   // Emit a self-contained server bundle (.next/standalone/server.js) for a slim
   // production Docker image / node runtime — mirrors the Institute CRM deploy.
   output: 'standalone',
+  experimental: {
+    // Keep client-side-visited pages in the Router Cache longer so Back/Forward returns to a listing
+    // INSTANTLY from cache — full height already laid out — which is what lets scroll restoration
+    // (ScrollRestorer) land on the saved position instead of clamping to 0 while a fresh fetch renders.
+    // Catalog pages tolerate a couple of minutes of staleness on a Back; data still refetches on a real
+    // forward navigation. (Next 14.2 staleTimes.)
+    staleTimes: { dynamic: 180, static: 300 },
+  },
   // Product images come from the storefront today and (soon) S3/CDN. Allow those hosts
   // so next/image can optimize them. Add the CDN domain here when images move to S3.
   images: {
