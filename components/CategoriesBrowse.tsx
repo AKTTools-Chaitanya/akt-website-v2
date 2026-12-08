@@ -18,7 +18,7 @@ export function CategoriesBrowse({ categories, brands }: { categories: Tile[]; b
   return (
     <>
       {/* Mobile: Categories / Brands toggle */}
-      <div className="mt-5 lg:hidden">
+      <div className="mt-1 lg:hidden">
         <div role="tablist" aria-label="Browse" className="flex gap-1 rounded-full bg-surface-alt p-1.5">
           {(['categories', 'brands'] as const).map((t) => (
             <button

@@ -39,9 +39,12 @@ export default async function CategoriesPage() {
   }));
 
   return (
-    <div className="container-x py-8">
-      <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">All Categories</h1>
-      <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
+    <div className="container-x pb-8 pt-2 lg:py-8">
+      {/* On mobile the app-style top bar already shows the "All Categories" title, so the in-page
+          heading + description are desktop-only (kept for SEO/crawlers and the no-app-bar desktop layout)
+          — this removes the duplicate heading and the large gap above the grid the New App doesn't have. */}
+      <h1 className="hidden font-display text-2xl font-bold tracking-[-0.01em] text-ink lg:block">All Categories</h1>
+      <p className="mt-1.5 hidden max-w-2xl text-sm text-ink-muted lg:block">
         Browse the full range of mobile &amp; laptop repair tools and genuine spare parts.
       </p>
 
