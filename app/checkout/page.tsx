@@ -317,8 +317,11 @@ export default function CheckoutPage() {
     return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} />; // ACTIVE / UNKNOWN — resumable
   }
   const gate = checkoutGateView({ ready, isServer: mode === 'server', modalOpen: loginOpen, cartCount: cart?.count ?? null });
-  // Signed out, modal open → the checkout skeleton sits behind the sign-in modal (no intermediate page).
-  if (gate === 'signin') return <CheckoutSkeleton />;
+  // Signed out, modal open → a CALM, STATIC backdrop sits behind the sign-in sheet. (Previously this
+  // was the animate-pulse CheckoutSkeleton, whose pulsing grey blocks showed through the dimmed sheet
+  // backdrop and read as the page "fluctuating" during sign-in.) No skeleton, no animation — the sheet
+  // is the only thing moving.
+  if (gate === 'signin') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Please sign in to continue — your cart is saved.</p></Gate>;
   // Signed out, modal dismissed → a quiet fallback that reopens sign-in; the cart is preserved.
   if (gate === 'signin-dismissed') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Please sign in to continue — your cart is saved.</p><button onClick={openLogin} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">Sign in</button><Link href="/cart" className="mt-3 text-[13px] font-semibold text-ink-muted hover:text-ink">Back to cart</Link></Gate>;
   if (gate === 'empty') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Your cart is empty.</p><Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white">Browse parts</Link></Gate>;
