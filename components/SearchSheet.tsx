@@ -59,7 +59,19 @@ export function SearchSheet({ variant }: { variant: 'pill' | 'icon' }) {
         </button>
       )}
 
-      <Sheet open={open} onClose={() => setOpen(false)} variant="sheet" ariaLabel="Search products">
+      {/* TOP-anchored like the sign-in sheet: the input pins near the top and the keyboard overlays the
+          empty space below, so nothing tracks the keyboard (jump-proof) AND the autocomplete dropdown —
+          which renders directly under the input — lands in the VISIBLE area above the keyboard instead of
+          behind it (the bottom-sheet bug where typed results were unreachable). `!overflow-visible` lets
+          the absolute dropdown float past the short input card; the dropdown caps its own height + scrolls. */}
+      <Sheet
+        open={open}
+        onClose={() => setOpen(false)}
+        variant="sheet"
+        anchor="top"
+        ariaLabel="Search products"
+        panelClassName="!overflow-visible"
+      >
         <div className="p-4">
           <SearchAutocomplete autoFocus />
         </div>

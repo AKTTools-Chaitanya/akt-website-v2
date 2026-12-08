@@ -26,23 +26,17 @@ const description =
   'AKTTOOLS (Akinfo Tools) — genuine tools and spare parts for mobile, laptop and board-level repair. 24+ brands, GST invoice, same-day dispatch across India.';
 
 /**
- * F2 — keyboard-aware bottom sheets (see `components/ui/Sheet.tsx`).
- *
- * `interactive-widget=resizes-content` makes the browser shrink the LAYOUT viewport to the area above
- * the on-screen keyboard. That is the one signal that is consistent across devices and across steps: on
- * Android Chrome `visualViewport.height` wobbles between a numeric field and the 6 OTP boxes (the
- * autofill suggestion strip comes and goes), so a sheet measured from it lands at a different height per
- * step — the residual "jump" between the phone and OTP steps. With `resizes-content`, `window.innerHeight`
- * is the authoritative above-keyboard height and is identical for both numeric keyboards, so the Sheet
- * rests at exactly the same place on every step. The page behind the sheet reflows, but it is dimmed by
- * the backdrop and the Sheet itself is held steady, so nothing visible moves. iOS Safari ignores this and
- * keeps the layout viewport stable; the Sheet falls back to `visualViewport` there. width/initialScale
- * restate Next's defaults.
+ * We keep the browser's default keyboard behaviour (`interactive-widget=resizes-visual`): the on-screen
+ * keyboard overlays the page and does NOT reflow the layout. Setting `resizes-content` here shrank the
+ * layout viewport on EVERY focused input site-wide (search, checkout, account), which reflowed whole
+ * pages when the keyboard opened — so it is deliberately not set. The sign-in sheet avoids keyboard
+ * trouble by anchoring near the top (see `components/ui/Sheet.tsx`, the `top` anchor), the way the
+ * production login does, so the keyboard simply overlays the empty space below the form and nothing moves.
+ * width/initialScale restate Next's defaults.
  */
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  interactiveWidget: 'resizes-content',
 };
 
 export const metadata: Metadata = {

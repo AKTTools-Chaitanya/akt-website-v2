@@ -243,6 +243,7 @@ export function LoginModal() {
       open={open}
       onClose={closeLogin}
       variant="sheet"
+      anchor="top"
       labelledBy="login-title"
       panelClassName="max-w-sm md:max-w-[480px] lg:max-w-[880px]"
     >

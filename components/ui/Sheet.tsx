@@ -19,32 +19,47 @@ import { lockScroll, unlockScroll } from '@/lib/scroll-lock';
  */
 
 type Variant = 'sheet' | 'drawer';
+/** Where the panel rests. `bottom` is a keyboard-tracking bottom sheet; `top` pins it near the top like
+ *  the production login so the on-screen keyboard just overlays the space below it and nothing moves. */
+type Anchor = 'bottom' | 'top';
 
 // The positioning LAYER (holds the panel). `pointer-events-none` so taps on its empty area fall through
 // to the full-screen backdrop behind it (tap-outside-to-close); the panel re-enables pointer events.
-const CONTAINER: Record<Variant, string> = {
-  // Bottom sheet on mobile, centred dialog on >=sm. Anchored to the TOP with an explicit height
-  // (`--sheet-vh`) + `translateY(--sheet-top)` so the layer maps onto the visual viewport and tracks the
-  // on-screen keyboard (see the keyboard effect) — `items-end` then rests the panel exactly on the
-  // keyboard's top edge. Height/transform default to the full viewport (inert on desktop / no keyboard).
-  sheet: 'fixed inset-x-0 top-0 z-[60] flex items-end justify-center sm:items-center pointer-events-none',
+function containerClass(variant: Variant, anchor: Anchor): string {
   // right-edge full-height slide-over — used by the cart.
-  drawer: 'fixed inset-0 z-[60] pointer-events-none',
-};
+  if (variant === 'drawer') return 'fixed inset-0 z-[60] pointer-events-none';
+  if (anchor === 'top')
+    // TOP-anchored (prod-style, jump-proof): the panel sits near the top in a normally-scrolling layer and
+    // does NOT track the keyboard at all. The keyboard simply overlays the empty space below the form, so
+    // nothing ever repositions when it opens, closes, or changes between the phone and OTP steps. Scrolls
+    // when the form is taller than the space above the keyboard. Centred on >=sm.
+    return 'fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto overscroll-contain px-3 py-3 sm:items-center sm:py-6 pointer-events-none';
+  // BOTTOM sheet on mobile, centred dialog on >=sm. The layer is mapped onto the visual viewport (explicit
+  // height `--sheet-vh` + `translateY(--sheet-top)`; see the keyboard effect) so `items-end` rests the
+  // panel on the keyboard's top edge. Height/transform default to the full viewport (inert on desktop).
+  return 'fixed inset-x-0 top-0 z-[60] flex items-end justify-center sm:items-center pointer-events-none';
+}
 
-const PANEL: Record<Variant, string> = {
-  sheet:
+function panelClass(variant: Variant, anchor: Anchor): string {
+  if (variant === 'drawer')
+    return 'pointer-events-auto absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-surface shadow-hover outline-none';
+  if (anchor === 'top')
+    // A rounded card (all corners) — it is not glued to a screen edge. Caps to the layer and scrolls inside.
+    return 'pointer-events-auto relative w-full max-w-sm overflow-y-auto rounded-2xl bg-surface shadow-hover outline-none max-h-full';
+  return (
     'pointer-events-auto relative w-full max-w-sm overflow-y-auto rounded-t-2xl bg-surface shadow-hover outline-none ' +
-    // The positioning layer is already sized to the space above the keyboard, so the panel simply fills it
-    // (and scrolls internally — D-02) and is capped on desktop where the layer is the whole viewport.
-    'max-h-full sm:max-h-[90dvh] sm:rounded-2xl pb-[env(safe-area-inset-bottom)]',
-  drawer:
-    'pointer-events-auto absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-surface shadow-hover outline-none',
-};
+    'max-h-full sm:max-h-[90dvh] sm:rounded-2xl pb-[env(safe-area-inset-bottom)]'
+  );
+}
 
-// Enter target vs resting(closed) transform for each variant.
-const SHOWN: Record<Variant, string> = { sheet: 'translate-y-0 opacity-100', drawer: 'translate-x-0' };
-const HIDDEN: Record<Variant, string> = { sheet: 'translate-y-4 opacity-0 sm:translate-y-2', drawer: 'translate-x-full' };
+// Enter target vs resting(closed) transform.
+function shownClass(variant: Variant): string {
+  return variant === 'drawer' ? 'translate-x-0' : 'translate-y-0 opacity-100';
+}
+function hiddenClass(variant: Variant, anchor: Anchor): string {
+  if (variant === 'drawer') return 'translate-x-full';
+  return anchor === 'top' ? '-translate-y-4 opacity-0' : 'translate-y-4 opacity-0 sm:translate-y-2';
+}
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -53,6 +68,7 @@ export function Sheet({
   open,
   onClose,
   variant = 'sheet',
+  anchor = 'bottom',
   labelledBy,
   ariaLabel,
   panelClassName = '',
@@ -61,6 +77,9 @@ export function Sheet({
   open: boolean;
   onClose: () => void;
   variant?: Variant;
+  /** `bottom` (default): keyboard-tracking bottom sheet. `top`: pinned near the top like the production
+   *  login, so the keyboard overlays the space below the form and nothing tracks it (jump-proof). */
+  anchor?: Anchor;
   /** id of the heading element inside — gives the dialog an accessible name. */
   labelledBy?: string;
   /** fallback name when there is no visible heading to point at. */
@@ -164,7 +183,7 @@ export function Sheet({
   // back. So once the keyboard has opened we HOLD the keyboard-open size through brief closes (the keyboard
   // always returns within the flow) and only follow it back open. Cleanup clears the vars on close.
   useEffect(() => {
-    if (!mounted || variant !== 'sheet') return;
+    if (!mounted || variant !== 'sheet' || anchor !== 'bottom') return; // top anchor never tracks the keyboard
     const root = document.documentElement;
     const vv = window.visualViewport;
     const setVars = (h: number, top: number) => {
@@ -213,7 +232,7 @@ export function Sheet({
       window.removeEventListener('resize', update);
       clear();
     };
-  }, [mounted, variant]);
+  }, [mounted, variant, anchor]);
 
   if (!mounted || typeof document === 'undefined') return null;
 
@@ -231,15 +250,14 @@ export function Sheet({
           shown ? 'opacity-100' : 'opacity-0'
         }`}
       />
-      {/* Positioning layer — for the sheet variant it is mapped onto the visual viewport (height +
-          translateY) so it covers exactly the area above the on-screen keyboard; `items-end` then rests the
-          panel on the keyboard. Defaults to the full viewport (drawer, desktop, no keyboard). It is
-          pointer-events-none so taps on its empty area fall through to the backdrop above. */}
+      {/* Positioning layer. For a BOTTOM sheet it is mapped onto the visual viewport (height + translateY)
+          so it tracks the keyboard; for a TOP anchor (and drawer / desktop) it is the full, normally
+          scrolling viewport. pointer-events-none so taps on its empty area fall through to the backdrop. */}
       <div
-        className={CONTAINER[variant]}
+        className={containerClass(variant, anchor)}
         role="presentation"
         style={
-          variant === 'sheet'
+          variant === 'sheet' && anchor === 'bottom'
             ? {
                 height: 'var(--sheet-vh, 100dvh)',
                 transform: 'translateY(var(--sheet-top, 0px))',
@@ -255,8 +273,8 @@ export function Sheet({
           aria-labelledby={labelledBy}
           aria-label={labelledBy ? undefined : ariaLabel}
           tabIndex={-1}
-          className={`${PANEL[variant]} transition-[transform,opacity] duration-200 ease-out ${
-            shown ? SHOWN[variant] : HIDDEN[variant]
+          className={`${panelClass(variant, anchor)} transition-[transform,opacity] duration-200 ease-out ${
+            shown ? shownClass(variant) : hiddenClass(variant, anchor)
           } ${panelClassName}`}
         >
           {children}

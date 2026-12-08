@@ -126,7 +126,7 @@ export function SearchAutocomplete({ initialQuery = '', autoFocus = false }: { i
       </form>
 
       {open && items.length > 0 && (
-        <ul id="search-suggestions" role="listbox" className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-surface-border bg-white py-1 shadow-pinned">
+        <ul id="search-suggestions" role="listbox" className="absolute left-0 right-0 top-full z-50 mt-2 max-h-[24rem] overflow-y-auto overscroll-contain rounded-2xl border border-surface-border bg-white py-1 shadow-pinned">
           {items.map((s, i) => (
             <li key={`${s.label}-${i}`} role="option" aria-selected={i === active}>
               <button
