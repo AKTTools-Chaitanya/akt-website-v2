@@ -26,22 +26,23 @@ const description =
   'AKTTOOLS (Akinfo Tools) — genuine tools and spare parts for mobile, laptop and board-level repair. 24+ brands, GST invoice, same-day dispatch across India.';
 
 /**
- * F2 — keyboard-aware bottom sheets, handled in the app via the VisualViewport API (see
- * `components/ui/Sheet.tsx`), NOT by resizing the layout viewport.
+ * F2 — keyboard-aware bottom sheets (see `components/ui/Sheet.tsx`).
  *
- * We deliberately keep the browser default `interactive-widget=resizes-visual` (i.e. we do NOT set
- * `resizes-content`). `resizes-content` shrinks the whole LAYOUT viewport when the on-screen keyboard
- * opens, which reflows the page behind the sheet and re-anchors the fixed overlay mid keyboard
- * animation — the visible "jump / fluctuation" on Android — and it is ignored by iOS Safari entirely.
- *
- * Instead the Sheet measures `window.visualViewport` and glues the panel just above the keyboard with a
- * CSS inset (`--kb-inset`). The layout viewport stays stable (nothing behind the sheet moves), the
- * panel tracks the keyboard on both Android Chrome and iOS Safari, and the math degrades to a 0 inset
- * when there is no keyboard or no VisualViewport support. width/initialScale restate Next's defaults.
+ * `interactive-widget=resizes-content` makes the browser shrink the LAYOUT viewport to the area above
+ * the on-screen keyboard. That is the one signal that is consistent across devices and across steps: on
+ * Android Chrome `visualViewport.height` wobbles between a numeric field and the 6 OTP boxes (the
+ * autofill suggestion strip comes and goes), so a sheet measured from it lands at a different height per
+ * step — the residual "jump" between the phone and OTP steps. With `resizes-content`, `window.innerHeight`
+ * is the authoritative above-keyboard height and is identical for both numeric keyboards, so the Sheet
+ * rests at exactly the same place on every step. The page behind the sheet reflows, but it is dimmed by
+ * the backdrop and the Sheet itself is held steady, so nothing visible moves. iOS Safari ignores this and
+ * keeps the layout viewport stable; the Sheet falls back to `visualViewport` there. width/initialScale
+ * restate Next's defaults.
  */
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  interactiveWidget: 'resizes-content',
 };
 
 export const metadata: Metadata = {

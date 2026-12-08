@@ -145,27 +145,28 @@ export function Sheet({
     restoreRef.current?.focus?.();
   }, [mounted]);
 
-  // Keyboard-aware positioning (F2) — map the positioning layer onto the VisualViewport so a bottom sheet
-  // rests exactly on the keyboard, on both Android Chrome and iOS Safari, with nothing behind it reflowing.
+  // Keyboard-aware positioning (F2) — size the positioning layer to the area above the on-screen keyboard
+  // so a bottom sheet rests exactly on it, identically on every step, with nothing visible moving.
   //
-  // Why mapping and not a `padding-bottom` lift: when the keyboard opens, Android Chrome keeps the LAYOUT
-  // viewport (and therefore `position: fixed`) put but *pans* the visual viewport to reveal the focused
-  // input (`visualViewport.offsetTop` grows). A fixed sheet is dragged by that pan — it floats up to the
-  // top with a grey gap down to the keyboard (measured offsetTop == keyboard height). So instead of lifting
-  // the panel, we size the layer to `visualViewport.height` and `translateY(visualViewport.offsetTop)`:
-  // the layer always covers exactly the visible region above the keyboard, and `items-end` rests the panel
-  // on the keyboard. This tracks the pan by construction. (iOS doesn't pan — offsetTop stays 0, height
-  // shrinks — and the same math degrades to a plain bottom-anchored layer.)
+  // The measurement that matters is the ABOVE-KEYBOARD HEIGHT. With `interactive-widget=resizes-content`
+  // (set in app/layout.tsx), Android Chrome shrinks the LAYOUT viewport to exactly that, so
+  // `window.innerHeight` is the authoritative value — and crucially it is the SAME for the phone field and
+  // the 6 OTP boxes, where `visualViewport.height` wobbles as the autofill suggestion strip appears and
+  // disappears (that wobble was the residual phone->OTP "jump"). iOS Safari ignores `resizes-content` and
+  // keeps the layout viewport, so there we fall back to the visual viewport. We take the MIN of the two
+  // (plus any visual-viewport pan offset) so one formula is correct in every case:
+  //   above-keyboard height = min(innerHeight, visualViewport.height + visualViewport.offsetTop)
+  // and `translateY(visualViewport.offsetTop)` cancels the pan on the rare device that still pans.
   //
   // HOLD across step transitions — the key to "no jump": a multi-step sheet (phone -> OTP -> email) blurs
   // one input before the next auto-focuses, and the network step ("Sending…") can keep the keyboard closed
-  // for a second or more. If the layer grew back to full height each time, the panel would drop to the
-  // bottom and spring back — the jump the user reported. So once the keyboard has opened we HOLD the
-  // keyboard-open geometry through brief closes (the keyboard always returns within the flow) and only
-  // follow it back open. On sheet close the effect cleanup clears the vars, so the next open starts fresh.
+  // for a second or more. If the layer grew back each time, the panel would drop to the bottom and spring
+  // back. So once the keyboard has opened we HOLD the keyboard-open size through brief closes (the keyboard
+  // always returns within the flow) and only follow it back open. Cleanup clears the vars on close.
   useEffect(() => {
     if (!mounted || variant !== 'sheet') return;
     const root = document.documentElement;
+    const vv = window.visualViewport;
     const setVars = (h: number, top: number) => {
       root.style.setProperty('--sheet-vh', `${Math.round(h)}px`);
       root.style.setProperty('--sheet-top', `${Math.round(top)}px`);
@@ -174,34 +175,42 @@ export function Sheet({
       root.style.removeProperty('--sheet-vh');
       root.style.removeProperty('--sheet-top');
     };
-    const vv = window.visualViewport;
-    if (!vv) {
-      // No VisualViewport (old desktop browsers): leave the layer at its full-viewport default.
-      return clear;
-    }
+    // Full (no-keyboard) height captured at mount — the sheet opens from a tap, so the keyboard is down.
+    const baseH = window.innerHeight;
     let raf = 0;
-    let heldOpen = false; // once the keyboard has opened, hold the open geometry through brief closes
-    const KB_OPEN = 120; // px of occluded viewport that counts as "keyboard up"
+    let heldOpen = false; // once the keyboard has opened, hold the open size through brief closes
+    const KB_OPEN = 120; // px of lost height that counts as "keyboard up"
+    // Pick the authoritative above-keyboard height. Prefer innerHeight (resizes-content shrank the layout
+    // to exactly the right value — Android); if it did NOT shrink but the visual viewport did, we're on
+    // iOS / a device that only resizes-visual, so use visualViewport (and its pan offset).
+    const measure = () => {
+      const ih = window.innerHeight;
+      if (baseH - ih > KB_OPEN) return { above: ih, top: 0, open: true }; // resizes-content (Android)
+      if (vv && baseH - vv.height > KB_OPEN) return { above: vv.height, top: vv.offsetTop, open: true }; // iOS / pan
+      return { above: ih, top: 0, open: false }; // keyboard down
+    };
     const update = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
-        const kb = window.innerHeight - vv.height - vv.offsetTop;
-        if (kb > KB_OPEN) {
+        const { above, top, open } = measure();
+        if (open) {
           heldOpen = true;
-          setVars(vv.height, vv.offsetTop); // keyboard up — map to the visible region above it
+          setVars(above, top); // keyboard up — layer covers exactly the area above it
         } else if (!heldOpen) {
-          setVars(vv.height, vv.offsetTop); // keyboard never opened — track normally (e.g. rotation)
+          setVars(above, top); // keyboard never opened — track normally (e.g. rotation)
         }
-        // else: keyboard briefly closed mid-flow — HOLD the last open geometry (no update) to avoid the jump.
+        // else: keyboard briefly closed mid-flow — HOLD the last open size (no update) to avoid the jump.
       });
     };
     update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
+    vv?.addEventListener('resize', update);
+    vv?.addEventListener('scroll', update);
+    window.addEventListener('resize', update); // resizes-content changes innerHeight, not always vv
     return () => {
       cancelAnimationFrame(raf);
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
+      vv?.removeEventListener('resize', update);
+      vv?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
       clear();
     };
   }, [mounted, variant]);
