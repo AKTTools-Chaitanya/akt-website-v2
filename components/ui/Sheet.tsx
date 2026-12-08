@@ -31,7 +31,10 @@ const CONTAINER: Record<Variant, string> = {
 const PANEL: Record<Variant, string> = {
   sheet:
     'relative w-full max-w-sm overflow-y-auto rounded-t-2xl bg-surface shadow-hover outline-none ' +
-    'max-h-[92dvh] sm:rounded-2xl pb-[env(safe-area-inset-bottom)]',
+    // max-height is the visible area above the keyboard: `--kb-inset` is 0 with no keyboard, so this is
+    // 92dvh as before; when the keyboard is up the panel shrinks and scrolls internally (D-02) instead
+    // of being pushed behind it.
+    'max-h-[calc(92dvh-var(--kb-inset,0px))] sm:rounded-2xl pb-[env(safe-area-inset-bottom)]',
   drawer:
     'absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-surface shadow-hover outline-none',
 };
@@ -139,13 +142,50 @@ export function Sheet({
     restoreRef.current?.focus?.();
   }, [mounted]);
 
+  // Keyboard-aware positioning via the VisualViewport API (F2). When the on-screen keyboard opens, the
+  // visual viewport shrinks while the layout viewport (and `position: fixed`) stays put, so a bottom
+  // sheet anchored with `items-end` would sit BEHIND the keyboard. We publish the keyboard height as
+  // `--kb-inset` and lift the sheet by exactly that much — tracking the keyboard on both Android Chrome
+  // and iOS Safari, with the layout viewport left stable so nothing behind the sheet reflows. The inset
+  // is 0 whenever there is no keyboard (or no VisualViewport support), so this is inert on desktop.
+  useEffect(() => {
+    if (!mounted || variant !== 'sheet') return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const root = document.documentElement;
+    let raf = 0;
+    const update = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+        root.style.setProperty('--kb-inset', `${kb}px`);
+      });
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      cancelAnimationFrame(raf);
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+      root.style.removeProperty('--kb-inset');
+    };
+  }, [mounted, variant]);
+
   if (!mounted || typeof document === 'undefined') return null;
 
   // Portal to <body> so the fixed-position overlay escapes ANY ancestor containing block — a parent
   // with transform / filter / backdrop-filter (e.g. the sticky, backdrop-blurred Header) would
   // otherwise trap `position: fixed` to that parent's box instead of the viewport.
   return createPortal(
-    <div className={CONTAINER[variant]} role="presentation">
+    <div
+      className={CONTAINER[variant]}
+      role="presentation"
+      // Lift the bottom sheet above the on-screen keyboard (F2). `items-end` aligns the panel to the
+      // container's content-box bottom, so padding-bottom = keyboard height raises it by exactly that.
+      // Inert for the drawer and whenever `--kb-inset` is 0 (no keyboard / desktop).
+      style={variant === 'sheet' ? { paddingBottom: 'var(--kb-inset, 0px)' } : undefined}
+    >
       <div
         aria-hidden
         onClick={onClose}

@@ -26,19 +26,22 @@ const description =
   'AKTTOOLS (Akinfo Tools) — genuine tools and spare parts for mobile, laptop and board-level repair. 24+ brands, GST invoice, same-day dispatch across India.';
 
 /**
- * F2 — keyboard-aware bottom sheets. The shared `Sheet` primitive anchors the panel to the bottom of
- * the LAYOUT viewport (`items-end`). Android Chrome's default (`resizes-visual`) overlays the on-screen
- * keyboard WITHOUT shrinking the layout viewport, so a short bottom sheet (e.g. the login OTP sheet)
- * and its submit button end up BEHIND the keyboard. `interactive-widget=resizes-content` makes the
- * layout viewport shrink when the keyboard opens, so every bottom sheet (login, address, coupon,
- * support filters) — and its CTA — stays above the keyboard. width/initialScale restate Next's
- * defaults so adding this export does not change the base responsive meta.
- * NOTE: iOS Safari ignores `interactive-widget`; that path must be validated on a real device.
+ * F2 — keyboard-aware bottom sheets, handled in the app via the VisualViewport API (see
+ * `components/ui/Sheet.tsx`), NOT by resizing the layout viewport.
+ *
+ * We deliberately keep the browser default `interactive-widget=resizes-visual` (i.e. we do NOT set
+ * `resizes-content`). `resizes-content` shrinks the whole LAYOUT viewport when the on-screen keyboard
+ * opens, which reflows the page behind the sheet and re-anchors the fixed overlay mid keyboard
+ * animation — the visible "jump / fluctuation" on Android — and it is ignored by iOS Safari entirely.
+ *
+ * Instead the Sheet measures `window.visualViewport` and glues the panel just above the keyboard with a
+ * CSS inset (`--kb-inset`). The layout viewport stays stable (nothing behind the sheet moves), the
+ * panel tracks the keyboard on both Android Chrome and iOS Safari, and the math degrades to a 0 inset
+ * when there is no keyboard or no VisualViewport support. width/initialScale restate Next's defaults.
  */
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  interactiveWidget: 'resizes-content',
 };
 
 export const metadata: Metadata = {
