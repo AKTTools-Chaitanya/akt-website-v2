@@ -49,7 +49,7 @@ export function Footer() {
   if (!chromeFor(pathname).bottomNav) return null;
 
   return (
-    <footer className="mt-16 bg-ink text-white/70">
+    <footer className="mt-16 hidden bg-ink text-white/70 lg:block">
       <div className="container-x grid grid-cols-2 gap-8 py-14 sm:grid-cols-3 lg:grid-cols-5">
         <div className="col-span-2 sm:col-span-3 lg:col-span-1">
           <span className="inline-flex rounded-lg bg-white px-2.5 py-1.5">
