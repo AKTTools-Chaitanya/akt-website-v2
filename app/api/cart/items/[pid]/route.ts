@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { sharedCart, CartUnavailableError } from '@/lib/shared-cart';
+import { sharedCart, CartUnavailableError, CartRejectedError } from '@/lib/shared-cart';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { sessionToken } from '@/lib/session';
 import { parse, updateCartBody } from '@/lib/validate';
@@ -8,6 +8,12 @@ export const dynamic = 'force-dynamic';
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 function fail(e: unknown) {
+  // A business refusal (out of stock, max order, MOV…) carries the server's own wording and is NOT
+  // a technical failure: surface it verbatim so the card can explain itself and stop inviting a
+  // retry. 200 (like the coupon route's `coupon_rejected`) so the client always reads the body.
+  if (e instanceof CartRejectedError) {
+    return NextResponse.json({ ok: false, code: 'rejected', message: e.message }, { status: 200, headers: NO_STORE });
+  }
   const code = e instanceof CartUnavailableError ? 'cart_unavailable' : 'error';
   return NextResponse.json({ ok: false, code, message: 'Your cart is temporarily unavailable.' }, { status: 502, headers: NO_STORE });
 }

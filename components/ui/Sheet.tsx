@@ -168,10 +168,12 @@ export function Sheet({
     return () => document.removeEventListener('keydown', onKey, true);
   }, [mounted, onClose]);
 
-  // Restore focus to the trigger once fully unmounted.
+  // Restore focus to the trigger once fully unmounted. `preventScroll` so restoring focus never
+  // yanks the page to bring the trigger into view — a trigger below the fold (or one replaced by
+  // post-action content, e.g. the account gate's "Sign in" after login) must not cause a scroll jump.
   useEffect(() => {
     if (mounted) return;
-    restoreRef.current?.focus?.();
+    restoreRef.current?.focus?.({ preventScroll: true });
   }, [mounted]);
 
   // Keyboard-aware positioning (F2) — size the positioning layer to the area above the on-screen keyboard

@@ -10,10 +10,14 @@ import { itemFromCartItem } from '@/lib/analytics';
  * sync with the cart, so the header total updates live.
  */
 export function QuickAdd({ item, disabled }: { item: Omit<CartItem, 'qty'>; disabled?: boolean }) {
-  const { items, add, setQty } = useCart();
+  const { items, add, setQty, isSoldOut } = useCart();
   const qty = items.find((i) => i.id === item.id)?.qty ?? 0;
 
-  if (disabled) {
+  // `disabled` is the 15-min-stale listing index; `isSoldOut` is a refusal the LIVE table just gave.
+  // Show the sold-out state and stop inviting a tap — but a live refusal only replaces the control
+  // when nothing is in the cart yet; if a line already exists, keep the stepper so the customer can
+  // still decrease/remove what they hold (the toast already told them why + was refused).
+  if (disabled || (isSoldOut(item.id) && qty === 0)) {
     return <span className="text-[12px] font-medium text-ink-muted">Out of stock</span>;
   }
 

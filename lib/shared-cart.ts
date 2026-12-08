@@ -29,6 +29,20 @@ export class CartUnavailableError extends Error {
   }
 }
 
+/**
+ * The backend RAN the operation and REFUSED it for a business reason — out of stock, max order,
+ * minimum order value, etc. It carries the server's own wording (`{status:false, message}`), which
+ * the UI shows verbatim, because the legacy API gives no code to switch on. Distinct from
+ * `CartUnavailableError` (a technical failure): a refusal is not retryable and is not a bug — the
+ * customer must see *why*, and a stale-index "Add" must stop inviting a second tap.
+ */
+export class CartRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CartRejectedError';
+  }
+}
+
 /** The API answers status:false for an EMPTY cart ("No items in the cart.") and for clearing an
  *  already-empty cart ("Cart items not found.") — both are success, not failures. */
 const EMPTY_MESSAGES = /no items in the cart|cart is empty|cart items? not found|records not found/i;
@@ -172,7 +186,7 @@ export const sharedCart = {
 
   async add(deviceId: string, pid: number, qty: number, token?: string): Promise<CartSummary> {
     const r = await call('api-add-to-cart', { product_id: pid, quantity: qty, device_id: deviceId }, token);
-    if (!r.status && !EMPTY_MESSAGES.test(r.message)) throw new CartUnavailableError();
+    if (!r.status && !EMPTY_MESSAGES.test(r.message)) throw new CartRejectedError(r.message);
     // add-to-cart returns a partial cart; re-read for the authoritative, fully-mapped summary.
     return this.get(deviceId, token);
   },
@@ -192,7 +206,7 @@ export const sharedCart = {
     const type = newQty > have ? 'add' : 'minus';
     const quantity = Math.abs(newQty - have);
     const r = await call('api-update-cart-item', { product_id: pid, quantity, type, device_id: deviceId }, token);
-    if (!r.status && !EMPTY_MESSAGES.test(r.message)) throw new CartUnavailableError();
+    if (!r.status && !EMPTY_MESSAGES.test(r.message)) throw new CartRejectedError(r.message);
     return this.get(deviceId, token);
   },
 

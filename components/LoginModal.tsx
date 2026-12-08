@@ -118,6 +118,11 @@ export function LoginModal() {
    *  already-loaded account page, which read as the sign-in still working). */
   async function finishSignedIn() {
     clearEmailGate(); // the sign-up completed — forget the resumable email-gate
+    // Dismiss the on-screen keyboard NOW, before the (awaited) cart refresh, so its slide-down
+    // animation overlaps the network wait and is finished by the time the modal closes onto the
+    // page — otherwise the keyboard retracts only after the reveal and reads as a "page jump from
+    // the bottom" as the fixed bottom nav slides into view behind the closing sheet (Android).
+    (document.activeElement as HTMLElement | null)?.blur?.();
     await refresh();
     closeRef.current();
   }

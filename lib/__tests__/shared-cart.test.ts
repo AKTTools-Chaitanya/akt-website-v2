@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { sharedCart, CartUnavailableError } from '../shared-cart';
+import { sharedCart, CartUnavailableError, CartRejectedError } from '../shared-cart';
 
 /** Build a fake fetch Response whose .json() resolves to `body`. */
 function res(body: unknown) {
@@ -85,6 +85,16 @@ describe('sharedCart.add', () => {
     expect(fetchMock.mock.calls[0][1].body).toContain('device_id=dev1');
     expect(s.items).toHaveLength(1);
   });
+
+  it('throws CartRejectedError carrying the server wording when the backend refuses (out of stock)', async () => {
+    // The live stock table beats the 15-min-stale index: the card said "Add", the server says no.
+    fetchMock.mockResolvedValueOnce(res({ status: false, message: 'This product is currently out of stock.' }));
+    const err = await sharedCart.add('dev1', 17, 1).catch((e) => e);
+    expect(err).toBeInstanceOf(CartRejectedError);
+    expect(err.message).toBe('This product is currently out of stock.');
+    // A refusal must NOT re-read (no second call) — the caller rolls back its own optimistic guess.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('sharedCart.set — absolute qty → add/minus delta', () => {
@@ -118,6 +128,15 @@ describe('sharedCart.set — absolute qty → add/minus delta', () => {
       .mockResolvedValueOnce(emptyCart()); // re-read
     await sharedCart.set('dev1', 17, 0);
     expect(fetchMock.mock.calls[1][0]).toContain('api-remove-cart-item');
+  });
+
+  it('throws CartRejectedError (with the server wording) when an increase is refused for max order', async () => {
+    fetchMock
+      .mockResolvedValueOnce(okCart(CART)) // current (qty 2)
+      .mockResolvedValueOnce(res({ status: false, message: 'The available quantity for Screwdriver is: 3' })); // update refused
+    const err = await sharedCart.set('dev1', 17, 5).catch((e) => e);
+    expect(err).toBeInstanceOf(CartRejectedError);
+    expect(err.message).toBe('The available quantity for Screwdriver is: 3');
   });
 
   it('a product not yet in the cart is ADDED', async () => {

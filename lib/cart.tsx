@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { CartSummary, CartLine } from './cart-types';
 import { createSerialQueue } from './queue';
+import { isOutOfStockRefusal, refusalIsFresh } from './stock-truth';
 
 /**
  * Website cart — on the SHARED New-App cart APIs (api-get-cart/add/update/remove) through the BFF.
@@ -53,6 +54,11 @@ interface CartContextValue {
   drawerOpen: boolean;
   openDrawer: () => void;
   closeDrawer: () => void;
+  // STOCKTRUTH + notices: the server is authoritative over the 15-min-stale listing index, so a
+  // refusal is surfaced (notice) and the product is remembered sold-out (isSoldOut) for the session.
+  notice: string | null;
+  clearNotice: () => void;
+  isSoldOut: (id: string) => boolean;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -90,6 +96,7 @@ async function api(method: string, path: string, body?: unknown) {
     ok: res.ok && json?.ok !== false,
     data: json?.data as CartSummary | undefined,
     loggedIn: json?.logged_in === true,
+    code: json?.code as string | undefined,
     message: json?.message as string | undefined,
   };
 }
@@ -101,6 +108,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Products the SERVER refused for stock this session (id → timestamp). Strictly better evidence
+  // than the 15-min-stale listing index; entries expire (refusalIsFresh) so a restock recovers.
+  const [soldOut, setSoldOut] = useState<Record<string, number>>({});
+  const [notice, setNotice] = useState<string | null>(null);
   const modeRef = useRef<Mode>('loading');
   modeRef.current = mode;
   // One queue per provider instance: every cart mutation runs serially, so an absolute-quantity
@@ -136,13 +147,25 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
    * read the same stale quantity and compound their deltas. On an unknown outcome we re-read the
    * authoritative cart — we never silently retry a non-idempotent delta.
    */
-  const serverCall = useCallback((fn: () => Promise<Awaited<ReturnType<typeof api>>>) => {
+  const serverCall = useCallback((fn: () => Promise<Awaited<ReturnType<typeof api>>>, pid?: string) => {
     return enqueue(async () => {
       setSyncing(true);
       try {
         const r = await fn();
-        if (r.ok) applyServer(r.data);
-        else await init(); // re-read the authoritative cart rather than keep an optimistic guess
+        if (r.ok) {
+          applyServer(r.data);
+        } else {
+          // The server refused (or the cart is unavailable). Re-read the authoritative cart so the
+          // optimistic guess is rolled back — never silently retry a non-idempotent delta.
+          await init();
+          // Surface the server's own wording (why the + "did nothing"); fall back to a generic line.
+          setNotice(r.message || 'Your cart could not be updated.');
+          // STOCKTRUTH: a stock refusal came from the LIVE table and beats the stale index — remember
+          // it so the card stops offering "Add" and shows the sold-out state, like the New App.
+          if (pid && r.code === 'rejected' && isOutOfStockRefusal(r.message)) {
+            setSoldOut((prev) => ({ ...prev, [pid]: Date.now() }));
+          }
+        }
       } finally {
         setSyncing(false);
       }
@@ -157,7 +180,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         if (i >= 0) { const n = [...prev]; n[i] = { ...n[i], qty: n[i].qty + qty }; return n; }
         return [...prev, { ...item, qty }];
       });
-      serverCall(() => api('POST', '/api/cart/items', { pid: Number(item.id), qty }));
+      serverCall(() => api('POST', '/api/cart/items', { pid: Number(item.id), qty }), item.id);
     },
     [serverCall]
   );
@@ -165,7 +188,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const setQty = useCallback(
     (id: string, qty: number) => {
       setItems((prev) => (qty <= 0 ? prev.filter((x) => x.id !== id) : prev.map((x) => (x.id === id ? { ...x, qty } : x))));
-      serverCall(() => api('PATCH', `/api/cart/items/${Number(id)}`, { qty }));
+      serverCall(() => api('PATCH', `/api/cart/items/${Number(id)}`, { qty }), id);
     },
     [serverCall]
   );
@@ -202,6 +225,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     serverCall(() => api('DELETE', '/api/cart/coupon'));
   }, [serverCall]);
 
+  const isSoldOut = useCallback((id: string) => refusalIsFresh(soldOut[id]), [soldOut]);
+  const clearNotice = useCallback(() => setNotice(null), []);
+
   const value = useMemo<CartContextValue>(() => {
     const count = items.reduce((n, i) => n + i.qty, 0);
     const subtotal = summary ? summary.totals.grand_paise / 100 : items.reduce((n, i) => n + i.qty * i.price, 0);
@@ -209,10 +235,47 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       items, count, subtotal, ready, mode, syncing, summary,
       add, setQty, remove, clear, applyCoupon, removeCoupon, refresh: init,
       drawerOpen, openDrawer: () => setDrawerOpen(true), closeDrawer: () => setDrawerOpen(false),
+      notice, clearNotice, isSoldOut,
     };
-  }, [items, ready, mode, syncing, summary, add, setQty, remove, clear, applyCoupon, removeCoupon, init, drawerOpen]);
+  }, [items, ready, mode, syncing, summary, add, setQty, remove, clear, applyCoupon, removeCoupon, init, drawerOpen, notice, clearNotice, isSoldOut]);
 
-  return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
+  return (
+    <CartContext.Provider value={value}>
+      {children}
+      <CartNotice />
+    </CartContext.Provider>
+  );
+}
+
+/**
+ * A single transient toast for the cart's own messages — chiefly the server's reason for refusing a
+ * tap ("This product is currently out of stock"). Mirrors the New App's `useHomeNotice` toast so the
+ * + never looks like it "did nothing". Auto-dismisses; polite live region so it is announced.
+ */
+function CartNotice() {
+  const { notice, clearNotice } = useCart();
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(clearNotice, 3200);
+    return () => clearTimeout(t);
+  }, [notice, clearNotice]);
+
+  return (
+    <div
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 z-[70] flex justify-center px-4"
+      style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
+    >
+      {notice ? (
+        <div
+          role="status"
+          className="pointer-events-auto max-w-sm rounded-xl bg-ink px-4 py-3 text-center text-[13px] font-medium text-white shadow-hover"
+        >
+          {notice}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export function useCart(): CartContextValue {
