@@ -4,23 +4,24 @@ import { useEffect } from 'react';
 
 /**
  * Scroll restoration for the App Router — restores the listing scroll position on Back/Forward with no
- * visible bounce, and without setTimeout/polling-based position correction.
+ * visible bounce, and without timing-based (setTimeout/polling) correction.
  *
- * Two measured App-Router behaviours make naive restoration fail:
+ * SAVE — why not just save on scroll. A forward nav (listing -> PDP) scrolls the window to 0 *while the
+ * URL is still the outgoing listing* (the reset fires before `pushState` flips the URL), so a plain
+ * save-on-scroll persists 0 for the listing and there is nothing to restore on Back. The gap between
+ * that reset and `pushState` is not reliably small — measured 14ms on a local build but 87ms through
+ * the staging CDN — so any "ignore a 0 for N ms / frames" guard is fragile. Instead we snapshot the
+ * true position on the *click that starts the navigation* (scrollY is still correct at click time) and
+ * then BLOCK further saves until a real scroll gesture resumes them. The post-click reset can never
+ * clobber the snapshot, independent of timing. A genuine scroll to the top is still saved as 0, because
+ * the click snapshot captures wherever the user actually was.
  *
- *  1. FORWARD nav (listing -> PDP) scrolls the window to 0 *while the URL is still the outgoing listing*
- *     (the reset fires ~10ms before `pushState` flips the URL). A plain save-on-scroll therefore
- *     clobbers the listing's saved position to 0, so there is nothing to restore on Back. We defer
- *     committing a scroll-to-0 and cancel it when a push/replaceState follows — i.e. we never persist a
- *     0 that is really a navigation reset, only a genuine user scroll to the top.
- *
- *  2. BACK/FORWARD re-renders the listing at scrollTop 0 and the router focuses its content container,
- *     which scrolls to the top *again* a few frames later. We own restoration (`scrollRestoration =
- *     'manual'`) and re-apply the saved position as soon as the content can hold it (driven by
- *     ResizeObserver/MutationObserver — layout events, not a timer loop). During that short window we
- *     also force the router's container `focus()` to `preventScroll`, which removes the reset entirely
- *     so the position lands in a single step with no 0 -> target flash. Any real user gesture (wheel,
- *     touch, pointer, key) aborts restoration immediately so we never fight the user.
+ * RESTORE — on Back/Forward the listing re-renders at scrollTop 0 and the router focuses its content
+ * container, which scrolls to the top again a few frames later. We own restoration
+ * (`scrollRestoration = 'manual'`) and re-apply the saved position as soon as the content can hold it
+ * (ResizeObserver/MutationObserver — layout events, not a timer loop), while forcing the router's
+ * container `focus()` to `preventScroll` during the short restore window so the reset is removed and
+ * the position lands in ONE step with no 0 -> target flash. Any real user gesture aborts immediately.
  */
 export function ScrollRestorer() {
   useEffect(() => {
@@ -34,41 +35,30 @@ export function ScrollRestorer() {
     const pos = new Map<string, number>();
     const keyOf = () => (window.history.state as { key?: string } | null)?.key || window.location.href;
 
-    // --- Save scrollY per history entry (clobber-safe) ------------------------------------------------
+    // --- Save (click-snapshot + block, timing-independent) --------------------------------------------
+    let blocked = false; // true = don't persist scroll (a navigation-initiating click just happened)
     let raf = 0;
-    let pendingZeroKey: string | null = null;
     const onScroll = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
-        const k = keyOf();
-        const y = window.scrollY;
-        if (y > 0) {
-          pos.set(k, y);
-          pendingZeroKey = null;
-        } else {
-          // Defer the 0: only persist it if no navigation (push/replaceState) follows within two frames.
-          const mark = k;
-          pendingZeroKey = mark;
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() => {
-              if (pendingZeroKey === mark && keyOf() === mark) pos.set(mark, 0);
-            }),
-          );
-        }
+        if (!blocked) pos.set(keyOf(), window.scrollY);
       });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
 
-    const origPush = history.pushState.bind(history);
-    const origReplace = history.replaceState.bind(history);
-    history.pushState = function pushState(...args: Parameters<History['pushState']>) {
-      pendingZeroKey = null; // a nav is happening — discard any just-seen reset-to-0 for the old entry
-      return origPush(...args);
+    // A click may start a navigation; capture the real position NOW (before any route reset) and stop
+    // saving until the user scrolls again. Capture phase so this runs before the router's own handler.
+    const onClickCapture = () => {
+      pos.set(keyOf(), window.scrollY);
+      blocked = true;
     };
-    history.replaceState = function replaceState(...args: Parameters<History['replaceState']>) {
-      pendingZeroKey = null;
-      return origReplace(...args);
+    document.addEventListener('click', onClickCapture, true);
+    // A real scroll gesture means we are NOT mid-navigation — resume saving.
+    const resume = () => {
+      blocked = false;
     };
+    window.addEventListener('wheel', resume, { passive: true, capture: true });
+    window.addEventListener('touchmove', resume, { passive: true, capture: true });
 
     // --- Restore on Back/Forward (bounce-free) --------------------------------------------------------
     const origFocus = HTMLElement.prototype.focus;
@@ -88,8 +78,12 @@ export function ScrollRestorer() {
 
     const onPop = () => {
       const target = pos.get(keyOf());
-      if (typeof target !== 'number' || target <= 0) return; // nothing saved, or top — let the router be
+      if (typeof target !== 'number' || target <= 0) {
+        blocked = false; // new entry, nothing to restore — allow saving again
+        return;
+      }
 
+      blocked = true; // hold saves off while we drive the scroll back to `target`
       suppressFocusScroll = true;
       let stopped = false;
       let ro: ResizeObserver | null = null;
@@ -101,6 +95,7 @@ export function ScrollRestorer() {
         if (stopped) return;
         stopped = true;
         suppressFocusScroll = false;
+        blocked = false;
         ro?.disconnect();
         bodyRo?.disconnect();
         mo?.disconnect();
@@ -128,10 +123,11 @@ export function ScrollRestorer() {
 
     return () => {
       window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('click', onClickCapture, true);
+      window.removeEventListener('wheel', resume, true);
+      window.removeEventListener('touchmove', resume, true);
       window.removeEventListener('popstate', onPop);
       cancelAnimationFrame(raf);
-      history.pushState = origPush;
-      history.replaceState = origReplace;
       HTMLElement.prototype.focus = origFocus;
     };
   }, []);
