@@ -245,6 +245,13 @@ export interface SubmitArgs {
   agentId?: string | null;
   gstCompany?: string | null;
   gstNumber?: string | null;
+  /**
+   * AKT-BILLADDR: a billing address that DIFFERS from the delivery address (invoice only). `null`
+   * (same as delivery) sends no `_ship` fields, so the server stores NULL in those columns — the
+   * byte-identical no-billing behaviour every order has had. The courier is always quoted from the
+   * DELIVERY address, so billing can never move the parcel, the quote or the charge.
+   */
+  billing?: { name: string; line1: string; line2?: string; city: string; state: string; pincode: string } | null;
 }
 
 export interface SubmitResult {
@@ -289,6 +296,19 @@ export async function submitCheckout(token: string, p: SubmitArgs): Promise<Subm
     ...(p.usedCouponId ? { used_coupon_id: p.usedCouponId } : {}),
     ...(p.agentId ? { agent_id: p.agentId } : {}),
     ...(p.gstCompany && p.gstNumber ? { company_name: p.gstCompany, gst_number: p.gstNumber } : {}),
+    // AKT-BILLADDR: the six `_ship` fields submitcheckout_post() writes for a separate billing
+    // address. The server treats a non-empty ship_address as "this order has a separate billing
+    // address"; ship_address2 is dropped when blank rather than sent empty.
+    ...(p.billing
+      ? {
+          shipping_name: p.billing.name,
+          ship_address: p.billing.line1,
+          ...(p.billing.line2 ? { ship_address2: p.billing.line2 } : {}),
+          state_ship: p.billing.state,
+          city_ship: p.billing.city,
+          zipcode_bill: p.billing.pincode,
+        }
+      : {}),
   };
   const r = await call('api-submit-checkout', body, { token });
 

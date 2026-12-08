@@ -62,6 +62,10 @@ export default function CheckoutPage() {
   // (cheapest standard); a chosen id re-prices server-side via the summary's shipping_method param.
   const [shippingMethod, setShippingMethod] = useState<string | null>(null);
   const [repricing, setRepricing] = useState(false);
+  // Billing address (New App BillingCard). `null` = same as delivery (invoice only; sends nothing).
+  // A chosen SAVED-address id different from delivery is sent to the invoice, never the courier.
+  const [billingAddressId, setBillingAddressId] = useState<number | null>(null);
+  const [billingPicker, setBillingPicker] = useState(false);
   // Coupons & offers (New App parity). The applied coupon is the server's own (summary.coupon);
   // apply / remove / list are the existing BFF routes — the backend owns every reservation.
   const [couponOpen, setCouponOpen] = useState(false);
@@ -334,6 +338,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({
           idempotency_key: idemKey, address_id: addressId, shipping_method: shippingMethod ?? summary?.shipping?.id ?? 'standard',
           cart_hash: cart?.cart_hash, use_wallet: useWallet,
+          ...(billingAddressId && billingAddressId !== addressId ? { billing_address_id: billingAddressId } : {}),
           ...(gstOpen && gstNumber ? { gst_number: gstNumber, gst_company: gstCompany } : {}),
         }),
       });
@@ -403,6 +408,8 @@ export default function CheckoutPage() {
   const w = summary?.wallet;
   const deliveryOptions = summary?.shipping_options ?? [];
   const selectedShip = shippingMethod ?? summary?.shipping?.id ?? null;
+  const billingSame = !billingAddressId || billingAddressId === addressId;
+  const billingAddr = billingSame ? null : (addresses.find((a) => a.id === billingAddressId) ?? null);
   const savingsPaise = cart?.totals.savings_paise ?? 0;
   // Pay bar amount: when the wallet covers part of the order, the customer pays the online remainder;
   // otherwise the full grand total. Every figure here is the server's (summary.wallet / totals).
@@ -483,6 +490,44 @@ export default function CheckoutPage() {
                   <Link href="/account/addresses" className="inline-block text-[12px] font-medium text-ink-muted underline active:text-brand">+ Add new address</Link>
                 </div>
               )}
+            </Block>
+
+            <GroupRule />
+
+            {/* Billing address — invoice only. Defaults to the delivery address (sends nothing); a
+                different SAVED address can be chosen. It never affects the courier quote or charge. */}
+            <Block title="Billing address" actionLabel={billingPicker ? undefined : (billingSame ? 'Change' : 'Edit')} onAction={() => setBillingPicker(true)}>
+              {billingPicker ? (
+                <div className="space-y-2" role="radiogroup" aria-label="Billing address">
+                  <label className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${billingSame ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
+                    <input type="radio" name="billing" checked={billingSame} onChange={() => { setBillingAddressId(null); setBillingPicker(false); }} className="mt-0.5 accent-brand" />
+                    <div className="text-[13px]"><div className="font-semibold text-ink">Same as delivery address</div><div className="text-ink-muted">Used for your invoice only.</div></div>
+                  </label>
+                  {addresses.filter((a) => a.id !== addressId).map((a) => (
+                    <label key={a.id} className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${billingAddressId === a.id ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
+                      <input type="radio" name="billing" checked={billingAddressId === a.id} onChange={() => { setBillingAddressId(a.id); setBillingPicker(false); }} className="mt-1 accent-brand" />
+                      <div className="text-[13px] leading-relaxed">
+                        <div className="font-semibold text-ink">{a.name}</div>
+                        <div className="text-ink-soft">{a.address1}, {a.city}, {a.state} — {a.pincode}</div>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              ) : billingSame ? (
+                <div className="flex items-center gap-3 text-[13px]">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-strong text-ink-muted"><ReceiptIcon /></span>
+                  <div><div className="text-ink">Same as delivery address</div><div className="text-ink-muted">Used for your invoice only.</div></div>
+                </div>
+              ) : billingAddr ? (
+                <div className="flex items-start gap-3 text-[13px]">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-strong text-ink-muted"><ReceiptIcon /></span>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-ink">{billingAddr.name}</div>
+                    <div className="text-ink-soft">{billingAddr.address1}{billingAddr.address2 ? `, ${billingAddr.address2}` : ''}, {billingAddr.city}, {billingAddr.state} — {billingAddr.pincode}</div>
+                    <span className="mt-1.5 inline-block rounded-full border border-surface-border px-2 py-0.5 text-[10.5px] font-semibold text-ink-muted">Different from delivery address</span>
+                  </div>
+                </div>
+              ) : null}
             </Block>
 
             <GroupRule />
@@ -749,6 +794,7 @@ function PhoneIcon() { return (<svg className="h-3 w-3" viewBox="0 0 24 24" fill
 function WalletIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1" /><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H5" /><circle cx="16.5" cy="13" r="1.2" fill="currentColor" stroke="none" /></svg>); }
 function ShieldIcon() { return (<svg className="h-3.5 w-3.5 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" /><path d="m9 12 2 2 4-4" /></svg>); }
 function CheckIcon() { return (<svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>); }
+function ReceiptIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M5 3v18l2-1.2L9 21l2-1.2L13 21l2-1.2L17 21l2-1.2V3l-2 1.2L15 3l-2 1.2L11 3 9 4.2 7 3 5 4.2Z" /><path d="M8 8h8M8 12h8" /></svg>); }
 function ChevronIcon({ className = '' }: { className?: string }) { return (<svg className={`h-4 w-4 text-ink-muted ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>); }
 
 function CheckoutSkeleton() {

@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = parse(placeOrderBody, await req.json().catch(() => ({})));
   if (!parsed.ok) return parsed.response;
-  const { address_id: addressId, shipping_method: shippingMethod, cart_hash: passedCartHash, use_wallet: useWallet, gst_number: gstNumber, gst_company: gstCompany } = parsed.value;
+  const { address_id: addressId, shipping_method: shippingMethod, cart_hash: passedCartHash, use_wallet: useWallet, gst_number: gstNumber, gst_company: gstCompany, billing_address_id: billingAddressId } = parsed.value;
 
   const deviceId = getOrCreateDeviceId();
   try {
@@ -66,6 +66,15 @@ export async function POST(req: NextRequest) {
 
     const address = addresses.find((a) => String(a.id) === addressId);
     if (!address) return NextResponse.json({ ok: false, code: 'invalid_address', message: 'Select a valid delivery address.' }, { status: 422, headers: NO_STORE });
+
+    // AKT-BILLADDR: a separate billing address is a SAVED address of this customer's, different from
+    // the delivery one. Resolved from the token owner's own book (never client-sent strings). Same as
+    // delivery (or an unknown id) sends nothing — the server keeps the _ship columns NULL, exactly as
+    // before. Billing is invoice-only and never enters the courier quote or the order identity.
+    const billingAddr = billingAddressId && billingAddressId !== addressId ? addresses.find((a) => String(a.id) === billingAddressId) : undefined;
+    const billing = billingAddr
+      ? { name: billingAddr.name, line1: billingAddr.address1, line2: billingAddr.address2 || undefined, city: billingAddr.city, state: billingAddr.state, pincode: billingAddr.pincode }
+      : null;
 
     const options = await courierCharges({ weightKg: totals.weightKg, pincode: address.pincode, address: address.address1, phone: session.user.phone || '' });
     const option = pickOption(options, shippingMethod);
@@ -100,6 +109,7 @@ export async function POST(req: NextRequest) {
       usedCouponId: totals.coupon?.id ?? null,
       gstCompany: gstCompany ?? null,
       gstNumber: gstNumber ?? null,
+      billing,
     };
 
     let result: SubmitResult = await submitCheckout(session.token, args);
