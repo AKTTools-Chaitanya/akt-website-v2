@@ -45,7 +45,9 @@ export default function CartPage() {
 
   const t = summary?.totals;
   const grand = t ? t.grand_paise / 100 : subtotal;
-  const savings = t && t.savings_paise > 0 ? t.savings_paise / 100 : 0;
+  // Whole rupees, like the New App SavingsBanner — saving_price can carry paise, which on a headline
+  // figure reads as a rounding artefact rather than a saving.
+  const savings = t && t.savings_paise > 0 ? Math.round(t.savings_paise / 100) : 0;
   // Distinct lines vs total pieces, like the New App header ("6 items · 6 pieces").
   const itemCount = items.length;
   const pieceCount = items.reduce((n, i) => n + i.qty, 0);

@@ -8,21 +8,25 @@ import { checkoutGateView, shouldAutoOpenLogin } from '@/lib/checkout-gate';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
 import { gstinError, orgNameError, gstPairReady, gstinTail, sameGst, normaliseGstin, gstSaveMarker, shouldAttemptGstSave, type GstDetails } from '@/lib/gst-domain';
-import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
+import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout } from '@/lib/cashfree-web';
 import { pollOrderOutcome, fetchOrderOutcome, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import type { Address } from '@/lib/addresses-api';
-import type { CheckoutSummary, PlaceResult } from '@/lib/cart-types';
+import type { CheckoutSummary, PlaceResult, EligibleCoupon } from '@/lib/cart-types';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+// Reason codes as the summary route emits them (app/api/checkout/summary) — these were previously
+// mis-keyed, so a blocked checkout showed a greyed button and no sentence saying why.
 const REASON: Record<string, string> = {
-  address_required: 'Select a delivery address',
-  not_serviceable: 'We don’t deliver to this pincode yet',
-  mov_not_met: 'Cart is below the minimum order value',
-  unavailable_items: 'Some items are no longer available — review your cart',
+  no_address: 'Select a delivery address',
+  cart_empty: 'Your cart is empty',
+  out_of_stock: 'Some items are no longer available — review your cart',
+  below_mov: 'Your cart is below the minimum order value',
+  no_delivery: 'We don’t deliver to this pincode yet',
+  gst_invalid: 'Enter a valid GSTIN, or clear the GST fields',
 };
 
 /** The payment leg's UI state after an order is placed. `outcome` is the backend-authoritative word. */
@@ -37,7 +41,11 @@ export default function CheckoutPage() {
   const [addressId, setAddressId] = useState<number | null>(null);
   const [changingAddr, setChangingAddr] = useState(false);
   const [itemsOpen, setItemsOpen] = useState(false);
-  const [needGst, setNeedGst] = useState(false);
+  const [prices, setPrices] = useState(false);
+  // GST invoice — a collapsible card (New App "GST invoice" Block). Opening it is the intent to add
+  // one; a valid pair entered while open is what gets sent. Replaces the old "I need a GST invoice"
+  // checkbox — the card's own disclosure is the switch now.
+  const [gstOpen, setGstOpen] = useState(false);
   const [gstCompany, setGstCompany] = useState('');
   const [gstNumber, setGstNumber] = useState('');
   // Saved GST profile (G1): fetched when signed in → prefill + "save for next time".
@@ -50,6 +58,14 @@ export default function CheckoutPage() {
   const gstSaveFlight = useRef(makeGstSaveFlight());
   const lastSavedGstRef = useRef<string>('');
   const [useWallet, setUseWallet] = useState(false);
+  // Coupons & offers (New App parity). The applied coupon is the server's own (summary.coupon);
+  // apply / remove / list are the existing BFF routes — the backend owns every reservation.
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponErr, setCouponErr] = useState<string | null>(null);
+  const [eligible, setEligible] = useState<EligibleCoupon[]>([]);
+  const eligibleLoadedRef = useRef(false);
+  const [codeInput, setCodeInput] = useState('');
   const [summary, setSummary] = useState<CheckoutSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
@@ -117,11 +133,11 @@ export default function CheckoutPage() {
   // Prefill the GST fields from the saved profile the first time the customer opens the GST section —
   // never over something they are already typing, and only when a profile exists.
   useEffect(() => {
-    if (!needGst || !savedGst || gstPrefilledRef.current) return;
+    if (!gstOpen || !savedGst || gstPrefilledRef.current) return;
     gstPrefilledRef.current = true;
     setGstCompany((c) => (c === '' ? savedGst.orgName : c));
     setGstNumber((g) => (g === '' ? savedGst.gstin : g));
-  }, [needGst, savedGst]);
+  }, [gstOpen, savedGst]);
 
   // Save / update the profile. The decision (signed in · wants an invoice · toggle on · valid · changed)
   // lives in one pure predicate so every trigger — field blur, enabling the toggle, and checkout submit —
@@ -133,7 +149,7 @@ export default function CheckoutPage() {
   const trySaveGst = useCallback(async () => {
     const org = gstCompany.trim();
     const gstin = normaliseGstin(gstNumber);
-    if (!shouldAttemptGstSave({ signedIn: mode === 'server', needGst, remember: rememberGst, org, gstin, lastSavedMarker: lastSavedGstRef.current })) return;
+    if (!shouldAttemptGstSave({ signedIn: mode === 'server', needGst: gstOpen, remember: rememberGst, org, gstin, lastSavedMarker: lastSavedGstRef.current })) return;
     const marker = gstSaveMarker(org, gstin);
     setGstSaveErr(null);
     const out = await gstSaveFlight.current.run(async () => {
@@ -144,7 +160,7 @@ export default function CheckoutPage() {
     if (!out) return; // a concurrent call was dropped by the single-flight latch — leave state untouched
     if (out.ok) { setSavedGst(out.saved); lastSavedGstRef.current = marker; }
     else setGstSaveErr(out.message);
-  }, [mode, needGst, rememberGst, gstCompany, gstNumber]);
+  }, [mode, gstOpen, rememberGst, gstCompany, gstNumber]);
 
   // Enabling "Save for next time" (or any flip of the toggle) attempts the save for whatever valid
   // details are already entered — the previous build only saved on a field blur, so toggling it on
@@ -160,13 +176,52 @@ export default function CheckoutPage() {
     if (!addressId) { setSummary(null); return; }
     const q = new URLSearchParams({ address_id: String(addressId) });
     if (cart?.cart_hash) q.set('cart_hash', cart.cart_hash);
-    if (needGst && gstNumber) { q.set('gst_number', gstNumber); if (gstCompany) q.set('gst_company', gstCompany); }
+    if (gstOpen && gstNumber) { q.set('gst_number', gstNumber); if (gstCompany) q.set('gst_company', gstCompany); }
     if (useWallet) q.set('use_wallet', '1');
     const r = await fetch(`/api/checkout/summary?${q.toString()}`);
     const j = await r.json();
     if (j.ok) setSummary(j.data);
-  }, [addressId, needGst, gstNumber, gstCompany, useWallet, cart?.cart_hash]);
+  }, [addressId, gstOpen, gstNumber, gstCompany, useWallet, cart?.cart_hash]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
+
+  /* --------------------------------------------------------------------------------- coupons */
+  // Lazy-load the eligible list the first time the coupon panel opens (New App AKT-CPNPEEK). A
+  // failure is silent — the list degrades to the manual code box, which is the only universal path.
+  const openCouponPanel = useCallback(() => {
+    setCouponOpen(true);
+    if (eligibleLoadedRef.current) return;
+    eligibleLoadedRef.current = true;
+    (async () => {
+      try { const r = await fetch('/api/coupons'); const j = await r.json(); if (j.ok) setEligible(j.data?.coupons ?? []); } catch { /* keep the manual box */ }
+    })();
+  }, []);
+
+  // Apply / remove go through the existing BFF routes; the backend owns the reservation. On success we
+  // re-read BOTH the cart (so the badge/drawer reflect the new total) and the checkout summary (the
+  // authoritative money shown here). The browser never sends an amount.
+  const applyCode = useCallback(async (code: string) => {
+    const c = code.trim();
+    if (!c || couponBusy) return;
+    setCouponBusy(true); setCouponErr(null);
+    try {
+      const r = await fetch('/api/cart/coupon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: c }) });
+      const j = await r.json();
+      if (!j.ok) { setCouponErr(j.message || 'That coupon could not be applied.'); return; }
+      setCodeInput(''); setCouponOpen(false);
+      await refresh(); await loadSummary();
+    } catch { setCouponErr('Coupons are temporarily unavailable.'); }
+    finally { setCouponBusy(false); }
+  }, [couponBusy, refresh, loadSummary]);
+
+  const removeCode = useCallback(async () => {
+    if (couponBusy) return;
+    setCouponBusy(true); setCouponErr(null);
+    try {
+      await fetch('/api/cart/coupon', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      await refresh(); await loadSummary();
+    } catch { setCouponErr('Could not remove the coupon.'); }
+    finally { setCouponBusy(false); }
+  }, [couponBusy, refresh, loadSummary]);
 
   // Unmount: stop any in-flight poll and block late state writes.
   // Set alive TRUE on mount (not just rely on the initial ref): under React StrictMode (dev) the
@@ -251,7 +306,7 @@ export default function CheckoutPage() {
     // Best-effort profile save on submit (G1-1): catches details populated without a trailing blur
     // (autofill, Enter). Fire-and-forget — never awaited — so a failed/slow save can't block or delay
     // the order, which always carries the GST entered for THIS order via the payload below. The
-    // predicate inside guards needGst/toggle/validity/changed, and the single-flight dedups any
+    // predicate inside guards gstOpen/toggle/validity/changed, and the single-flight dedups any
     // in-flight blur/toggle save.
     void trySaveGst();
     setPlaceErr(''); setPlacing(true);
@@ -262,7 +317,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({
           idempotency_key: idemKey, address_id: addressId, shipping_method: summary?.shipping?.id ?? 'standard',
           cart_hash: cart?.cart_hash, use_wallet: useWallet,
-          ...(needGst && gstNumber ? { gst_number: gstNumber, gst_company: gstCompany } : {}),
+          ...(gstOpen && gstNumber ? { gst_number: gstNumber, gst_company: gstCompany } : {}),
         }),
       });
       j = await r.json();
@@ -317,10 +372,7 @@ export default function CheckoutPage() {
     return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} />; // ACTIVE / UNKNOWN — resumable
   }
   const gate = checkoutGateView({ ready, isServer: mode === 'server', modalOpen: loginOpen, cartCount: cart?.count ?? null });
-  // Signed out, modal open → a CALM, STATIC backdrop sits behind the sign-in sheet. (Previously this
-  // was the animate-pulse CheckoutSkeleton, whose pulsing grey blocks showed through the dimmed sheet
-  // backdrop and read as the page "fluctuating" during sign-in.) No skeleton, no animation — the sheet
-  // is the only thing moving.
+  // Signed out, modal open → a CALM, STATIC backdrop sits behind the sign-in sheet.
   if (gate === 'signin') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Please sign in to continue — your cart is saved.</p></Gate>;
   // Signed out, modal dismissed → a quiet fallback that reopens sign-in; the cart is preserved.
   if (gate === 'signin-dismissed') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Please sign in to continue — your cart is saved.</p><button onClick={openLogin} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">Sign in</button><Link href="/cart" className="mt-3 text-[13px] font-semibold text-ink-muted hover:text-ink">Back to cart</Link></Gate>;
@@ -332,47 +384,227 @@ export default function CheckoutPage() {
   const selected = addresses.find((a) => a.id === addressId);
   const items = summary?.items ?? [];
   const w = summary?.wallet;
+  const savingsPaise = cart?.totals.savings_paise ?? 0;
+  // Pay bar amount: when the wallet covers part of the order, the customer pays the online remainder;
+  // otherwise the full grand total. Every figure here is the server's (summary.wallet / totals).
+  const payOnline = useWallet && w && w.online_paise > 0 ? w.online_paise / 100 : grand;
+  const payLabel = useWallet && w && w.applied_paise > 0 && w.online_paise > 0 ? 'Pay online' : 'To pay';
+  const canPay = !!summary?.ready && !placing;
+  const blockerNote = summary && !summary.ready ? (REASON[summary.reasons[0]] ?? '') : '';
+  const payPrimary = placing ? 'Placing…' : 'Place order';
+
+  // The wallet toggle + secure note that sit above the Pay button in both the mobile fixed bar and
+  // the desktop inline pay card (New App AKT-WALLETBAR: the last money decision, beside the amount).
+  const payExtras = (
+    <>
+      {w && (w.available_paise > 0 || w.applied_paise > 0) && (
+        <label className="mb-2 flex cursor-pointer items-center gap-3 rounded-xl border border-surface-border bg-surface px-3 py-2.5">
+          <span className={`flex h-7 w-7 items-center justify-center rounded-full ${useWallet ? 'bg-success/15 text-success' : 'bg-surface-strong text-ink-muted'}`}><WalletIcon /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-semibold text-ink">{useWallet && w.applied_paise > 0 ? `${inr(w.applied_paise / 100)} from wallet` : 'Use wallet balance'}</span>
+            <span className={`block text-[11.5px] ${useWallet ? 'text-success' : 'text-ink-muted'}`}>
+              {useWallet && w.applied_paise > 0
+                ? (w.online_paise > 0 ? `${inr(w.online_paise / 100)} to pay online` : 'Covers the full order')
+                : `${inr(w.available_paise / 100)} available`}
+              {useWallet && w.applied_paise === 0 && !w.combined_enabled ? ' · usable only when it covers the full order' : ''}
+            </span>
+          </span>
+          <input type="checkbox" role="switch" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} aria-label="Use wallet balance" className="h-5 w-5 accent-brand" />
+        </label>
+      )}
+      <div className="mb-2 flex items-center gap-2 text-[11.5px] text-ink-muted">
+        <ShieldIcon /> Payments are handled by AKT’s payment partner
+      </div>
+    </>
+  );
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-28 pt-5 sm:pb-10">
-      <h1 className="mb-4 text-lg font-semibold text-ink">Checkout</h1>
-
-      {summary?.changed && (
-        <div className="mb-3 rounded-xl border border-signal/30 bg-signal-soft/50 px-4 py-2.5 text-[12.5px] text-ink">Your cart changed — review the updated total before paying.</div>
+    <div className="min-h-screen bg-surface-alt">
+      {savingsPaise > 0 && (
+        <div className="flex items-center justify-center gap-2 bg-success/10 px-4 py-2.5 text-[13px] font-semibold text-success" role="status">
+          <TagIcon /> You’re saving {inr(Math.round(savingsPaise / 100))} on this order
+        </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_21rem]">
-        <div className="space-y-4">
-          {/* Deliver to — compact, with Change */}
-          <Section title="Deliver to">
-            {selected && !changingAddr ? (
-              <div className="flex items-start justify-between gap-3">
-                <div className="text-[13px] leading-relaxed">
-                  <div className="font-semibold text-ink">{selected.name} {selected.is_default && <span className="ml-1 text-[11px] font-medium text-brand">Default</span>}</div>
-                  <div className="text-ink-soft">{selected.address1}{selected.address2 ? `, ${selected.address2}` : ''}, {selected.city}, {selected.state} — {selected.pincode}</div>
-                </div>
-                <button onClick={() => setChangingAddr(true)} className="shrink-0 rounded-lg border border-surface-border px-3 py-1.5 text-[12px] font-semibold text-ink active:border-brand">Change</button>
-              </div>
-            ) : addresses.length === 0 ? (
-              <Link href="/account/addresses" className="flex items-center gap-2 text-[13px] font-medium text-brand">+ Add a delivery address</Link>
-            ) : (
-              <div className="space-y-2">
-                {addresses.map((a) => (
-                  <label key={a.id} className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${addressId === a.id ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
-                    <input type="radio" name="addr" checked={addressId === a.id} onChange={() => { setAddressId(a.id); setChangingAddr(false); }} className="mt-1 accent-brand" />
-                    <div className="text-[13px] leading-relaxed">
-                      <div className="font-semibold text-ink">{a.name}{a.is_default && <span className="ml-1 text-[11px] text-brand">Default</span>}</div>
-                      <div className="text-ink-soft">{a.address1}, {a.city}, {a.state} — {a.pincode}</div>
+      <div className="mx-auto max-w-xl px-4 pb-36 pt-4 sm:pb-10">
+        {summary?.changed && (
+          <div className="mb-3 rounded-xl border border-signal/30 bg-signal-soft/50 px-4 py-2.5 text-[12.5px] text-ink">Your cart changed — review the updated total before paying.</div>
+        )}
+
+        <div className="space-y-3">
+          {/* Where it goes, and how it travels — one card, hairline-separated (AKT-CKSECTIONS). */}
+          <GroupCard>
+            <Block title="Delivery address" actionLabel={selected && !changingAddr ? 'Change' : undefined} onAction={() => setChangingAddr(true)} attention={ready && !selected}>
+              {selected && !changingAddr ? (
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/[0.08] text-brand"><PinIcon /></span>
+                  <div className="min-w-0 text-[13px] leading-relaxed">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">{(selected.kind || 'Address')}</span>
+                      {selected.is_default && <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10.5px] font-bold text-success">Default</span>}
                     </div>
-                  </label>
-                ))}
-                <Link href="/account/addresses" className="inline-block text-[12px] font-medium text-ink-muted underline active:text-brand">+ Add new address</Link>
+                    <div className="mt-0.5 font-semibold text-ink">{selected.name}</div>
+                    <div className="text-ink-soft">{selected.address1}{selected.address2 ? `, ${selected.address2}` : ''}, {selected.city}, {selected.state} — {selected.pincode}</div>
+                    {selected.phone && <div className="mt-0.5 flex items-center gap-1 text-ink-muted"><PhoneIcon /> {selected.phone}</div>}
+                  </div>
+                </div>
+              ) : addresses.length === 0 ? (
+                <Link href="/account/addresses" className="flex items-center gap-2 text-[13px] font-semibold text-brand">+ Add a delivery address</Link>
+              ) : (
+                <div className="space-y-2">
+                  {addresses.map((a) => (
+                    <label key={a.id} className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${addressId === a.id ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
+                      <input type="radio" name="addr" checked={addressId === a.id} onChange={() => { setAddressId(a.id); setChangingAddr(false); }} className="mt-1 accent-brand" />
+                      <div className="text-[13px] leading-relaxed">
+                        <div className="font-semibold text-ink">{a.name}{a.is_default && <span className="ml-1 text-[11px] text-brand">Default</span>}</div>
+                        <div className="text-ink-soft">{a.address1}, {a.city}, {a.state} — {a.pincode}</div>
+                      </div>
+                    </label>
+                  ))}
+                  <Link href="/account/addresses" className="inline-block text-[12px] font-medium text-ink-muted underline active:text-brand">+ Add new address</Link>
+                </div>
+              )}
+            </Block>
+
+            <GroupRule />
+
+            {/* Delivery — shows the server's chosen courier + charge. The in-place courier CHOOSER
+                lands in the next milestone; the figure here is already the server's own. */}
+            <Block title="Delivery">
+              {summary?.shipping ? (
+                <div className="flex items-center justify-between gap-3 text-[13px]">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-ink">{summary.shipping.name}</div>
+                    {summary.shipping.eta && <div className="text-ink-muted">{summary.shipping.eta}</div>}
+                  </div>
+                  <div className="shrink-0 font-semibold tabular-nums text-ink">{summary.shipping.rate_paise === 0 ? 'Free' : inr(summary.shipping.rate_paise / 100)}</div>
+                </div>
+              ) : (
+                <p className="text-[13px] text-ink-muted">{selected ? 'Checking delivery for this address…' : 'Choose a delivery address to see options.'}</p>
+              )}
+            </Block>
+          </GroupCard>
+
+          {/* The invoice identity — GST now, Agent Name lands in a later milestone. */}
+          <GroupCard>
+            <Block title="GST invoice" open={gstOpen} onToggle={() => setGstOpen((v) => !v)}>
+              {gstOpen ? (() => {
+                const org = gstCompany.trim();
+                const gstin = normaliseGstin(gstNumber);
+                const oErr = orgNameError(gstCompany);
+                const gErr = gstinError(gstNumber);
+                const pairOk = gstPairReady(org, gstin);
+                const savedMatch = pairOk && sameGst(savedGst, { orgName: org, gstin });
+                return (
+                  <div className="space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input value={gstCompany} onChange={(e) => setGstCompany(e.target.value)} onBlur={() => void trySaveGst()} placeholder="Company name" aria-label="GST company name" className="rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm outline-none focus:border-brand" />
+                      <input value={gstNumber} onChange={(e) => setGstNumber(normaliseGstin(e.target.value))} onBlur={() => void trySaveGst()} placeholder="GSTIN (15 chars)" aria-label="GSTIN" maxLength={15} className="rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm uppercase outline-none focus:border-brand" />
+                    </div>
+                    {(gErr || oErr) && <p className="text-[12px] text-danger">{gErr || oErr}</p>}
+                    {mode === 'server' && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-2 text-[12px] text-ink-muted">
+                          <input type="checkbox" checked={rememberGst} onChange={(e) => setRememberGst(e.target.checked)} className="accent-brand" /> Save for next time
+                        </label>
+                        {gstSaving ? (
+                          <span className="text-[12px] text-ink-muted">Saving…</span>
+                        ) : gstSaveErr ? (
+                          <span className="text-[12px] text-signal">{gstSaveErr}</span>
+                        ) : savedMatch ? (
+                          <span className="inline-flex items-center gap-1 text-[12px] text-success">
+                            <CheckIcon /> Saved for next time
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
+                    {savedGst && !savedMatch && pairOk && (
+                      <p className="text-[11.5px] text-ink-muted">Using GSTIN ending {gstinTail(gstin)} for this order.</p>
+                    )}
+                  </div>
+                );
+              })() : (
+                <p className="text-[13px] text-ink-muted">{gstPairReady(gstCompany.trim(), normaliseGstin(gstNumber)) ? `GSTIN ending ${gstinTail(normaliseGstin(gstNumber))} will be on the invoice.` : 'Add a GST invoice for this order (optional).'}</p>
+              )}
+            </Block>
+          </GroupCard>
+
+          {/* Coupons & offers (server-owned). Applied → the saving + Remove; otherwise a way in to
+              the eligible list and the manual code box. */}
+          <section className="rounded-2xl border border-surface-border bg-surface p-4">
+            <h2 className="mb-3 text-[13px] font-semibold text-ink">Coupons &amp; offers</h2>
+            {summary?.coupon?.code ? (
+              <div className="flex items-center gap-3">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-success/15 text-success"><CheckIcon /></span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-semibold text-success">Saved {inr((summary.coupon.discount_paise || 0) / 100)} with {summary.coupon.code}</div>
+                  <div className="text-[11.5px] text-ink-muted">Applied to this order</div>
+                </div>
+                <button onClick={() => void removeCode()} disabled={couponBusy} className="shrink-0 text-[12px] font-bold text-brand disabled:opacity-50">{couponBusy ? '…' : 'REMOVE'}</button>
+              </div>
+            ) : !couponOpen ? (
+              <button onClick={openCouponPanel} className="flex w-full items-center gap-2 text-left text-[13px] font-semibold text-brand">
+                <TagIcon /> Have a coupon code?
+                <ChevronIcon className="ml-auto" />
+              </button>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex gap-2">
+                  <input value={codeInput} onChange={(e) => setCodeInput(e.target.value.toUpperCase())} onKeyDown={(e) => { if (e.key === 'Enter') void applyCode(codeInput); }} placeholder="Enter coupon code" aria-label="Coupon code" className="min-w-0 flex-1 rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm uppercase outline-none focus:border-brand" />
+                  <button onClick={() => void applyCode(codeInput)} disabled={couponBusy || !codeInput.trim()} className="shrink-0 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-40">{couponBusy ? '…' : 'Apply'}</button>
+                </div>
+                {eligible.length > 0 && (
+                  <ul className="space-y-2">
+                    {eligible.map((c) => (
+                      <li key={c.code} className="flex items-center gap-3 rounded-xl border border-surface-border p-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[13px] font-semibold text-ink">{c.code}</div>
+                          <div className="text-[11.5px] text-ink-muted">Save {inr(c.value)}{c.min_order > 0 ? ` · min order ${inr(c.min_order)}` : ''}</div>
+                        </div>
+                        <button onClick={() => void applyCode(c.code)} disabled={couponBusy} className="shrink-0 text-[12px] font-bold text-brand disabled:opacity-50">APPLY</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
-          </Section>
+            {couponErr && <p className="mt-2 text-[12px] text-danger">{couponErr}</p>}
+          </section>
 
-          {/* Order items — compact, expandable (trust) */}
-          <Section title={`Items (${items.length || cart?.count || 0})`} action={items.length ? (<button onClick={() => setItemsOpen((v) => !v)} className="text-[12px] font-semibold text-brand">{itemsOpen ? 'Hide' : 'View'}</button>) : null}>
+          {/* Price details — collapsible; every figure is the server's own. */}
+          <section className="rounded-2xl border border-surface-border bg-surface p-4">
+            <button onClick={() => setPrices((v) => !v)} className="flex w-full items-center justify-between" aria-expanded={prices}>
+              <h2 className="text-[13px] font-semibold text-ink">Price details</h2>
+              <ChevronIcon className={prices ? 'rotate-180 transition' : 'transition'} />
+            </button>
+            <dl className="mt-3 space-y-2 text-[13px]">
+              {prices && t && (
+                <>
+                  <PriceRow label={`Items total (${items.length || cart?.count || 0})`} value={inr((t.subtotal_paise ?? 0) / 100)} />
+                  <PriceRow label="Taxable value" value={inr(Math.max(0, (t.subtotal_paise - t.tax_paise)) / 100)} muted />
+                  <PriceRow label="GST" value={inr((t.tax_paise ?? 0) / 100)} muted />
+                </>
+              )}
+              {prices && t && t.discount_paise > 0 && <PriceRow label={summary?.coupon?.code ? `Coupon discount (${summary.coupon.code})` : 'Coupon discount'} value={`− ${inr(t.discount_paise / 100)}`} good />}
+              {prices && <PriceRow label="Delivery charge" value={t ? (t.shipping_paise === 0 ? 'Free' : inr(t.shipping_paise / 100)) : '—'} muted />}
+              {prices && useWallet && w && w.applied_paise > 0 && <PriceRow label="Paid from wallet" value={`− ${inr(w.applied_paise / 100)}`} good />}
+            </dl>
+            {prices && <div className="my-3 h-px bg-surface-border" />}
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-sm font-bold text-ink">{payLabel === 'Pay online' ? 'Pay online now' : 'Total amount'}</div>
+                <div className="text-[11.5px] text-ink-muted">Confirmed by AKT before payment</div>
+              </div>
+              <div className="text-lg font-bold tabular-nums text-ink">{inr(payOnline)}</div>
+            </div>
+          </section>
+
+          {/* Items — collapsible thumbnail row / full list. */}
+          <section className="rounded-2xl border border-surface-border bg-surface p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-[13px] font-semibold text-ink">Items ({items.length || cart?.count || 0})</h2>
+              {items.length ? <button onClick={() => setItemsOpen((v) => !v)} className="text-[12px] font-semibold text-brand">{itemsOpen ? 'Hide' : 'View'}</button> : null}
+            </div>
             {!itemsOpen ? (
               <div className="flex items-center gap-2 overflow-x-auto">
                 {items.slice(0, 6).map((it) => (
@@ -394,136 +626,107 @@ export default function CheckoutPage() {
                 ))}
               </div>
             )}
-          </Section>
+          </section>
 
-          {/* Payment method */}
-          <Section title="Payment">
-            <div className="space-y-2">
-              <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${!useWallet ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
-                <input type="radio" checked={!useWallet} onChange={() => setUseWallet(false)} className="accent-brand" />
-                <div className="flex-1"><div className="text-[13px] font-semibold text-ink">Pay online</div><div className="text-[11.5px] text-ink-muted">UPI · Cards · Netbanking · Wallets</div></div>
-                <Secure />
-              </label>
-              {w && w.available_paise > 0 && (
-                <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${useWallet ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
-                  <input type="radio" checked={useWallet} onChange={() => setUseWallet(true)} className="accent-brand" />
-                  <div className="flex-1">
-                    <div className="text-[13px] font-semibold text-ink">Wallet balance</div>
-                    <div className="text-[11.5px] text-ink-muted">{inr(w.available_paise / 100)} available{useWallet && w.applied_paise > 0 ? ` · ${w.online_paise > 0 ? `${inr(w.applied_paise / 100)} + ${inr(w.online_paise / 100)} online` : 'covers full order'}` : ''}</div>
-                    {useWallet && w.applied_paise === 0 && !w.combined_enabled && <div className="text-[11.5px] text-signal">Usable only when it covers the full order</div>}
-                  </div>
-                </label>
-              )}
-            </div>
-            {/* GST invoice — optional, tucked. Saved-profile prefill + "save for next time" (G1). */}
-            <div className="mt-3 border-t border-surface-border pt-3">
-              <label className="flex items-center gap-2 text-[12.5px] text-ink-soft">
-                <input type="checkbox" checked={needGst} onChange={(e) => setNeedGst(e.target.checked)} className="accent-brand" /> I need a GST invoice
-              </label>
-              {needGst && (() => {
-                const org = gstCompany.trim();
-                const gstin = normaliseGstin(gstNumber);
-                const oErr = orgNameError(gstCompany);
-                const gErr = gstinError(gstNumber);
-                const pairOk = gstPairReady(org, gstin);
-                const savedMatch = pairOk && sameGst(savedGst, { orgName: org, gstin });
-                return (
-                  <div className="mt-2.5 space-y-2">
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <input value={gstCompany} onChange={(e) => setGstCompany(e.target.value)} onBlur={() => void trySaveGst()} placeholder="Company name" aria-label="GST company name" className="rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm outline-none focus:border-brand" />
-                      <input value={gstNumber} onChange={(e) => setGstNumber(normaliseGstin(e.target.value))} onBlur={() => void trySaveGst()} placeholder="GSTIN (15 chars)" aria-label="GSTIN" maxLength={15} className="rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm uppercase outline-none focus:border-brand" />
-                    </div>
-                    {(gErr || oErr) && <p className="text-[12px] text-danger">{gErr || oErr}</p>}
-                    {mode === 'server' && (
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="flex items-center gap-2 text-[12px] text-ink-muted">
-                          <input type="checkbox" checked={rememberGst} onChange={(e) => setRememberGst(e.target.checked)} className="accent-brand" /> Save for next time
-                        </label>
-                        {gstSaving ? (
-                          <span className="text-[12px] text-ink-muted">Saving…</span>
-                        ) : gstSaveErr ? (
-                          <span className="text-[12px] text-signal">{gstSaveErr}</span>
-                        ) : savedMatch ? (
-                          <span className="inline-flex items-center gap-1 text-[12px] text-success">
-                            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
-                            Saved for next time
-                          </span>
-                        ) : null}
-                      </div>
-                    )}
-                    {savedGst && !savedMatch && pairOk && (
-                      <p className="text-[11.5px] text-ink-muted">Using GSTIN ending {gstinTail(gstin)} for this order.</p>
-                    )}
-                  </div>
-                );
-              })()}
-            </div>
-          </Section>
-
-          <TrustStrip />
-        </div>
-
-        {/* Bill (desktop pinned) */}
-        <aside className="h-fit lg:sticky lg:top-24">
-          <div className="rounded-2xl border border-surface-border bg-surface-alt p-4">
-            <h2 className="text-[13px] font-semibold uppercase tracking-wide text-ink-muted">Bill details</h2>
-            <dl className="mt-3 space-y-2 text-[13px]">
-              <Row label={`Item total (${items.length || cart?.count || 0})`} value={inr((t?.subtotal_paise ?? cart?.totals.goods_paise ?? 0) / 100)} />
-              {t && t.discount_paise > 0 && <Row label="Discount" value={`− ${inr(t.discount_paise / 100)}`} accent />}
-              <Row label="Delivery" value={t ? (t.shipping_paise === 0 ? 'Free' : inr(t.shipping_paise / 100)) : '—'} />
-              <Row label="GST" value="Included" muted />
-              {useWallet && w && w.applied_paise > 0 && <Row label="Wallet" value={`− ${inr(w.applied_paise / 100)}`} accent />}
-            </dl>
-            <div className="mt-3 flex items-center justify-between border-t border-surface-border pt-3">
-              <span className="text-sm font-semibold text-ink">{useWallet && w && w.applied_paise > 0 && w.online_paise > 0 ? 'Pay online' : 'To pay'}</span>
-              <span className="text-lg font-bold tabular-nums text-ink">{inr(useWallet && w && w.online_paise > 0 ? w.online_paise / 100 : grand)}</span>
-            </div>
+          {/* Desktop pay card (inline). Mobile uses the fixed bar below. */}
+          <div className="hidden rounded-2xl border border-surface-border bg-surface p-4 sm:block">
+            {payExtras}
             {summary && !summary.ready && summary.reasons.length > 0 && (
-              <ul className="mt-3 space-y-1">{summary.reasons.map((r) => <li key={r} className="text-[12px] text-signal">• {REASON[r] ?? r}</li>)}</ul>
+              <ul className="mb-3 space-y-1">{summary.reasons.map((r) => <li key={r} className="text-[12px] text-signal">• {REASON[r] ?? r}</li>)}</ul>
             )}
-            {placeErr && <p className="mt-3 text-[12px] text-danger">{placeErr}</p>}
-            <button disabled={!summary?.ready || placing} onClick={placeOrder} className="mt-4 hidden w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40 sm:flex">
-              {placing ? 'Placing…' : 'Place order'}
+            {placeErr && <p className="mb-3 text-[12px] text-danger">{placeErr}</p>}
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">{payLabel}</span>
+              <span className="text-xl font-bold tabular-nums text-ink">{inr(payOnline)}</span>
+            </div>
+            <button disabled={!canPay} onClick={placeOrder} className="flex w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
+              {payPrimary}
             </button>
           </div>
-        </aside>
+        </div>
       </div>
 
-      <StickyBar primaryLabel={placing ? 'Placing…' : 'Place order'} onPrimary={placeOrder} disabled={!summary?.ready} loading={placing}
-        amount={inr(useWallet && w && w.online_paise > 0 ? w.online_paise / 100 : grand)}
-        amountLabel={useWallet && w && w.applied_paise > 0 && w.online_paise > 0 ? 'Pay online' : 'To pay'}
-        note={summary && !summary.ready ? (REASON[summary.reasons[0]] ?? '') : placeErr || undefined} />
+      {/* Mobile fixed pay bar — wallet toggle + secure note + CTA, in thumb reach. */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-surface-border bg-surface/95 px-4 pb-[env(safe-area-inset-bottom)] pt-3 backdrop-blur sm:hidden">
+        {payExtras}
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="truncate text-[11px] font-medium uppercase tracking-wide text-ink-muted">{payLabel}</div>
+            <div className="text-lg font-bold leading-tight tabular-nums text-ink">{inr(payOnline)}</div>
+            {(blockerNote || placeErr) && <div className="truncate text-[11px] text-ink-muted">{placeErr || blockerNote}</div>}
+          </div>
+          <button type="button" onClick={placeOrder} disabled={!canPay} className="flex h-12 min-w-[9.5rem] items-center justify-center rounded-xl bg-brand px-6 text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-40">
+            {payPrimary}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
-function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section className="rounded-2xl border border-surface-border bg-surface p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-[13px] font-semibold uppercase tracking-wide text-ink-muted">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
+/* ----------------------------------------------------------------------- presentational parts */
+
+/** A white card that groups several Blocks with hairline rules (New App Group). */
+function GroupCard({ children }: { children: React.ReactNode }) {
+  return <section className="overflow-hidden rounded-2xl border border-surface-border bg-surface">{children}</section>;
+}
+function GroupRule() { return <div className="mx-4 h-px bg-surface-border" />; }
+
+/**
+ * One row of a group: a title with either a right-aligned action (Change/Add) or a chevron toggle,
+ * then its body. `attention` tints the title when the server is waiting on this answer.
+ */
+function Block({ title, children, actionLabel, onAction, open, onToggle, attention }: {
+  title: string; children: React.ReactNode;
+  actionLabel?: string; onAction?: () => void;
+  open?: boolean; onToggle?: () => void; attention?: boolean;
+}) {
+  const header = (
+    <div className="mb-2.5 flex items-center justify-between gap-2">
+      <h2 className={`text-[13px] font-semibold ${attention ? 'text-brand' : 'text-ink'}`}>{title}</h2>
+      {onToggle ? (
+        <ChevronIcon className={open ? 'rotate-180 transition' : 'transition'} />
+      ) : actionLabel && onAction ? (
+        <button onClick={onAction} className="text-[12px] font-bold text-brand">{actionLabel}</button>
+      ) : null}
+    </div>
   );
+  if (onToggle) {
+    return (
+      <div className="p-4">
+        <button onClick={onToggle} className="flex w-full items-center justify-between gap-2" aria-expanded={open}>
+          <h2 className={`text-[13px] font-semibold ${attention ? 'text-brand' : 'text-ink'}`}>{title}</h2>
+          <ChevronIcon className={open ? 'rotate-180 transition' : 'transition'} />
+        </button>
+        <div className="mt-2.5">{children}</div>
+      </div>
+    );
+  }
+  return <div className="p-4">{header}{children}</div>;
 }
-function Row({ label, value, muted, accent }: { label: string; value: string; muted?: boolean; accent?: boolean }) {
-  return (<div className="flex items-center justify-between"><dt className={muted ? 'text-ink-muted' : 'text-ink-soft'}>{label}</dt><dd className={`tabular-nums ${accent ? 'font-semibold text-brand' : 'text-ink'}`}>{value}</dd></div>);
+
+function PriceRow({ label, value, muted, good }: { label: string; value: string; muted?: boolean; good?: boolean }) {
+  return (<div className="flex items-center justify-between"><dt className={muted ? 'text-ink-muted' : 'text-ink-soft'}>{label}</dt><dd className={`tabular-nums ${good ? 'font-semibold text-success' : 'text-ink'}`}>{value}</dd></div>);
 }
+
 function Gate({ title, children }: { title: string; children: React.ReactNode }) {
   return (<div className="mx-auto flex max-w-md flex-col items-center px-4 py-20 text-center"><h1 className="text-lg font-semibold text-ink">{title}</h1>{children}</div>);
 }
-function Secure() { return (<svg className="h-4 w-4 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>); }
+
+/* icons */
+function TagIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41 11 3.83A2 2 0 0 0 9.59 3H4a1 1 0 0 0-1 1v5.59A2 2 0 0 0 3.83 11l9.58 9.59a2 2 0 0 0 2.83 0l4.35-4.35a2 2 0 0 0 0-2.83Z" /><circle cx="7.5" cy="7.5" r="1.3" fill="currentColor" stroke="none" /></svg>); }
+function PinIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>); }
+function PhoneIcon() { return (<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.1-8.7A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.4-1.2a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z" /></svg>); }
+function WalletIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1" /><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H5" /><circle cx="16.5" cy="13" r="1.2" fill="currentColor" stroke="none" /></svg>); }
+function ShieldIcon() { return (<svg className="h-3.5 w-3.5 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" /><path d="m9 12 2 2 4-4" /></svg>); }
+function CheckIcon() { return (<svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>); }
+function ChevronIcon({ className = '' }: { className?: string }) { return (<svg className={`h-4 w-4 text-ink-muted ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>); }
 
 function CheckoutSkeleton() {
   return (
-    <div className="mx-auto max-w-5xl px-4 pt-5">
+    <div className="mx-auto max-w-xl px-4 pt-5">
       <Skeleton className="mb-4 h-6 w-28" />
-      <div className="grid gap-5 lg:grid-cols-[1fr_21rem]">
-        <div className="space-y-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}</div>
-        <Skeleton className="h-64 rounded-2xl" />
-      </div>
+      <div className="space-y-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}</div>
     </div>
   );
 }
