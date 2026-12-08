@@ -4,7 +4,9 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { CartCount } from './CartCount';
+import { SearchSheet } from './SearchSheet';
 import { useMobileTitleEntry } from '@/lib/mobile-header';
+import { chromeFor } from '@/lib/chrome';
 
 /**
  * Mobile (<sm) app-style top bar — the New App's category/detail chrome: a back arrow, the page
@@ -37,6 +39,7 @@ export function MobileTopBar() {
   const entry = useMobileTitleEntry();
   const isHome = pathname === '/';
   const title = (entry && entry.path === pathname ? entry.title : TITLES[pathname]) ?? 'AKTTOOLS';
+  const chrome = chromeFor(pathname); // central per-route config (search icon + cart visibility)
 
   return (
     <div className="container-x flex items-center gap-1.5 py-2.5">
@@ -61,8 +64,13 @@ export function MobileTopBar() {
         <h1 className="min-w-0 flex-1 truncate text-[17px] font-bold leading-tight text-ink">{title}</h1>
       )}
 
-      <div className="ml-auto shrink-0">
-        <CartCount variant="icon" />
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {/* PDP: a search icon (keeps the gallery high), mirroring the New App's Product header. Opens
+            the keyboard-aware search sheet (a bare /search link would redirect to /categories). */}
+        {chrome.search === 'icon' && <SearchSheet variant="icon" />}
+        {/* Header cart icon only where the New App shows it (browse + PDP). The Cart bottom-tab is
+            always present, so this is omitted on Home/Search/Cart/Checkout/Account to avoid duplication. */}
+        {chrome.headerCart && <CartCount variant="icon" />}
       </div>
     </div>
   );

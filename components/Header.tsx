@@ -5,6 +5,8 @@ import { AccountButton } from './AccountButton';
 import { SearchAutocomplete } from './SearchAutocomplete';
 import { SmartTopNav } from './SmartTopNav';
 import { MobileTopBar } from './MobileTopBar';
+import { MobileSearchSlot } from './MobileSearchSlot';
+import { HeaderHeightVar } from './HeaderHeightVar';
 
 /**
  * Header.
@@ -17,6 +19,7 @@ import { MobileTopBar } from './MobileTopBar';
 export function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-surface-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85">
+      <HeaderHeightVar />
       {/* Desktop row */}
       <div className="container-x hidden items-center gap-3 py-3 sm:flex sm:gap-5">
         <Link href="/" className="shrink-0" aria-label="AKTTOOLS home">
@@ -39,9 +42,10 @@ export function Header() {
         <MobileTopBar />
       </div>
 
-      {/* Mobile search — same pinned search, full-width row. */}
-      <div className="container-x pb-3 sm:hidden">
-        <SearchAutocomplete />
+      {/* Mobile search — contextual per route (lib/chrome): the live input on /search, a tappable pill
+          on browse screens, an icon on PDP (in the top bar), and nothing on Home/cart/checkout/account. */}
+      <div className="sm:hidden">
+        <MobileSearchSlot />
       </div>
 
       {/* Desktop smart top nav (hides the current page's own link). Mobile uses the bottom tab bar. */}
