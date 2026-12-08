@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { CartCount } from './CartCount';
+import { WishlistCount } from './WishlistCount';
 import { SearchSheet } from './SearchSheet';
 import { useMobileTitleEntry } from '@/lib/mobile-header';
 import { chromeFor } from '@/lib/chrome';
@@ -68,9 +68,9 @@ export function MobileTopBar() {
         {/* PDP: a search icon (keeps the gallery high), mirroring the New App's Product header. Opens
             the keyboard-aware search sheet (a bare /search link would redirect to /categories). */}
         {chrome.search === 'icon' && <SearchSheet variant="icon" />}
-        {/* Header cart icon only where the New App shows it (browse + PDP). The Cart bottom-tab is
-            always present, so this is omitted on Home/Search/Cart/Checkout/Account to avoid duplication. */}
-        {chrome.headerCart && <CartCount variant="icon" />}
+        {/* The Cart lives in the bottom tab bar, so the header's product-action slot shows the WISHLIST
+            (not a duplicate cart) on browse + PDP — a heart to the saved-products screen. */}
+        {chrome.headerCart && <WishlistCount />}
       </div>
     </div>
   );
