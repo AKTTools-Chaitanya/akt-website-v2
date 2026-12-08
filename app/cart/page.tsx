@@ -46,17 +46,31 @@ export default function CartPage() {
   const t = summary?.totals;
   const grand = t ? t.grand_paise / 100 : subtotal;
   const savings = t && t.savings_paise > 0 ? t.savings_paise / 100 : 0;
+  // Distinct lines vs total pieces, like the New App header ("6 items · 6 pieces").
+  const itemCount = items.length;
+  const pieceCount = items.reduce((n, i) => n + i.qty, 0);
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-36 pt-5 sm:pb-10">
-      <div className="mb-4 flex items-baseline gap-2">
-        <h1 className="text-lg font-semibold text-ink">Cart</h1>
-        <span className="text-sm text-ink-muted">· {summary?.count ?? items.length} item{(summary?.count ?? items.length) > 1 ? 's' : ''}</span>
+      {/* On mobile the global top bar already shows "Your cart" — don't repeat the H1; keep the
+          piece-count line + Continue shopping. On desktop (no top bar) show the full header. */}
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h1 className="hidden text-lg font-semibold text-ink sm:block">Your cart</h1>
+          <p className="text-[12px] text-ink-muted sm:mt-0.5">{itemCount} item{itemCount !== 1 ? 's' : ''} · {pieceCount} piece{pieceCount !== 1 ? 's' : ''}</p>
+        </div>
+        <Link href="/" className="shrink-0 text-[13px] font-semibold text-brand hover:text-brand-700">Continue shopping</Link>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_21rem]">
         {/* items + coupon */}
         <div className="space-y-4">
+          {/* Sets expectations before checkout re-prices — the server is authoritative for all three. */}
+          <div className="flex items-start gap-2 rounded-xl bg-surface-alt px-3.5 py-3 text-[12.5px] leading-snug text-ink-soft">
+            <svg className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+            <span>Prices, stock and delivery are confirmed by AKT at checkout.</span>
+          </div>
+
           {summary?.notices?.length ? (
             <div className="rounded-xl border border-signal/30 bg-signal-soft/50 px-4 py-2.5 text-[12.5px] text-ink">
               Some quantities were adjusted to what’s in stock.
@@ -86,10 +100,15 @@ export default function CartPage() {
                       </button>
                     </div>
 
-                    <div className="mt-0.5 flex items-center gap-2 text-[12px] text-ink-muted">
-                      <span className="tabular-nums">{inr(it.price)}</span>
-                      {it.lowStock && it.available != null && (
-                        <span className="rounded bg-signal-soft px-1.5 py-0.5 text-[11px] font-semibold text-signal">Only {it.available} left</span>
+                    {/* Always-on availability pill, like the New App: green "In stock", amber "Only N
+                        left", muted "Out of stock". The server stays the authority at checkout. */}
+                    <div className="mt-1">
+                      {it.inStock === false ? (
+                        <span className="inline-block rounded-md bg-surface-strong px-2 py-0.5 text-[11px] font-semibold text-ink-muted">Out of stock</span>
+                      ) : it.lowStock && it.available != null ? (
+                        <span className="inline-block rounded-md bg-signal-soft px-2 py-0.5 text-[11px] font-semibold text-signal">Only {it.available} left</span>
+                      ) : (
+                        <span className="inline-block rounded-md bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">In stock</span>
                       )}
                     </div>
 
@@ -118,30 +137,51 @@ export default function CartPage() {
         </div>
 
         {/* summary (desktop pinned; mobile inline above the sticky bar) */}
-        <aside className="h-fit lg:sticky lg:top-24">
-          <div className="rounded-2xl border border-surface-border bg-surface-alt p-4">
-            <h2 className="text-[13px] font-semibold uppercase tracking-wide text-ink-muted">Bill details</h2>
+        <aside className="h-fit space-y-3 lg:sticky lg:top-24">
+          {/* Savings — a full-width green banner above the summary, like the New App. Server-derived
+              (mrp − grand); renders nothing when there is nothing to celebrate. */}
+          {savings > 0 && (
+            <div className="flex items-center gap-2 rounded-xl bg-success/10 px-3.5 py-2.5 text-[12.5px] font-semibold text-success">
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M12.4 2.4a2 2 0 0 0-1.4-.6H4a2 2 0 0 0-2 2v7a2 2 0 0 0 .6 1.4l9 9a2 2 0 0 0 2.8 0l7-7a2 2 0 0 0 0-2.8l-9-9zM6.5 8A1.5 1.5 0 1 1 8 6.5 1.5 1.5 0 0 1 6.5 8z" /></svg>
+              <span>You’re saving {inr(savings)} on this order</span>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-surface-border bg-surface p-4">
+            <h2 className="text-sm font-semibold text-ink">Order summary</h2>
             {/* While a quantity change is reconciling with the server, the per-line price updates
                 optimistically but these server totals lag ~0.3s. Dim them (not the line) so a
                 transiently-stale amount never reads as the final total (C1). Server stays authoritative. */}
             <dl className={`mt-3 space-y-2 text-[13px] transition-opacity ${syncing ? 'opacity-50' : ''}`} aria-busy={syncing || undefined}>
               {t ? (
                 <>
-                  <Row label="Item total" value={inr(t.subtotal_paise / 100)} />
-                  {t.promo_paise + t.coupon_paise > 0 && <Row label="Discount" value={`− ${inr((t.promo_paise + t.coupon_paise) / 100)}`} accent />}
-                  <Row label="GST" value="Included" muted />
+                  {/* Items = the PRE-coupon gross round(taxable + gst), the New App's couponBasis — never
+                      subtotal_paise, which the backend aliases to the post-coupon grand total. */}
+                  <Row label={`Items (${pieceCount} piece${pieceCount !== 1 ? 's' : ''})`} value={inr(Math.round((t.taxable_paise + t.gst_paise) / 100))} strong />
+                  {t.taxable_paise > 0 && <Row label="Taxable value" value={inr(Math.round(t.taxable_paise / 100))} muted />}
+                  {t.gst_paise > 0 && <Row label="GST" value={inr(Math.round(t.gst_paise / 100))} muted />}
+                  {t.promo_paise > 0 && <Row label="Discount" value={`− ${inr(t.promo_paise / 100)}`} accent />}
+                  {t.coupon_paise > 0 && <Row label={summary?.coupon?.code ? `Coupon discount (${summary.coupon.code})` : 'Coupon discount'} value={`− ${inr(t.coupon_paise / 100)}`} accent />}
+                  <Row label="Delivery" value="Calculated at checkout" muted />
                 </>
               ) : (
                 <Row label="Item total" value={inr(subtotal)} />
               )}
             </dl>
             <div className={`mt-3 flex items-center justify-between border-t border-surface-border pt-3 transition-opacity ${syncing ? 'opacity-50' : ''}`} aria-busy={syncing || undefined}>
-              <span className="text-sm font-semibold text-ink">To pay</span>
+              <span className="text-sm font-semibold text-ink">Total</span>
               <span className="text-lg font-bold tabular-nums text-ink">{inr(grand)}</span>
             </div>
-            {savings > 0 && (
-              <div className="mt-3 rounded-lg bg-brand/[0.06] px-3 py-2 text-center text-[12.5px] font-semibold text-brand">
-                You’re saving {inr(savings)} on this order
+            {summary && summary.total_weight > 0 && (
+              <p className="mt-2 text-[11.5px] text-ink-muted">Total weight {summary.total_weight.toFixed(3)} kg · prices include GST</p>
+            )}
+            {summary && summary.wallet_balance_paise > 0 && (
+              <div className="mt-3 flex items-center gap-2.5 rounded-lg bg-success/10 px-3 py-2.5">
+                <svg className="h-4 w-4 shrink-0 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2H3zM3 9v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4h-6a2 2 0 0 1 0-4h6" /></svg>
+                <div className="leading-tight">
+                  <div className="text-[12.5px] font-semibold text-success">{inr(summary.wallet_balance_paise / 100)} wallet balance</div>
+                  <div className="text-[11px] text-ink-muted">Use it at checkout</div>
+                </div>
               </div>
             )}
             {mode === 'server' && summary && !summary.mov.met && summary.mov.required_paise > 0 && (
@@ -179,11 +219,11 @@ export default function CartPage() {
   );
 }
 
-function Row({ label, value, muted, accent }: { label: string; value: string; muted?: boolean; accent?: boolean }) {
+function Row({ label, value, muted, accent, strong }: { label: string; value: string; muted?: boolean; accent?: boolean; strong?: boolean }) {
   return (
     <div className="flex items-center justify-between">
       <dt className={muted ? 'text-ink-muted' : 'text-ink-soft'}>{label}</dt>
-      <dd className={`tabular-nums ${accent ? 'font-semibold text-brand' : 'text-ink'}`}>{value}</dd>
+      <dd className={`tabular-nums ${accent ? 'font-semibold text-brand' : strong ? 'font-semibold text-ink' : 'text-ink'}`}>{value}</dd>
     </div>
   );
 }

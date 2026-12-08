@@ -17,7 +17,7 @@ import { chromeFor } from '@/lib/chrome';
  * product name) publish it via <SetMobileTitle> (see lib/mobile-header).
  */
 const TITLES: Record<string, string> = {
-  '/cart': 'Cart',
+  '/cart': 'Your cart',
   '/account': 'Your account',
   '/account/orders': 'My Orders',
   '/account/buy-again': 'Order again',

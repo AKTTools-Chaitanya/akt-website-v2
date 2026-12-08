@@ -38,6 +38,9 @@ export interface CartSummary {
   display: { subtotal: number; discount: number; gst: number; shipping: number; grand: number; savings: number };
   count: number;
   total_weight: number;
+  /** Wallet balance the backend already returns on api-get-cart (`wallet_amount`). Shown on the cart
+   *  as a "use it at checkout" hint only — it is NOT applied here; wallet application stays on checkout. */
+  wallet_balance_paise: number;
   cart_hash: string;
   coupon?: { code: string | null; discount_paise: number; invalidated: boolean };
   mov: { required_paise: number; met: boolean; shortfall_paise: number };

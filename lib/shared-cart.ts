@@ -127,6 +127,7 @@ const EMPTY: CartSummary = {
   display: { subtotal: 0, discount: 0, gst: 0, shipping: 0, grand: 0, savings: 0 },
   count: 0,
   total_weight: 0,
+  wallet_balance_paise: 0,
   cart_hash: '',
   mov: { required_paise: 0, met: true, shortfall_paise: 0 },
 };
@@ -146,7 +147,11 @@ function toSummary(data: Record<string, unknown>): CartSummary {
   const taxable_paise = paise(data.cart_taxable);
   const coupon_paise = paise(data.cart_discount);
   const mrp_paise = items.reduce((n, l) => n + l.mrp_paise * l.qty, 0) || subtotal_paise;
-  const savings_paise = Math.max(0, mrp_paise - grand_paise);
+  // Savings: prefer the server's own `saving_price` (the figure the New App shows — regular − grand,
+  // netting any coupon exactly once). Per-line MRP (`product_actual_price`) is NOT on the cart wire,
+  // so the line-derived figure is 0 for most carts; fall back to it only when the server omits saving.
+  const server_savings_paise = paise(data.saving_price);
+  const savings_paise = server_savings_paise > 0 ? server_savings_paise : Math.max(0, mrp_paise - grand_paise);
 
   // MOV only arrives with the backend flag app_cart_meta. Absent → permissive (do NOT block the
   // cart); the real minimum is enforced server-side at submit-checkout (a later phase).
@@ -164,6 +169,7 @@ function toSummary(data: Record<string, unknown>): CartSummary {
     display: { subtotal: subtotal_paise / 100, discount: coupon_paise / 100, gst: gst_paise / 100, shipping: 0, grand: grand_paise / 100, savings: savings_paise / 100 },
     count: num(data.total_cart_items),
     total_weight: num(data.cart_total_weight),
+    wallet_balance_paise: paise(data.wallet_amount),
     cart_hash: '',
     ...(couponName ? { coupon: { code: couponName, discount_paise: paise(data.coupon_amount), invalidated: false } } : {}),
     mov,
