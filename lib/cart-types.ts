@@ -46,7 +46,18 @@ export interface CartSummary {
   mov: { required_paise: number; met: boolean; shortfall_paise: number };
 }
 
-export interface EligibleCoupon { code: string; type: 'percent' | 'fixed'; value: number; max: number | null; min_order: number }
+export interface EligibleCoupon {
+  code: string;
+  type: 'percent' | 'fixed';
+  value: number;
+  max: number | null;
+  min_order: number;
+  /** `validity_till` from the server, for the sheet's "Valid till" line; null when absent/malformed. */
+  valid_till?: string | null;
+  /** the server's `already_used` — one use per customer, for good. Drives the sheet's "Used" tab and
+   *  keeps a spent coupon out of the RewardsTrack offer. Absent/false = still open to this customer. */
+  already_used?: boolean;
+}
 
 export interface ShippingOption { id: string; name: string; rate_paise: number; eta: string }
 

@@ -21,9 +21,16 @@ export async function GET() {
   try {
     const today = todayYmd();
     const rows = await listCoupons(session.token);
+    // Return every NON-EXPIRED coupon (expiry stays the server's <= today rule). Already-used ones are
+    // KEPT — the New App coupon sheet shows them under a "Used" tab so a customer can see why a coupon
+    // they remember is no longer offered, rather than having it silently vanish. Eligibility against the
+    // cart minimum, and the final accept/reject, remain the backend's decision at apply time.
     const coupons: EligibleCoupon[] = rows
-      .filter((c) => !isCouponExpired(c.validTill, today) && !c.alreadyUsed)
-      .map((c) => ({ code: c.code, type: 'fixed', value: c.discount, max: null, min_order: c.minOrder }));
+      .filter((c) => !isCouponExpired(c.validTill, today))
+      .map((c) => ({
+        code: c.code, type: 'fixed', value: c.discount, max: null, min_order: c.minOrder,
+        valid_till: c.validTill ?? null, already_used: c.alreadyUsed === true,
+      }));
     return NextResponse.json({ ok: true, data: { coupons } }, { headers: NO_STORE });
   } catch (err) {
     console.error('[coupons]', err instanceof Error ? err.message : err);

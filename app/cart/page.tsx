@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart';
 import { mediaUrl } from '@/lib/media';
-import { CouponBox } from '@/components/CouponBox';
 import { RewardsTrack } from '@/components/cart/RewardsTrack';
+import { CouponSheet } from '@/components/cart/CouponSheet';
+import { CouponWin } from '@/components/cart/CouponWin';
 import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem, useTrackOnce } from '@/lib/analytics';
@@ -23,11 +24,26 @@ export default function CartPage() {
   // in and no coupon is applied; silent on failure — the track just shows the MOV marker then.
   const [eligible, setEligible] = useState<EligibleCoupon[]>([]);
   const [rewardBusy, setRewardBusy] = useState(false);
+  const [couponSheetOpen, setCouponSheetOpen] = useState(false);
+  const [win, setWin] = useState<{ code: string; amount: number } | null>(null);
+  // The code the customer just applied — armed on a successful apply, disarmed when the server's
+  // totals confirm it (then CouponWin fires). Never fires for a coupon already on the basket at load.
+  const winArmed = useRef<string | null>(null);
   const appliedCode = summary?.coupon?.code;
+  // Load the coupon list whenever signed in (not only when nothing is applied) so the sheet's
+  // Applied/Used tabs have data; re-fetch when the applied coupon changes so used/applied stay current.
   useEffect(() => {
-    if (mode !== 'server' || appliedCode) return;
+    if (mode !== 'server') return;
     fetch('/api/coupons').then((r) => (r.ok ? r.json() : null)).then((j) => j?.ok && setEligible(j.data?.coupons ?? [])).catch(() => {});
   }, [mode, appliedCode]);
+  // CouponWin — fire once the server's totals carry the coupon the customer just applied.
+  const appliedDiscountPaise = summary?.coupon?.discount_paise ?? 0;
+  useEffect(() => {
+    if (winArmed.current && appliedCode && appliedCode.toUpperCase() === winArmed.current) {
+      setWin({ code: appliedCode, amount: appliedDiscountPaise / 100 });
+      winArmed.current = null;
+    }
+  }, [appliedCode, appliedDiscountPaise]);
 
   // GA4 view_cart — once per page view, when the cart is loaded and non-empty. value = Σ price×qty
   // (computed inside track.viewCart); the cart carries no shipping.
@@ -101,7 +117,7 @@ export default function CartPage() {
               busy={rewardBusy}
               onApply={async (code) => { setRewardBusy(true); try { await applyCoupon(code); } finally { setRewardBusy(false); } }}
               onRemove={async () => { setRewardBusy(true); try { await removeCoupon(); } finally { setRewardBusy(false); } }}
-              onViewAll={() => document.getElementById('cart-coupons')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+              onViewAll={() => setCouponSheetOpen(true)}
               onExplore={() => router.push('/categories')}
             />
           )}
@@ -173,7 +189,6 @@ export default function CartPage() {
             ) : null}
           </div>
 
-          <div id="cart-coupons"><CouponBox /></div>
           <TrustStrip />
         </div>
 
@@ -256,6 +271,27 @@ export default function CartPage() {
         navOffset /* /cart shows the BottomNav — keep the checkout bar above it (F1) */
       />
       {syncing && <span className="sr-only" aria-live="polite">Updating cart</span>}
+
+      {/* The coupon picker — opened from the RewardsTrack "VIEW ALL". The New App cart has no
+          dedicated coupon section; the offer lives in the track and everything else is in here. */}
+      <CouponSheet
+        open={couponSheetOpen}
+        onClose={() => setCouponSheetOpen(false)}
+        coupons={eligible}
+        basis={rewardBasis}
+        applied={appliedReward}
+        busy={rewardBusy}
+        onApply={async (code) => {
+          setRewardBusy(true);
+          try {
+            const r = await applyCoupon(code);
+            if (r.ok) winArmed.current = code.trim().toUpperCase();
+            return { ok: r.ok, error: r.message };
+          } finally { setRewardBusy(false); }
+        }}
+        onRemove={async () => { setRewardBusy(true); try { await removeCoupon(); } finally { setRewardBusy(false); } }}
+      />
+      {win && <CouponWin code={win.code} amount={win.amount} onDismiss={() => setWin(null)} />}
     </div>
   );
 }

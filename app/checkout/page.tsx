@@ -15,6 +15,8 @@ import { launchCashfreeCheckout } from '@/lib/cashfree-web';
 import { pollOrderOutcome, fetchOrderOutcome, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
+import { CouponSheet } from '@/components/cart/CouponSheet';
+import { CouponWin } from '@/components/cart/CouponWin';
 import type { Address } from '@/lib/addresses-api';
 import type { CheckoutSummary, PlaceResult, EligibleCoupon } from '@/lib/cart-types';
 
@@ -75,12 +77,14 @@ export default function CheckoutPage() {
   const agentsLoadedRef = useRef(false);
   // Coupons & offers (New App parity). The applied coupon is the server's own (summary.coupon);
   // apply / remove / list are the existing BFF routes — the backend owns every reservation.
-  const [couponOpen, setCouponOpen] = useState(false);
+  const [couponSheetOpen, setCouponSheetOpen] = useState(false);
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponErr, setCouponErr] = useState<string | null>(null);
   const [eligible, setEligible] = useState<EligibleCoupon[]>([]);
   const eligibleLoadedRef = useRef(false);
-  const [codeInput, setCodeInput] = useState('');
+  // CouponWin (New App AKT-CPNWIN): armed on a successful apply, fires when the server totals confirm it.
+  const [win, setWin] = useState<{ code: string; amount: number } | null>(null);
+  const winArmed = useRef<string | null>(null);
   const [summary, setSummary] = useState<CheckoutSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
@@ -129,6 +133,16 @@ export default function CheckoutPage() {
       try { const r = await fetch('/api/coupons'); const j = await r.json(); if (j.ok) setEligible(j.data?.coupons ?? []); } catch { /* manual box remains */ }
     })();
   }, [ready, mode]);
+
+  // CouponWin — celebrate once the server's checkout totals carry the coupon the customer just applied.
+  const appliedCouponCode = summary?.coupon?.code;
+  const appliedCouponPaise = summary?.coupon?.discount_paise ?? 0;
+  useEffect(() => {
+    if (winArmed.current && appliedCouponCode && appliedCouponCode.toUpperCase() === winArmed.current) {
+      setWin({ code: appliedCouponCode, amount: appliedCouponPaise / 100 });
+      winArmed.current = null;
+    }
+  }, [appliedCouponCode, appliedCouponPaise]);
 
   // Direct checkout: a signed-out customer who reaches checkout gets the sign-in modal straight away,
   // with no intermediate "Sign in" page. Opened once — a dismissal is respected (the quiet fallback
@@ -228,7 +242,7 @@ export default function CheckoutPage() {
   // Lazy-load the eligible list the first time the coupon panel opens (New App AKT-CPNPEEK). A
   // failure is silent — the list degrades to the manual code box, which is the only universal path.
   const openCouponPanel = useCallback(() => {
-    setCouponOpen(true);
+    setCouponSheetOpen(true);
     if (eligibleLoadedRef.current) return;
     eligibleLoadedRef.current = true;
     (async () => {
@@ -252,19 +266,30 @@ export default function CheckoutPage() {
   // Apply / remove go through the existing BFF routes; the backend owns the reservation. On success we
   // re-read BOTH the cart (so the badge/drawer reflect the new total) and the checkout summary (the
   // authoritative money shown here). The browser never sends an amount.
-  const applyCode = useCallback(async (code: string) => {
+  // The one apply path, returning the result so the CouponSheet can show the server's own message
+  // inline. Arms CouponWin on success, then re-reads the cart + checkout summary (the browser never
+  // sends an amount; the backend owns the reservation and every rupee).
+  const applyCouponResult = useCallback(async (code: string): Promise<{ ok: boolean; error?: string }> => {
     const c = code.trim();
-    if (!c || couponBusy) return;
-    setCouponBusy(true); setCouponErr(null);
+    if (!c) return { ok: false };
     try {
       const r = await fetch('/api/cart/coupon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: c }) });
       const j = await r.json();
-      if (!j.ok) { setCouponErr(j.message || 'That coupon could not be applied.'); return; }
-      setCodeInput(''); setCouponOpen(false);
+      if (!j.ok) return { ok: false, error: j.message || 'That coupon could not be applied.' };
+      winArmed.current = c.toUpperCase();
       await refresh(); await loadSummary();
-    } catch { setCouponErr('Coupons are temporarily unavailable.'); }
-    finally { setCouponBusy(false); }
-  }, [couponBusy, refresh, loadSummary]);
+      return { ok: true };
+    } catch { return { ok: false, error: 'Coupons are temporarily unavailable.' }; }
+  }, [refresh, loadSummary]);
+
+  // The best-offer "APPLY" chip on the card uses the same path; its failure shows under the card.
+  const applyCode = useCallback(async (code: string) => {
+    if (couponBusy) return;
+    setCouponBusy(true); setCouponErr(null);
+    const r = await applyCouponResult(code);
+    if (r.error) setCouponErr(r.error);
+    setCouponBusy(false);
+  }, [couponBusy, applyCouponResult]);
 
   const removeCode = useCallback(async () => {
     if (couponBusy) return;
@@ -711,9 +736,9 @@ export default function CheckoutPage() {
                 </div>
                 <button onClick={() => void removeCode()} disabled={couponBusy} className="shrink-0 text-[12px] font-bold text-brand disabled:opacity-50">{couponBusy ? '…' : 'REMOVE'}</button>
               </div>
-            ) : !couponOpen && bestOffer ? (
-              /* New App AKT-CPNOFFER: the one offer worth naming, with the action beside it. Apply
-                 still goes to the server, which rules on eligibility; the shortfall is a hint only. */
+            ) : bestOffer ? (
+              /* New App AKT-CPNOFFER: the one offer worth naming, with the action beside it. "View all
+                 coupons" opens the full sheet. Apply still goes to the server; shortfall is a hint only. */
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand/[0.08] text-brand"><TagIcon /></span>
@@ -733,31 +758,11 @@ export default function CheckoutPage() {
                 </div>
                 <button onClick={openCouponPanel} className="flex items-center gap-1 text-[12px] font-semibold text-brand">View all coupons <ChevronIcon className="h-3.5 w-3.5" /></button>
               </div>
-            ) : !couponOpen ? (
+            ) : (
               <button onClick={openCouponPanel} className="flex w-full items-center gap-2 text-left text-[13px] font-semibold text-brand">
                 <TagIcon /> Have a coupon code?
                 <ChevronIcon className="ml-auto" />
               </button>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex gap-2">
-                  <input value={codeInput} onChange={(e) => setCodeInput(e.target.value.toUpperCase())} onKeyDown={(e) => { if (e.key === 'Enter') void applyCode(codeInput); }} placeholder="Enter coupon code" aria-label="Coupon code" className="min-w-0 flex-1 rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm uppercase outline-none focus:border-brand" />
-                  <button onClick={() => void applyCode(codeInput)} disabled={couponBusy || !codeInput.trim()} className="shrink-0 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-40">{couponBusy ? '…' : 'Apply'}</button>
-                </div>
-                {eligible.length > 0 && (
-                  <ul className="space-y-2">
-                    {eligible.map((c) => (
-                      <li key={c.code} className="flex items-center gap-3 rounded-xl border border-surface-border p-2.5">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[13px] font-semibold text-ink">{c.code}</div>
-                          <div className="text-[11.5px] text-ink-muted">Save {inr(c.value)}{c.min_order > 0 ? ` · min order ${inr(c.min_order)}` : ''}</div>
-                        </div>
-                        <button onClick={() => void applyCode(c.code)} disabled={couponBusy} className="shrink-0 text-[12px] font-bold text-brand disabled:opacity-50">APPLY</button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
             )}
             {couponErr && <p className="mt-2 text-[12px] text-danger">{couponErr}</p>}
           </section>
@@ -933,6 +938,20 @@ export default function CheckoutPage() {
           </button>
         </div>
       </div>
+
+      {/* Coupon picker + win — rendered once at the page root (the cards above appear in both the
+          mobile and desktop trees, so the sheet/win must live outside them to avoid double-mounting). */}
+      <CouponSheet
+        open={couponSheetOpen}
+        onClose={() => setCouponSheetOpen(false)}
+        coupons={eligible}
+        basis={couponBasis}
+        applied={summary?.coupon?.code ? { code: summary.coupon.code, amount: (summary.coupon.discount_paise || 0) / 100 } : null}
+        busy={couponBusy}
+        onApply={async (code) => { setCouponBusy(true); try { return await applyCouponResult(code); } finally { setCouponBusy(false); } }}
+        onRemove={() => void removeCode()}
+      />
+      {win && <CouponWin code={win.code} amount={win.amount} onDismiss={() => setWin(null)} />}
     </div>
   );
 }

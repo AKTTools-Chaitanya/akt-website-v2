@@ -28,8 +28,11 @@ function toOffer(c: EligibleCoupon, basis: number): RewardOffer {
 }
 
 export function pickBestOffer(list: EligibleCoupon[], basis: number): RewardOffer | null {
-  if (!list.length) return null;
-  const scored = list.map((c) => toOffer(c, basis));
+  // The coupons list now carries already-used coupons (for the sheet's "Used" tab); never name one of
+  // those as the track's offer — the server refuses it, one use per customer for good.
+  const open = list.filter((c) => !c.already_used);
+  if (!open.length) return null;
+  const scored = open.map((c) => toOffer(c, basis));
   const qualifying = scored.filter((o) => o.shortfall <= 0).sort((a, b) => b.discount - a.discount);
   return qualifying[0] ?? scored.slice().sort((a, b) => a.shortfall - b.shortfall)[0] ?? null;
 }
