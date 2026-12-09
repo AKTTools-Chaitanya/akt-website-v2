@@ -103,3 +103,32 @@ the two surfaces can never name different offers.
 **Coupon "not working" note:** the apply/remove wiring (`/api/cart/coupon`, `/api/coupons`) is intact
 in code; the parity gap was the missing named-offer UI. Apply/remove is re-verified on staging as part
 of this round.
+
+---
+
+## Round 3 — desktop two-column checkout layout (2026-12-09)
+
+**Owner finding:** the desktop `/checkout` used one narrow ~560px (`max-w-xl`) centred column,
+leaving large empty gutters on a wide monitor. Approved fix: a responsive two-column desktop layout
+mirroring the New App mockup, with **mobile left byte-identical**.
+
+**Implementation** (`app/checkout/page.tsx`, presentation only — no payment/order/wallet/coupon change):
+- Each section is now defined once as a shared element (`addressBlock`, `deliveryBlock`, `gstBlock`,
+  `billingBlock`, `agentBlock`, `couponsCard`, `priceCard`, `itemsCard`, `inlinePayCard`,
+  `desktopSummary`) and arranged two ways — one source of truth, so the layouts can't drift.
+- **Below `xl` (<1280px):** the existing single-column tree, unchanged — same grouping (address +
+  billing + delivery in one card; GST + agent in another), same order, same mobile fixed pay bar and
+  tablet inline pay card. Mobile (320–430) and tablet (768/1024) render exactly as approved.
+- **`xl`+ (≥1280px):** a `grid-cols-[minmax(0,1fr)_22rem]` two-column grid — sections on the left in
+  the mockup order (address, delivery, GST, billing, agent, coupons, items), each its own card; a
+  **sticky** order summary (`top-24`) on the right with an always-expanded price breakdown (item
+  subtotal, taxable value, GST %, delivery, total weight, total amount), wallet toggle, secure note
+  and Place-order CTA. Container cap `xl:max-w-7xl` (1280px) — fills a wide monitor without
+  over-stretching cards.
+- All totals/weights come from the existing server summary; the `GST (18%)` label is derived from the
+  actual taxable/tax figures, not hard-coded.
+
+**Verified live (dev-login build, staging backend) at:** 375 (mobile — unchanged, grouped, fixed bar),
+768 (tablet — single column), 1280 / 1440 / 1920 (desktop — two-column, sticky summary holds on
+scroll, no horizontal overflow, cards not stretched). Delivery-gate, agent clear and coupon card all
+still function in the desktop column. `tsc` clean, 504 tests pass.

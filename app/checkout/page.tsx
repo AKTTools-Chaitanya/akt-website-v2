@@ -490,22 +490,13 @@ export default function CheckoutPage() {
     </>
   );
 
-  return (
-    <div className="min-h-screen bg-surface-alt">
-      {savingsPaise > 0 && (
-        <div className="flex items-center justify-center gap-2 bg-success/10 px-4 py-2.5 text-[13px] font-semibold text-success" role="status">
-          <TagIcon /> You’re saving {inr(Math.round(savingsPaise / 100))} on this order
-        </div>
-      )}
-
-      <div className="mx-auto max-w-xl px-4 pb-36 pt-4 sm:pb-10">
-        {summary?.changed && (
-          <div className="mb-3 rounded-xl border border-signal/30 bg-signal-soft/50 px-4 py-2.5 text-[12.5px] text-ink">Your cart changed — review the updated total before paying.</div>
-        )}
-
-        <div className="space-y-3">
-          {/* Where it goes, and how it travels — one card, hairline-separated (AKT-CKSECTIONS). */}
-          <GroupCard>
+  // ---------------------------------------------------------------------------------------------
+  // Section cards, each defined once and arranged two ways below: a single stacked column for
+  // mobile/tablet (the approved New-App order, unchanged) and a 65/35 two-column grid for desktop
+  // (xl+) with a sticky order summary on the right. Sharing the same elements means the mobile
+  // layout stays byte-identical while desktop only re-flows where each card sits. (New App mockup.)
+  // ---------------------------------------------------------------------------------------------
+  const addressBlock = (
             <Block title="Delivery address" actionLabel={selected && !changingAddr ? 'Change' : undefined} onAction={() => setChangingAddr(true)} attention={ready && !selected}>
               {selected && !changingAddr ? (
                 <div className="flex items-start gap-3">
@@ -537,11 +528,10 @@ export default function CheckoutPage() {
                 </div>
               )}
             </Block>
-
-            <GroupRule />
-
-            {/* Billing address — invoice only. Defaults to the delivery address (sends nothing); a
-                different SAVED address can be chosen. It never affects the courier quote or charge. */}
+  );
+  // Billing address — invoice only. Defaults to the delivery address (sends nothing); a different
+  // SAVED address can be chosen. It never affects the courier quote or charge.
+  const billingBlock = (
             <Block title="Billing address" actionLabel={billingPicker ? undefined : (billingSame ? 'Change' : 'Edit')} onAction={() => setBillingPicker(true)}>
               {billingPicker ? (
                 <div className="space-y-2" role="radiogroup" aria-label="Billing address">
@@ -575,12 +565,10 @@ export default function CheckoutPage() {
                 </div>
               ) : null}
             </Block>
-
-            <GroupRule />
-
-            {/* Delivery — a courier chooser. The options and their charges are the backend's own
-                (api-show-courier-charges); picking one re-prices the order server-side. Nothing is
-                simulated client-side. */}
+  );
+  // Delivery — a courier chooser. The options and their charges are the backend's own
+  // (api-show-courier-charges); picking one re-prices the order server-side. Nothing is simulated.
+  const deliveryBlock = (
             <Block title="Delivery option" attention={needsDelivery && deliveryOptions.length > 0}>
               {deliveryOptions.length > 0 ? (
                 <div className="space-y-2" role="radiogroup" aria-label="Delivery option">
@@ -606,10 +594,9 @@ export default function CheckoutPage() {
                 <p className="text-[13px] text-ink-muted">{!selected ? 'Choose a delivery address to see options.' : repricing ? 'Checking delivery for this address…' : 'We don’t deliver to this address yet — try another.'}</p>
               )}
             </Block>
-          </GroupCard>
-
-          {/* The invoice identity — GST now, Agent Name lands in a later milestone. */}
-          <GroupCard>
+  );
+  // The invoice identity — GST invoice and Agent Name.
+  const gstBlock = (
             <Block title="GST invoice" open={gstOpen} onToggle={() => setGstOpen((v) => !v)}>
               {gstOpen ? (() => {
                 const org = gstCompany.trim();
@@ -650,11 +637,10 @@ export default function CheckoutPage() {
                 <p className="text-[13px] text-ink-muted">{gstPairReady(gstCompany.trim(), normaliseGstin(gstNumber)) ? `GSTIN ending ${gstinTail(normaliseGstin(gstNumber))} will be on the invoice.` : 'Add a GST invoice for this order (optional).'}</p>
               )}
             </Block>
-
-            <GroupRule />
-
-            {/* Agent Name — the caller the customer credits for this order. Optional, never
-                preselected; the backend owns attribution (agent_id). */}
+  );
+  // Agent Name — the caller the customer credits for this order. Optional, never preselected;
+  // the backend owns attribution (agent_id).
+  const agentBlock = (
             <Block title="Agent Name" actionLabel={agentPicker ? undefined : (selectedAgent ? 'Change' : 'Choose')} onAction={openAgentPicker}>
               {agentPicker ? (
                 <div className="space-y-2" role="radiogroup" aria-label="Agent name">
@@ -688,10 +674,10 @@ export default function CheckoutPage() {
                 </div>
               )}
             </Block>
-          </GroupCard>
-
-          {/* Coupons & offers (server-owned). Applied → the saving + Remove; otherwise a way in to
-              the eligible list and the manual code box. */}
+  );
+  // Coupons & offers (server-owned). Applied → the saving + Remove; otherwise a way in to the
+  // eligible list and the manual code box.
+  const couponsCard = (
           <section className="rounded-2xl border border-surface-border bg-surface p-4">
             <h2 className="mb-3 text-[13px] font-semibold text-ink">Coupons &amp; offers</h2>
             {summary?.coupon?.code ? (
@@ -753,8 +739,10 @@ export default function CheckoutPage() {
             )}
             {couponErr && <p className="mt-2 text-[12px] text-danger">{couponErr}</p>}
           </section>
-
-          {/* Price details — collapsible; every figure is the server's own. */}
+  );
+  // Price details — collapsible; every figure is the server's own. (Mobile/tablet; the desktop
+  // column below shows an always-expanded summary instead.)
+  const priceCard = (
           <section className="rounded-2xl border border-surface-border bg-surface p-4">
             <button onClick={() => setPrices((v) => !v)} className="flex w-full items-center justify-between" aria-expanded={prices}>
               <h2 className="text-[13px] font-semibold text-ink">Price details</h2>
@@ -781,8 +769,9 @@ export default function CheckoutPage() {
               <div className="text-lg font-bold tabular-nums text-ink">{inr(payOnline)}</div>
             </div>
           </section>
-
-          {/* Items — collapsible thumbnail row / full list. */}
+  );
+  // Items — collapsible thumbnail row / full list.
+  const itemsCard = (
           <section className="rounded-2xl border border-surface-border bg-surface p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-[13px] font-semibold text-ink">Items ({items.length || cart?.count || 0})</h2>
@@ -810,8 +799,9 @@ export default function CheckoutPage() {
               </div>
             )}
           </section>
-
-          {/* Desktop pay card (inline). Mobile uses the fixed bar below. */}
+  );
+  // Inline pay card — mobile (sm) through tablet (below xl) only; desktop uses the sticky summary.
+  const inlinePayCard = (
           <div className="hidden rounded-2xl border border-surface-border bg-surface p-4 sm:block">
             {payExtras}
             {summary && !summary.ready && summary.reasons.length > 0 && (
@@ -826,6 +816,84 @@ export default function CheckoutPage() {
               {payPrimary}
             </button>
           </div>
+  );
+
+  // Desktop (xl+) order summary — the sticky right-hand column. An always-expanded price breakdown,
+  // the wallet toggle, the secure note and the Place-order CTA. Every figure is the server's own;
+  // this is presentation only. (New App mockup right column.)
+  const desktopSummary = (
+    <section className="rounded-2xl border border-surface-border bg-surface p-4">
+      <h2 className="mb-3 text-sm font-semibold text-ink">Price details</h2>
+      <dl className="space-y-2 text-[13px]">
+        {t && (
+          <>
+            <PriceRow label={`Item subtotal (${items.length || cart?.count || 0} items)`} value={inr((t.subtotal_paise ?? 0) / 100)} />
+            <PriceRow label="Taxable value" value={inr(Math.max(0, t.subtotal_paise - t.tax_paise) / 100)} muted />
+            <PriceRow label={`GST${t.subtotal_paise - t.tax_paise > 0 ? ` (${Math.round((t.tax_paise / (t.subtotal_paise - t.tax_paise)) * 100)}%)` : ''}`} value={inr((t.tax_paise ?? 0) / 100)} muted />
+            {t.discount_paise > 0 && <PriceRow label={summary?.coupon?.code ? `Coupon discount (${summary.coupon.code})` : 'Coupon discount'} value={`− ${inr(t.discount_paise / 100)}`} good />}
+            <PriceRow label="Delivery charges" value={t.shipping_paise === 0 ? 'Free' : inr(t.shipping_paise / 100)} muted />
+            {useWallet && w && w.applied_paise > 0 && <PriceRow label="Paid from wallet" value={`− ${inr(w.applied_paise / 100)}`} good />}
+          </>
+        )}
+        {cart && cart.total_weight > 0 && <PriceRow label="Total weight" value={`${cart.total_weight.toFixed(2)} kg`} muted />}
+      </dl>
+      <div className="my-3 h-px bg-surface-border" />
+      <div className="mb-3 flex items-center justify-between rounded-xl bg-brand/[0.06] px-3 py-3">
+        <div>
+          <div className="text-sm font-bold text-ink">{payLabel === 'Pay online' ? 'Pay online now' : 'Total amount'}</div>
+          <div className="text-[11.5px] text-ink-muted">Confirmed by AKT before payment</div>
+        </div>
+        <div className="text-xl font-bold tabular-nums text-ink">{inr(payOnline)}</div>
+      </div>
+      {payExtras}
+      {summary && !summary.ready && summary.reasons.length > 0 && (
+        <ul className="mb-3 space-y-1">{summary.reasons.map((r) => <li key={r} className="text-[12px] text-signal">• {REASON[r] ?? r}</li>)}</ul>
+      )}
+      {placeErr && <p className="mb-3 text-[12px] text-danger">{placeErr}</p>}
+      <button disabled={!canPay} onClick={placeOrder} className="flex w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
+        {payPrimary}
+      </button>
+    </section>
+  );
+
+  return (
+    <div className="min-h-screen bg-surface-alt">
+      {savingsPaise > 0 && (
+        <div className="flex items-center justify-center gap-2 bg-success/10 px-4 py-2.5 text-[13px] font-semibold text-success" role="status">
+          <TagIcon /> You’re saving {inr(Math.round(savingsPaise / 100))} on this order
+        </div>
+      )}
+
+      <div className="mx-auto max-w-xl px-4 pb-36 pt-4 sm:pb-10 xl:max-w-7xl">
+        {summary?.changed && (
+          <div className="mb-3 rounded-xl border border-signal/30 bg-signal-soft/50 px-4 py-2.5 text-[12.5px] text-ink">Your cart changed — review the updated total before paying.</div>
+        )}
+
+        {/* Mobile & tablet (below xl): one stacked column, in the approved New-App order. Unchanged. */}
+        <div className="space-y-3 xl:hidden">
+          <GroupCard>{addressBlock}<GroupRule />{billingBlock}<GroupRule />{deliveryBlock}</GroupCard>
+          <GroupCard>{gstBlock}<GroupRule />{agentBlock}</GroupCard>
+          {couponsCard}
+          {priceCard}
+          {itemsCard}
+          {inlinePayCard}
+        </div>
+
+        {/* Desktop (xl+): a 65/35 two-column grid — sections on the left, a sticky order summary on
+            the right — so a wide monitor no longer shows one narrow centred column. (New App mockup.) */}
+        <div className="hidden xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start xl:gap-6">
+          <div className="min-w-0 space-y-4">
+            <GroupCard>{addressBlock}</GroupCard>
+            <GroupCard>{deliveryBlock}</GroupCard>
+            <GroupCard>{gstBlock}</GroupCard>
+            <GroupCard>{billingBlock}</GroupCard>
+            <GroupCard>{agentBlock}</GroupCard>
+            {couponsCard}
+            {itemsCard}
+          </div>
+          <aside className="sticky top-24 space-y-3">
+            {desktopSummary}
+          </aside>
         </div>
       </div>
 
