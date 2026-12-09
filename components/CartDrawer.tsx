@@ -1,18 +1,31 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { mediaUrl } from '@/lib/media';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem } from '@/lib/analytics';
 import { Sheet } from '@/components/ui/Sheet';
+import { pickBestOffer, type RewardOffer } from '@/lib/coupon-offer';
+import type { EligibleCoupon } from '@/lib/cart-types';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 /** Slide-over mini-cart. Opens from the header cart button; server-synced when logged in. */
 export function CartDrawer() {
-  const { items, count, subtotal, summary, drawerOpen, closeDrawer, setQty, remove, syncing } = useCart();
+  const { items, count, subtotal, summary, drawerOpen, closeDrawer, setQty, remove, syncing, mode } = useCart();
+
+  // Eligible coupons, so the drawer can name the nearest reward right here (not only on the cart page).
+  // Loaded once the drawer is opened while signed in; silent on failure — the bar then shows the MOV
+  // progress alone. The server still owns every coupon; this is display only (the drawer has no Apply).
+  const [eligible, setEligible] = useState<EligibleCoupon[]>([]);
+  const couponsLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!drawerOpen || mode !== 'server' || couponsLoadedRef.current) return;
+    couponsLoadedRef.current = true;
+    fetch('/api/coupons').then((r) => (r.ok ? r.json() : null)).then((j) => j?.ok && setEligible(j.data?.coupons ?? [])).catch(() => {});
+  }, [drawerOpen, mode]);
 
   // GA4 view_cart — once per drawer open, once items are present. Resets on close. A ref latch (not a
   // was-open flag) avoids the race where the drawer opens a render BEFORE the optimistic add lands.
@@ -29,6 +42,15 @@ export function CartDrawer() {
     track.removeFromCart(itemFromCartItem(it));
     remove(it.id);
   };
+
+  // Reward progress shown in the drawer (New App parity): the pre-coupon goods basis, the applied
+  // coupon if any, the nearest eligible offer, and the MOV. All server-derived — the drawer only
+  // DISPLAYS how far the basket is from the minimum order and the next coupon; applying still happens
+  // on the cart page, so the browser never sends or computes money here.
+  const couponBasis = summary ? Math.round((summary.totals.taxable_paise + summary.totals.gst_paise) / 100) : subtotal;
+  const appliedCoupon = summary?.coupon?.code ? { code: summary.coupon.code, amount: (summary.coupon.discount_paise || 0) / 100 } : null;
+  const nearestOffer = !appliedCoupon && mode === 'server' ? pickBestOffer(eligible, couponBasis) : null;
+  const movInfo = summary ? { required: summary.mov.required_paise / 100, met: summary.mov.met, shortfall: summary.mov.shortfall_paise / 100 } : null;
 
   return (
     <Sheet open={drawerOpen} onClose={closeDrawer} variant="drawer" labelledBy="cart-title">
@@ -94,38 +116,90 @@ export function CartDrawer() {
 
             <footer className="border-t border-ink/10 px-5 py-4">
               {summary && summary.totals.savings_paise > 0 && (
-                <div className="mb-2 rounded-lg bg-brand/[0.06] px-3 py-1.5 text-center text-[12px] font-semibold text-brand">
+                <div className="mb-2.5 rounded-lg bg-brand/[0.06] px-3 py-1.5 text-center text-[12px] font-semibold text-brand">
                   You’re saving {inr(summary.totals.savings_paise / 100)}
                 </div>
               )}
+
+              {/* Reward progress — how far the basket is from the minimum order and the nearest coupon,
+                  so the customer sees it in the quick cart without opening the full cart page. */}
+              <RewardMini basis={couponBasis} applied={appliedCoupon} offer={nearestOffer} mov={movInfo} />
+
               <div className="mb-3 flex items-center justify-between text-sm">
                 <span className="text-ink-muted">Subtotal{summary ? ' (incl. GST)' : ''}</span>
                 <span className="font-semibold tabular-nums text-ink">{inr(subtotal)}</span>
               </div>
-              {summary && !summary.mov.met && summary.mov.required_paise > 0 && (
-                <p className="mb-3 text-[12px] text-signal">
-                  Add {inr(summary.mov.shortfall_paise / 100)} more to reach the minimum order.
-                </p>
-              )}
-              <div className="flex gap-2">
-                <Link href="/cart" onClick={closeDrawer} className="flex-1 rounded-lg border border-ink/20 py-2.5 text-center text-sm font-semibold text-ink hover:border-ink">
-                  View cart
-                </Link>
-                <Link
-                  href="/checkout"
-                  onClick={closeDrawer}
-                  aria-disabled={summary ? !summary.mov.met : false}
-                  className={`flex-1 rounded-lg py-2.5 text-center text-sm font-semibold text-white ${
-                    summary && !summary.mov.met ? 'pointer-events-none bg-brand/40' : 'bg-brand hover:bg-brand-700'
-                  }`}
-                >
-                  Checkout
-                </Link>
-              </div>
+
+              {/* The quick cart leads to the full cart page, where coupons are applied and checkout
+                  begins (Concept 1: the cart page is the hub; the drawer is a peek, not a pay surface). */}
+              <Link href="/cart" onClick={closeDrawer} className="flex w-full items-center justify-center rounded-lg bg-brand py-3 text-center text-sm font-semibold text-white hover:bg-brand-700">
+                View cart
+              </Link>
               {syncing && <p className="mt-2 text-center text-[11px] text-ink-muted">Updating…</p>}
             </footer>
           </>
         )}
     </Sheet>
+  );
+}
+
+/**
+ * The quick-cart reward bar — one progress track toward the nearest meaningful milestone, with a
+ * headline that names it: the applied coupon's saving, the nearest eligible coupon (how much more to
+ * unlock it), or the minimum order when there is no coupon to chase. A second line surfaces the order
+ * minimum when a coupon is closer but the minimum is still the harder, unmet gate. Every figure is the
+ * server's own; this is display only (the drawer applies nothing). New App AKT-CARTREWARD, compacted.
+ */
+function RewardMini({ basis, applied, offer, mov }: {
+  basis: number;
+  applied: { code: string; amount: number } | null;
+  offer: RewardOffer | null;
+  mov: { required: number; met: boolean; shortfall: number } | null;
+}) {
+  const met = mov ? mov.met : true;
+  // The reward label as a noun ("₹100 off" / "10% off"), so it reads cleanly after "unlock" and
+  // "away from" — the server's own discount/percent, never recomputed here.
+  const save = offer ? (offer.percent != null ? `${offer.percent}% off` : `${inr(offer.discount)} off`) : '';
+  let fill = 0;
+  let headline: ReactNode = null;
+  let sub: string | null = null;
+  let done = false; // a reward has been reached → green; otherwise brand (still progressing)
+
+  if (applied) {
+    // A coupon is already on the basket — celebrate it; the bar is complete.
+    fill = 100; done = true;
+    headline = <>You saved <b className="font-bold">{inr(applied.amount)}</b> with {applied.code}</>;
+  } else if (!met && mov) {
+    // Below the order minimum: that is the first gate (checkout is blocked under it), so it leads the
+    // bar, and the nearest coupon is named as the next reward beyond it.
+    fill = mov.required > 0 ? Math.min(100, Math.round((basis / mov.required) * 100)) : 0;
+    headline = <>Add <b className="font-bold">{inr(mov.shortfall)}</b> to reach the minimum order</>;
+    if (offer) sub = offer.shortfall > 0 ? `${inr(offer.shortfall)} away from ${save} with ${offer.code}` : `${save} ready with ${offer.code}`;
+  } else if (offer) {
+    // Minimum met — progress toward the nearest eligible coupon.
+    const target = offer.minOrder > 0 ? offer.minOrder : basis;
+    fill = target > 0 ? Math.min(100, Math.round((basis / target) * 100)) : 100;
+    if (offer.shortfall > 0) {
+      headline = <>Add <b className="font-bold">{inr(offer.shortfall)}</b> to unlock {save} with {offer.code}</>;
+    } else {
+      done = true;
+      headline = <>{save} unlocked with {offer.code}</>;
+      sub = 'Apply it in your cart';
+    }
+  } else {
+    return null; // minimum met, no coupon to chase — keep the drawer quiet
+  }
+
+  return (
+    <div className="mb-3 rounded-xl border border-surface-border bg-surface-alt px-3 py-2.5">
+      <div className="mb-1.5 flex items-start gap-1.5 text-[12px] font-medium text-ink">
+        <svg className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${done ? 'text-success' : 'text-brand'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20.59 13.41 11 3.83A2 2 0 0 0 9.59 3H4a1 1 0 0 0-1 1v5.59A2 2 0 0 0 3.83 11l9.58 9.59a2 2 0 0 0 2.83 0l4.35-4.35a2 2 0 0 0 0-2.83Z" /><circle cx="7.5" cy="7.5" r="1" fill="currentColor" stroke="none" /></svg>
+        <span>{headline}</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-surface-strong" role="progressbar" aria-valuenow={fill} aria-valuemin={0} aria-valuemax={100}>
+        <div className={`h-full rounded-full transition-all ${done ? 'bg-success' : 'bg-brand'}`} style={{ width: `${fill}%` }} />
+      </div>
+      {sub && <p className="mt-1 text-[11px] text-ink-muted">{sub}</p>}
+    </div>
   );
 }
