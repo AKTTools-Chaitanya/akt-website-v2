@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { validatedSession } from '@/lib/session';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { viewCheckout, applyCoupon, removeCoupon, CheckoutUnavailableError } from '@/lib/checkout-api';
+import { sharedCart } from '@/lib/shared-cart';
 import { parse, applyCouponBody } from '@/lib/validate';
 
 /**
@@ -32,7 +33,13 @@ export async function POST(req: NextRequest) {
       // A business rejection (expired / below minimum / already used) — show the server's reason.
       return NextResponse.json({ ok: false, code: 'coupon_rejected', message: r.message || 'This coupon could not be applied.' }, { headers: NO_STORE });
     }
-    return NextResponse.json({ ok: true, message: r.message || 'Coupon applied.' }, { headers: NO_STORE });
+    // Return the fresh cart so the caller reflects the discount WITHOUT a page reload. Every other
+    // cart-mutation route returns `data` (the client does applyServer(r.data)); apply/remove did not,
+    // so the reservation landed on the backend but the cart UI stayed stale until init() re-ran.
+    // The apply already succeeded — if the read-back hiccups, still report success (the client keeps
+    // its state and a later refresh reconciles); never turn a landed reservation into a false failure.
+    const data = await sharedCart.get(deviceId, session.token).catch(() => undefined);
+    return NextResponse.json({ ok: true, data, message: r.message || 'Coupon applied.' }, { headers: NO_STORE });
   } catch (err) {
     if (err instanceof CheckoutUnavailableError) return NextResponse.json({ ok: false, code: 'coupon_unavailable', message: err.message }, { status: 502, headers: NO_STORE });
     console.error('[cart/coupon POST]', err instanceof Error ? err.message : err);
@@ -53,9 +60,14 @@ export async function DELETE(req: NextRequest) {
       const totals = await viewCheckout(session.token, deviceId);
       usedCouponId = totals.coupon?.id ?? totals.droppedCoupon?.id ?? '';
     }
-    if (!usedCouponId) return NextResponse.json({ ok: true, message: 'No coupon applied.' }, { headers: NO_STORE });
+    if (!usedCouponId) {
+      const data = await sharedCart.get(deviceId, session.token).catch(() => undefined);
+      return NextResponse.json({ ok: true, data, message: 'No coupon applied.' }, { headers: NO_STORE });
+    }
     const r = await removeCoupon(session.token, String(session.user.id), usedCouponId);
-    return NextResponse.json({ ok: r.ok, message: r.message || 'Coupon removed.' }, { headers: NO_STORE });
+    // Mirror apply: hand back the fresh cart so the UI drops the discount without a reload.
+    const data = r.ok ? await sharedCart.get(deviceId, session.token).catch(() => undefined) : undefined;
+    return NextResponse.json({ ok: r.ok, data, message: r.message || 'Coupon removed.' }, { headers: NO_STORE });
   } catch (err) {
     if (err instanceof CheckoutUnavailableError) return NextResponse.json({ ok: false, code: 'coupon_unavailable', message: err.message }, { status: 502, headers: NO_STORE });
     console.error('[cart/coupon DELETE]', err instanceof Error ? err.message : err);
