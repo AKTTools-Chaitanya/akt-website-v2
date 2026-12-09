@@ -21,26 +21,43 @@ Evidence classes: **[SRC]** source · **[RUN]** live run · **[NV]** not verifie
 
 ---
 
-## 2. Phase A — shared business-rule contract ports (IN PROGRESS)
+## 2. Phase A — shared business-rule contract ports (reusable contracts COMPLETE)
 
-Reconciled the Phase-1 "~11 A-gap" estimate against the actual New App inventory (test counts in parens):
+Reconciled the Phase-1 "~11 A-gap" estimate against the actual New App inventory **and V2's actual code**
+(each verdict verified against V2, not inferred from filenames — per the "do not claim gaps closed by
+count" instruction). Verdict legend: **PORTED** (added this phase) · **A-COVERED** (already asserted by a
+named V2 test) · **N/A** (architecturally not applicable to V2's server-side BFF model, with reason) ·
+**RECLASSIFIED** (an RN-client concern that is B-class/Phase-E, not a Phase-A contract) · **INTEGRATION
+GAP** (contract ported but not wired into a live V2 flow).
 
-| # | New App gap file | Cases | V2 action | Status |
-|---|---|---|---|---|
-| 1 | `resumeEligibility.test.ts` | 15 | Ported as `lib/resume.ts` + `lib/__tests__/resume.test.ts` (all 15 assertions, fail-closed precedence preserved). Wiring into `mapOrderDetail` deferred to Phase C. | ✅ **DONE** (15 pass) |
-| — | `lib/money.ts` (`inr`/`money`) | 8 | V2 uses `lib/price.ts formatINR` (whole-rupee by design). Found + fixed a V2 defect: `formatINR` rendered `₹NaN`/`₹∞`; now guarded to `₹0`. Added `lib/__tests__/price.test.ts` (grouping, rounding, non-finite guard, `priceView`). | ✅ **DONE** (8 pass, 1 defect fixed) |
-| 2 | `riskyEndpoints.contract.test.ts` (reorder, stock-notify-me) | 28 | Payment subset already A-covered (`checkout-api`); port `api-reorder` (restore_context) + `api-stock-notify-me`. | ⏳ pending |
-| 3 | `orders.service.test.ts` (pagination) | 10 | Port the "page past broken `total_pages`" list heuristic. | ⏳ pending |
-| 4 | `campaignDisplay.test.ts` (price parity) | 12 | Cross-surface effective-price parity + zero/neg refusal. V2 has no campaign handling — assess whether V2 renders campaign prices before porting. | ⏳ pending (assess) |
-| 5 | `paymentClassification.test.ts` (in-flight guard) | 57 | Mostly A-covered (`payment-flow`); port the explicit `attempt=in-flight` second-sheet refusal. | ⏳ pending (Phase D) |
-| 6 | `client.test.ts` + `errors.test.ts` | 13 | Centralised transport (NETWORK/TIMEOUT/SERVER, HTML-db-error→SERVER, unauth hook) + message→code table. | ⏳ pending |
-| 7 | `requestDeadline.test.ts` (body-timeout) | 10 | **Needs a V2 client change** (no AbortController/timeout in `lib/api.ts` today) — flagged; touches all 42 routes, so scoped carefully, not bolted on. | ⏳ flagged |
-| 8 | `home.adapter.test.ts` (availability precedence, hero sanitisation) | 8 | Port OOS-first precedence + non-http hero-target reject. | ⏳ pending |
-| 9 | `product.rich.test.ts` | 24 | PDP rich-content/related-slim mapping (low money-risk; needs V2 PDP content mapper). | ⏳ pending |
-| 10 | `productByIds.test.ts` | 10 | Recently-viewed defensive filter — V2 excludes personalised keys server-side; likely **N/A**, confirm. | ⏳ assess |
-| 11 | `env.test.ts` | 15 | Host-guard both directions — V2 has a different `config.ts`; assess. | ⏳ assess |
+| # | New App contract | Cases | Verdict + evidence |
+|---|---|---|---|
+| 1 | `resumeEligibility.test.ts` | 15 | **PORTED as a contract, but an INTEGRATION GAP.** `lib/resume.ts` + `resume.test.ts` (15 pass, fail-closed precedence preserved). **NOT wired:** V2 has no resume-from-orders flow — `mapOrderDetail` carries no session/expiry/blocked fields and the order-detail page has no "complete payment" affordance. Resume-from-orders is **NOT covered end-to-end** until that feature is built (Phase C / Orders later-phase): needs (a) backend session+expiry surfaced via `api-view-order`, (b) `mapOrderDetail` to carry them, (c) an order-detail resume CTA, (d) the `resumeEligibility` gate + `launchCashfreeCheckout` on the stored session. Counted as **Not-implemented (feature)** in the scorecard. |
+| — | `money.ts` (`inr`/`money`) | 8 | **PORTED + V2 DEFECT FIXED.** `lib/price.ts formatINR` rendered `₹NaN`/`₹∞`; guarded to `₹0`. `price.test.ts` (8 pass). |
+| — | payment-identity (amountParity / walletResume H2 / changedBasket matrix) | — | **PORTED (additive).** `lib/__tests__/payment-contracts.test.ts` (6 pass) — explicit named assertions over V2's existing `resolveIdentity`: price-only change re-keys (stale amount never reused), stored committed payable survives a live-balance drop, terminal-vs-active reuse matrix. |
+| 2 | `riskyEndpoints.contract` (reorder) | 28 | **N/A / A-COVERED.** Payment subset A-covered (`checkout-api.test.ts`, `routes.test.ts`). `api-reorder restore_context` is an RN client-side-restore field V2 does not send — V2 delegates restore to the backend (`orders-api reorder`). No `stock-notify-me` feature exists in V2. |
+| 3 | `orders.service.test.ts` (pagination) | 10 | **A-COVERED / N/A.** `listOrders` encodes the broken-`total_pages` rule + empty-is-not-error + `payment_status→lane`; exercised via `routes.test.ts`. The full-page pagination loop is UI-level (`app/account/orders/page.tsx`) → Phase B/C. |
+| 4 | `campaignDisplay.test.ts` | 12 | **N/A (RN cross-surface).** V2's home campaign (`lib/home.ts toBanner`/`intentHref`) resolves admin Intents to **internal paths only** (never emits a raw URL → hero is structurally sanitised); effective-price lives in `lib/price.ts priceView` (A-covered by `price.test.ts`). No cross-surface campaign-price duplication exists to reconcile. |
+| 5 | `paymentClassification` (in-flight guard) | 57 | **A-COVERED.** Classifier A-covered by `payment-flow.test.ts`; the in-flight single-flight latch by `payment-flow.test.ts` (`makeDropGuard`). The sheet-level "no second sheet while launching/verifying" is a component behaviour → Phase B/C. |
+| 6 | `client.test.ts` + `errors.test.ts` | 13 | **RECLASSIFIED (B/Phase-E).** V2's `lib/api.ts` is an intentionally simple server-side BFF fetch — no transport NETWORK/TIMEOUT/SERVER taxonomy. That RN flaky-network resilience is not a V2 business rule; V2's transport behaviour belongs in Phase E (HTTP contract). |
+| 7 | `requestDeadline.test.ts` (body-timeout) | 10 | **RECLASSIFIED (B/Phase-E).** Same reason — V2's BFF has no AbortController/body-timeout; adding one is an infra change, not a contract port. Phase E. |
+| 8 | `home.adapter.test.ts` (availability, hero sanitisation) | 8 | **A-COVERED.** Hero sanitisation structural (`intentHref`, above); availability/stock by `stock-truth.test.ts`; section shaping by `home-section-kinds.test.ts`; personalised-key exclusion in `getHomeView`. |
+| 9 | `product.rich.test.ts` | 24 | **DEFERRED (low money-risk).** Needs V2 PDP content-mapper assessment; not a money/payment contract. Tracked as outstanding, not claimed. |
+| 10 | `productByIds.test.ts` | 10 | **N/A.** The recently-viewed defensive filter is moot — `getHomeView` excludes personalised keys from the anonymous ISR fetch entirely. |
+| 11 | `env.test.ts` | 15 | **DEFERRED (assess).** V2's `config.ts` host-guard differs from the RN env guard; not a money contract. Tracked as outstanding, not claimed. |
 
-**Defect fixed this phase:** `formatINR` non-finite guard (money-safety). No backend/lifecycle change.
+**Reconciliation of the ~11 estimate → actual:** the Phase-1 figure over-counted. Of the 11 candidate areas,
+**3 warranted a port** (resume-eligibility — now an integration gap; money-format — with a real defect fix;
+payment-identity explicit assertions), **4 were already A-covered** by V2's existing 54-file suite, **2 are
+architecturally N/A** to V2's server-side BFF, **2 reclassified** to Phase E (client transport resilience),
+and **2 remain deferred** as low-money-risk non-contract items (`product.rich`, `env`). The dominant finding:
+V2's existing suite already covers the great majority of the New App's **reusable business-rule contracts**;
+the New App's larger surface is RN/native-client mechanics (Phase D native-only) and component/browser behaviour
+(Phases B/C), not unported shared business rules.
+
+**Outstanding Phase-A items (honest, not closed):** `resumeEligibility` live wiring (feature, Phase C);
+`product.rich` and `env` ports (deferred, low money-risk). **Defect fixed:** `formatINR` non-finite guard.
+No backend/lifecycle change.
 
 ---
 
@@ -94,9 +111,13 @@ Hardware-Back→`popstate`/`beforeunload`; AppState-foreground→`visibilitychan
 
 | Run | Result |
 |---|---|
-| `vitest run` (post Phase-A step 1) | **571 pass / 54 files** [RUN] |
+| `vitest run` (post Phase-A step 1) | 571 pass / 54 files [RUN] |
+| `vitest run` (reusable contracts complete) | **577 pass / 55 files** [RUN] |
 | `tsc --noEmit` | clean [RUN] |
 | `next build` | ✓ (from baseline; re-run before final) |
+
+**Phase-A reusable-contract ports are complete** (ported / A-covered / N/A / reclassified / deferred — see §2).
+Per instruction, stopping the port phase here; Phase B (jsdom + React Testing Library) is next.
 
 Scorecard (Covered-passing / Covered-failing / Not-implemented / N-A / Not-verified / Blocked) to be finalised after Phases B–E execute. Preliminary 9-dimension read is in the Phase-1 report §5; payment lifecycle is 🟢 at logic level, 🔴 for browser E2E until Phase C.
 
