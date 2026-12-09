@@ -7,7 +7,10 @@ const inr = new Intl.NumberFormat('en-IN', {
 });
 
 export function formatINR(n: number): string {
-  return inr.format(Math.round(n));
+  // Money-safety (ported from New App money.ts): a price that arrives as NaN/Infinity is an upstream
+  // bug, but rendering "₹NaN" / "₹∞" into a money field reads as an unaccountable charge — worse. Guard
+  // to ₹0, the same safe direction the New App takes.
+  return inr.format(Number.isFinite(n) ? Math.round(n) : 0);
 }
 
 /**
