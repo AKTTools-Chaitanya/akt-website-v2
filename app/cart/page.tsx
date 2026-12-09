@@ -1,18 +1,33 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart';
 import { mediaUrl } from '@/lib/media';
 import { CouponBox } from '@/components/CouponBox';
+import { RewardsTrack } from '@/components/cart/RewardsTrack';
 import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem, useTrackOnce } from '@/lib/analytics';
+import { pickBestOffer, type RewardOffer } from '@/lib/coupon-offer';
+import type { EligibleCoupon } from '@/lib/cart-types';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 /** Cart — mobile-first, single column, sticky checkout bar. Desktop gets a pinned summary. */
 export default function CartPage() {
-  const { items, subtotal, summary, ready, mode, syncing, setQty, remove } = useCart();
+  const { items, subtotal, summary, ready, mode, syncing, setQty, remove, applyCoupon, removeCoupon } = useCart();
+  const router = useRouter();
+  // Eligible coupons for the rewards track's named offer (New App AKT-CARTREWARD). Loaded when signed
+  // in and no coupon is applied; silent on failure — the track just shows the MOV marker then.
+  const [eligible, setEligible] = useState<EligibleCoupon[]>([]);
+  const [rewardBusy, setRewardBusy] = useState(false);
+  const appliedCode = summary?.coupon?.code;
+  useEffect(() => {
+    if (mode !== 'server' || appliedCode) return;
+    fetch('/api/coupons').then((r) => (r.ok ? r.json() : null)).then((j) => j?.ok && setEligible(j.data?.coupons ?? [])).catch(() => {});
+  }, [mode, appliedCode]);
 
   // GA4 view_cart — once per page view, when the cart is loaded and non-empty. value = Σ price×qty
   // (computed inside track.viewCart); the cart carries no shipping.
@@ -52,6 +67,15 @@ export default function CartPage() {
   const itemCount = items.length;
   const pieceCount = items.reduce((n, i) => n + i.qty, 0);
 
+  // RewardsTrack inputs (New App AKT-CARTREWARD). basis = pre-coupon goods (taxable + GST); mov and
+  // the applied coupon are the server's own. Shown only in server mode and only when there is
+  // something to progress toward — an applied coupon, a nameable offer, or an unmet minimum.
+  const rewardBasis = t ? Math.round((t.taxable_paise + t.gst_paise) / 100) : 0;
+  const movData = summary ? { value: summary.mov.required_paise / 100, met: summary.mov.met, shortfall: summary.mov.shortfall_paise / 100 } : null;
+  const rewardOffer: RewardOffer | null = appliedCode ? null : pickBestOffer(eligible, rewardBasis);
+  const appliedReward = summary?.coupon?.code ? { code: summary.coupon.code, amount: (summary.coupon.discount_paise || 0) / 100 } : null;
+  const showRewards = mode === 'server' && !!summary && (!!appliedReward || !!rewardOffer || (movData ? !movData.met : false));
+
   return (
     <div className="mx-auto max-w-5xl px-4 pb-36 pt-5 sm:pb-10">
       {/* On mobile the global top bar already shows "Your cart" — don't repeat the H1; keep the
@@ -67,6 +91,21 @@ export default function CartPage() {
       <div className="grid gap-6 lg:grid-cols-[1fr_21rem]">
         {/* items + coupon */}
         <div className="space-y-4">
+          {/* Progress to the order minimum and the nearest coupon — one track, like the New App. */}
+          {showRewards && (
+            <RewardsTrack
+              basis={rewardBasis}
+              mov={movData}
+              offer={rewardOffer}
+              applied={appliedReward}
+              busy={rewardBusy}
+              onApply={async (code) => { setRewardBusy(true); try { await applyCoupon(code); } finally { setRewardBusy(false); } }}
+              onRemove={async () => { setRewardBusy(true); try { await removeCoupon(); } finally { setRewardBusy(false); } }}
+              onViewAll={() => document.getElementById('cart-coupons')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+              onExplore={() => router.push('/categories')}
+            />
+          )}
+
           {/* Sets expectations before checkout re-prices — the server is authoritative for all three. */}
           <div className="flex items-start gap-2 rounded-xl bg-surface-alt px-3.5 py-3 text-[12.5px] leading-snug text-ink-soft">
             <svg className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
@@ -134,7 +173,7 @@ export default function CartPage() {
             ) : null}
           </div>
 
-          <CouponBox />
+          <div id="cart-coupons"><CouponBox /></div>
           <TrustStrip />
         </div>
 
@@ -198,7 +237,7 @@ export default function CartPage() {
                 summary && !summary.mov.met ? 'pointer-events-none bg-brand/40' : 'bg-brand'
               }`}
             >
-              Proceed to checkout
+              {summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Proceed to checkout'}
             </Link>
             {mode === 'guest' && <p className="mt-2 hidden text-center text-[11px] text-ink-muted sm:block">You’ll sign in with OTP at checkout.</p>}
           </div>
@@ -207,7 +246,7 @@ export default function CartPage() {
 
       {/* Mobile sticky checkout bar */}
       <StickyBar
-        primaryLabel="Checkout"
+        primaryLabel={summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Checkout'}
         href="/checkout"
         disabled={(summary ? !summary.mov.met : false) || syncing}
         amount={inr(grand)}

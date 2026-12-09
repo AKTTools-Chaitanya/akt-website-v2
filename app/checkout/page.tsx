@@ -14,6 +14,7 @@ import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout } from '@/lib/cashfree-web';
 import { pollOrderOutcome, fetchOrderOutcome, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
+import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import type { Address } from '@/lib/addresses-api';
 import type { CheckoutSummary, PlaceResult, EligibleCoupon } from '@/lib/cart-types';
 
@@ -117,6 +118,17 @@ export default function CheckoutPage() {
     })();
   }, [ready, mode]);
 
+  // New App AKT-CPNPEEK: load the eligible coupons once checkout is on screen, so the best offer can
+  // be NAMED proactively (not only after the panel opens). Shares eligibleLoadedRef, so opening the
+  // panel makes no second request. Silent on failure — the manual code box remains the universal path.
+  useEffect(() => {
+    if (!(ready && mode === 'server') || eligibleLoadedRef.current) return;
+    eligibleLoadedRef.current = true;
+    (async () => {
+      try { const r = await fetch('/api/coupons'); const j = await r.json(); if (j.ok) setEligible(j.data?.coupons ?? []); } catch { /* manual box remains */ }
+    })();
+  }, [ready, mode]);
+
   // Direct checkout: a signed-out customer who reaches checkout gets the sign-in modal straight away,
   // with no intermediate "Sign in" page. Opened once — a dismissal is respected (the quiet fallback
   // then offers Sign in again). On success the cart flips to server mode and this same route re-renders
@@ -198,9 +210,10 @@ export default function CheckoutPage() {
       const j = await r.json();
       if (j.ok) {
         setSummary(j.data);
-        // Follow the server's default pick until the customer chooses — so the selected radio and the
-        // priced charge never disagree, and the default is the server's, not a client guess.
-        if (!shippingMethod && j.data.shipping?.id) setShippingMethod(j.data.shipping.id);
+        // New App parity (DeliveryOptions): NOTHING is pre-selected. The customer must choose a
+        // courier explicitly — the summary still prices a server default for the running total, but
+        // the radio stays unchosen and Pay is gated until they pick, so the charge is never one they
+        // did not choose. The chosen id re-prices server-side via shipping_method.
       }
     } finally { setRepricing(false); }
   }, [addressId, gstOpen, gstNumber, gstCompany, useWallet, shippingMethod, cart?.cart_hash]);
@@ -424,18 +437,30 @@ export default function CheckoutPage() {
   const items = summary?.items ?? [];
   const w = summary?.wallet;
   const deliveryOptions = summary?.shipping_options ?? [];
-  const selectedShip = shippingMethod ?? summary?.shipping?.id ?? null;
+  // New App parity: the selection is the customer's explicit choice only — never the server default,
+  // so the radio reads "unchosen" until they pick, and Pay is gated below on `deliveryChosen`.
+  const selectedShip = shippingMethod;
+  // A courier must be chosen when the address has options. No options (unserviceable) is handled by
+  // the summary's own `no_delivery` reason, so it does not block here.
+  const deliveryChosen = deliveryOptions.length === 0 || !!shippingMethod;
   const billingSame = !billingAddressId || billingAddressId === addressId;
   const billingAddr = billingSame ? null : (addresses.find((a) => a.id === billingAddressId) ?? null);
   const selectedAgent = agentId ? (agents.find((a) => a.id === agentId) ?? null) : null;
+  // The pre-coupon goods total (taxable + GST), which the backend tests coupon min_order against —
+  // the website analogue of the New App's couponBasis.
+  const couponBasis = t ? Math.round(t.subtotal_paise / 100) : 0;
+  const bestOffer = summary?.coupon?.code ? null : pickBestOffer(eligible, couponBasis);
   const savingsPaise = cart?.totals.savings_paise ?? 0;
   // Pay bar amount: when the wallet covers part of the order, the customer pays the online remainder;
   // otherwise the full grand total. Every figure here is the server's (summary.wallet / totals).
   const payOnline = useWallet && w && w.online_paise > 0 ? w.online_paise / 100 : grand;
   const payLabel = useWallet && w && w.applied_paise > 0 && w.online_paise > 0 ? 'Pay online' : 'To pay';
-  const canPay = !!summary?.ready && !placing;
-  const blockerNote = summary && !summary.ready ? (REASON[summary.reasons[0]] ?? '') : '';
-  const payPrimary = placing ? 'Placing…' : 'Place order';
+  const canPay = !!summary?.ready && !placing && deliveryChosen;
+  // The pay affordance names the one missing step, the way the New App's pay button reads
+  // "Select delivery option" until a courier is chosen.
+  const needsDelivery = !!summary?.ready && !deliveryChosen;
+  const blockerNote = needsDelivery ? 'Select a delivery option' : summary && !summary.ready ? (REASON[summary.reasons[0]] ?? '') : '';
+  const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : 'Place order';
 
   // The wallet toggle + secure note that sit above the Pay button in both the mobile fixed bar and
   // the desktop inline pay card (New App AKT-WALLETBAR: the last money decision, beside the amount).
@@ -553,9 +578,12 @@ export default function CheckoutPage() {
             {/* Delivery — a courier chooser. The options and their charges are the backend's own
                 (api-show-courier-charges); picking one re-prices the order server-side. Nothing is
                 simulated client-side. */}
-            <Block title="Delivery option">
+            <Block title="Delivery option" attention={needsDelivery && deliveryOptions.length > 0}>
               {deliveryOptions.length > 0 ? (
                 <div className="space-y-2" role="radiogroup" aria-label="Delivery option">
+                  {!deliveryChosen && (
+                    <p className="text-[12.5px] font-medium text-brand">Select a delivery option to continue.</p>
+                  )}
                   {deliveryOptions.map((o) => {
                     const on = (selectedShip ?? '') === o.id;
                     return (
@@ -642,7 +670,18 @@ export default function CheckoutPage() {
               ) : (
                 <div className="flex items-center gap-3 text-[13px]">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-strong text-ink-muted"><PersonIcon /></span>
-                  <div>{selectedAgent ? <span className="font-semibold text-ink">{selectedAgent.name}</span> : <span className="text-ink-muted">Not selected</span>}</div>
+                  <div className="min-w-0 flex-1">{selectedAgent ? <span className="font-semibold text-ink">{selectedAgent.name}</span> : <span className="text-ink-muted">Not selected</span>}</div>
+                  {/* New App AKT-AGENTCLEAR: one-tap clear beside the row, so removing the credited
+                      agent never means opening the picker and hunting for "No one". */}
+                  {selectedAgent && (
+                    <button
+                      onClick={() => setAgentId(null)}
+                      aria-label={`Remove ${selectedAgent.name} as the agent for this order`}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface-strong active:text-brand"
+                    >
+                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                    </button>
+                  )}
                 </div>
               )}
             </Block>
@@ -660,6 +699,28 @@ export default function CheckoutPage() {
                   <div className="text-[11.5px] text-ink-muted">Applied to this order</div>
                 </div>
                 <button onClick={() => void removeCode()} disabled={couponBusy} className="shrink-0 text-[12px] font-bold text-brand disabled:opacity-50">{couponBusy ? '…' : 'REMOVE'}</button>
+              </div>
+            ) : !couponOpen && bestOffer ? (
+              /* New App AKT-CPNOFFER: the one offer worth naming, with the action beside it. Apply
+                 still goes to the server, which rules on eligibility; the shortfall is a hint only. */
+              <div className="space-y-2">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand/[0.08] text-brand"><TagIcon /></span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-semibold text-ink">{offerSave(bestOffer)} with {bestOffer.code}</div>
+                    {bestOffer.shortfall > 0 ? (
+                      <div className="text-[11.5px] font-medium text-signal">Shop {inr(bestOffer.shortfall)} more to apply</div>
+                    ) : bestOffer.minOrder > 0 ? (
+                      <div className="text-[11.5px] text-ink-muted">Min order {inr(bestOffer.minOrder)} · met</div>
+                    ) : null}
+                  </div>
+                  {bestOffer.shortfall > 0 ? (
+                    <span className="shrink-0 rounded-full border border-surface-border px-2.5 py-1 text-[11px] font-bold text-ink-muted">LOCKED</span>
+                  ) : (
+                    <button onClick={() => void applyCode(bestOffer.code)} disabled={couponBusy} className="shrink-0 text-[12px] font-bold text-brand disabled:opacity-50">{couponBusy ? '…' : 'APPLY'}</button>
+                  )}
+                </div>
+                <button onClick={openCouponPanel} className="flex items-center gap-1 text-[12px] font-semibold text-brand">View all coupons <ChevronIcon className="h-3.5 w-3.5" /></button>
               </div>
             ) : !couponOpen ? (
               <button onClick={openCouponPanel} className="flex w-full items-center gap-2 text-left text-[13px] font-semibold text-brand">
