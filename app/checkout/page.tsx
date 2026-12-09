@@ -354,6 +354,28 @@ export default function CheckoutPage() {
     return () => { window.removeEventListener('focus', onVisible); document.removeEventListener('visibilitychange', onVisible); };
   }, [pay, recheck]);
 
+  // Entry re-read (Phase A): landing on Checkout re-syncs the SHARED cart once, so the header/drawer
+  // and the `cart_hash` freshness signal reflect the live basket even if they were read on an earlier
+  // screen. `loadSummary` already runs on mount for the checkout totals themselves.
+  useEffect(() => { void refresh(); /* once, on entry */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Idle foreground re-read (Phase A): when NO order/payment is in progress, returning to the tab
+  // re-reads the cart AND the checkout summary, so a basket changed elsewhere (the desktop cart drawer,
+  // another tab or device, or a server-side cart clear when another order of theirs is paid) can never
+  // leave Checkout showing a stale basket. It is deliberately disabled whenever `pay` is set or an order
+  // is `placing` — a payment in flight is owned by the recheck effect above and must not be disturbed.
+  useEffect(() => {
+    if (pay || placing) return;
+    const onIdleReturn = () => {
+      if (document.visibilityState !== 'visible') return;
+      void refresh();
+      void loadSummary();
+    };
+    window.addEventListener('focus', onIdleReturn);
+    document.addEventListener('visibilitychange', onIdleReturn);
+    return () => { window.removeEventListener('focus', onIdleReturn); document.removeEventListener('visibilitychange', onIdleReturn); };
+  }, [pay, placing, refresh, loadSummary]);
+
   async function placeOrder() {
     if (!addressId || placing || pay) return;
     // Best-effort profile save on submit (G1-1): catches details populated without a trailing blur

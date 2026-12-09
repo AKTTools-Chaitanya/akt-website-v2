@@ -116,6 +116,34 @@ function toLine(it: Record<string, unknown>): CartLine | null {
   };
 }
 
+/**
+ * A deterministic, order-independent signature of the basket — sorted `pid:qty` for both in-stock and
+ * out-of-stock lines, plus the applied coupon code. This is a CHANGE-DETECTION signal ONLY: it tells
+ * Checkout (and the place-time guard) that the basket it last read no longer matches the live cart. It
+ * is NEVER a proof of price, discount, coupon or payment validity — every rupee and every eligibility
+ * decision stays server-authoritative. Always returns a non-empty base36 string (the empty basket has
+ * its own stable value) so the "no basket changed" vs "basket is empty" cases never collide.
+ */
+export function basketSignature(
+  items: ReadonlyArray<{ pid: number; qty: number }>,
+  unavailable: ReadonlyArray<{ pid: number; qty: number }>,
+  couponName: string | null,
+): string {
+  const parts = [
+    ...items.map((l) => `${l.pid}:${l.qty}`),
+    ...unavailable.map((u) => `x${u.pid}:${u.qty}`),
+  ].sort();
+  if (couponName) parts.push(`#${couponName.trim().toUpperCase()}`);
+  const sig = parts.join('|');
+  // FNV-1a → unsigned base36: stable across runs, order-independent (parts are sorted), short (<128).
+  let h = 0x811c9dc5;
+  for (let i = 0; i < sig.length; i++) {
+    h ^= sig.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
 const EMPTY: CartSummary = {
   items: [],
   unavailable: [],
@@ -128,7 +156,7 @@ const EMPTY: CartSummary = {
   count: 0,
   total_weight: 0,
   wallet_balance_paise: 0,
-  cart_hash: '',
+  cart_hash: basketSignature([], [], null),
   mov: { required_paise: 0, met: true, shortfall_paise: 0 },
 };
 
@@ -170,7 +198,9 @@ function toSummary(data: Record<string, unknown>): CartSummary {
     count: num(data.total_cart_items),
     total_weight: num(data.cart_total_weight),
     wallet_balance_paise: paise(data.wallet_amount),
-    cart_hash: '',
+    // Change-detection signature over the authoritative basket (pids+qty+coupon). The backend sends no
+    // cart hash, so we derive one here; it drives Checkout's freshness dep + the place-time stale guard.
+    cart_hash: basketSignature(items, unavailable, couponName),
     ...(couponName ? { coupon: { code: couponName, discount_paise: paise(data.coupon_amount), invalidated: false } } : {}),
     mov,
   };
