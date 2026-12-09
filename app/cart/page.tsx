@@ -83,12 +83,34 @@ export default function CartPage() {
   const itemCount = items.length;
   const pieceCount = items.reduce((n, i) => n + i.qty, 0);
 
+  // The price-breakup rows, in ONE place (New App AKT-CARTBREAKUP): rendered in the always-visible
+  // summary card AND in the mobile dock's expandable panel, so a long cart can read its totals without
+  // scrolling — and the two copies read the same server `t`, so they can never disagree.
+  const breakupRows = t ? (
+    <>
+      {/* Items = PRE-coupon gross round(taxable + gst) — never subtotal_paise (the post-coupon grand). */}
+      <Row label={`Items (${pieceCount} piece${pieceCount !== 1 ? 's' : ''})`} value={inr(Math.round((t.taxable_paise + t.gst_paise) / 100))} strong />
+      {t.taxable_paise > 0 && <Row label="Taxable value" value={inr(Math.round(t.taxable_paise / 100))} muted />}
+      {t.gst_paise > 0 && <Row label="GST" value={inr(Math.round(t.gst_paise / 100))} muted />}
+      {t.promo_paise > 0 && <Row label="Discount" value={`− ${inr(t.promo_paise / 100)}`} accent />}
+      {t.coupon_paise > 0 && <Row label={summary?.coupon?.code ? `Coupon discount (${summary.coupon.code})` : 'Coupon discount'} value={`− ${inr(t.coupon_paise / 100)}`} accent />}
+      <Row label="Delivery" value="Calculated at checkout" muted />
+    </>
+  ) : null;
+
   // RewardsTrack inputs (New App AKT-CARTREWARD). basis = pre-coupon goods (taxable + GST); mov and
   // the applied coupon are the server's own. Shown only in server mode and only when there is
   // something to progress toward — an applied coupon, a nameable offer, or an unmet minimum.
   const rewardBasis = t ? Math.round((t.taxable_paise + t.gst_paise) / 100) : 0;
   const movData = summary ? { value: summary.mov.required_paise / 100, met: summary.mov.met, shortfall: summary.mov.shortfall_paise / 100 } : null;
   const rewardOffer: RewardOffer | null = appliedCode ? null : pickBestOffer(eligible, rewardBasis);
+  // Coupons the customer can still earn BEYOND the named offer — their real minimums, deduped and
+  // ascending, for the track's "N more rewards at ₹X · ₹Y" footer (New App furtherRungs).
+  const rewardFurther = (() => {
+    const floor = rewardOffer?.minOrder ?? 0;
+    const mins = eligible.filter((c) => !c.already_used && c.code !== rewardOffer?.code && c.min_order > floor).map((c) => c.min_order);
+    return Array.from(new Set(mins)).sort((a, b) => a - b);
+  })();
   const appliedReward = summary?.coupon?.code ? { code: summary.coupon.code, amount: (summary.coupon.discount_paise || 0) / 100 } : null;
   const showRewards = mode === 'server' && !!summary && (!!appliedReward || !!rewardOffer || (movData ? !movData.met : false));
 
@@ -114,6 +136,7 @@ export default function CartPage() {
               mov={movData}
               offer={rewardOffer}
               applied={appliedReward}
+              furtherRungs={rewardFurther}
               busy={rewardBusy}
               onApply={async (code) => { setRewardBusy(true); try { await applyCoupon(code); } finally { setRewardBusy(false); } }}
               onRemove={async () => { setRewardBusy(true); try { await removeCoupon(); } finally { setRewardBusy(false); } }}
@@ -209,20 +232,7 @@ export default function CartPage() {
                 optimistically but these server totals lag ~0.3s. Dim them (not the line) so a
                 transiently-stale amount never reads as the final total (C1). Server stays authoritative. */}
             <dl className={`mt-3 space-y-2 text-[13px] transition-opacity ${syncing ? 'opacity-50' : ''}`} aria-busy={syncing || undefined}>
-              {t ? (
-                <>
-                  {/* Items = the PRE-coupon gross round(taxable + gst), the New App's couponBasis — never
-                      subtotal_paise, which the backend aliases to the post-coupon grand total. */}
-                  <Row label={`Items (${pieceCount} piece${pieceCount !== 1 ? 's' : ''})`} value={inr(Math.round((t.taxable_paise + t.gst_paise) / 100))} strong />
-                  {t.taxable_paise > 0 && <Row label="Taxable value" value={inr(Math.round(t.taxable_paise / 100))} muted />}
-                  {t.gst_paise > 0 && <Row label="GST" value={inr(Math.round(t.gst_paise / 100))} muted />}
-                  {t.promo_paise > 0 && <Row label="Discount" value={`− ${inr(t.promo_paise / 100)}`} accent />}
-                  {t.coupon_paise > 0 && <Row label={summary?.coupon?.code ? `Coupon discount (${summary.coupon.code})` : 'Coupon discount'} value={`− ${inr(t.coupon_paise / 100)}`} accent />}
-                  <Row label="Delivery" value="Calculated at checkout" muted />
-                </>
-              ) : (
-                <Row label="Item total" value={inr(subtotal)} />
-              )}
+              {breakupRows ?? <Row label="Item total" value={inr(subtotal)} />}
             </dl>
             <div className={`mt-3 flex items-center justify-between border-t border-surface-border pt-3 transition-opacity ${syncing ? 'opacity-50' : ''}`} aria-busy={syncing || undefined}>
               <span className="text-sm font-semibold text-ink">Total</span>
@@ -269,6 +279,7 @@ export default function CartPage() {
         note={savings > 0 ? `Saving ${inr(savings)}` : mode === 'guest' ? 'Sign in at checkout' : undefined}
         busy={syncing} /* dim the amount while totals reconcile (C1) */
         navOffset /* /cart shows the BottomNav — keep the checkout bar above it (F1) */
+        breakup={breakupRows ? <dl className="space-y-2 text-[13px]">{breakupRows}</dl> : undefined}
       />
       {syncing && <span className="sr-only" aria-live="polite">Updating cart</span>}
 

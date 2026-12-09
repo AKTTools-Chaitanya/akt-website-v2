@@ -27,6 +27,9 @@ type Props = {
   offer: RewardOffer | null;
   /** set once the server confirms a coupon on this basket */
   applied: { code: string; amount: number } | null;
+  /** minimums of the coupons BEYOND the named offer, ascending — a footer count, never an invented
+   *  ladder (New App furtherRungs). Already filtered of used coupons and the named offer by the host. */
+  furtherRungs?: number[];
   busy?: boolean;
   onApply: (code: string) => void;
   onRemove: () => void;
@@ -36,7 +39,7 @@ type Props = {
 
 const pct = (value: number, scale: number) => (scale <= 0 ? 0 : Math.max(0, Math.min(100, (value / scale) * 100)));
 
-export function RewardsTrack({ basis, mov, offer, applied, busy = false, onApply, onRemove, onViewAll, onExplore }: Props) {
+export function RewardsTrack({ basis, mov, offer, applied, furtherRungs, busy = false, onApply, onRemove, onViewAll, onExplore }: Props) {
   /* ---- applied state ---- */
   if (applied) {
     return (
@@ -68,8 +71,10 @@ export function RewardsTrack({ basis, mov, offer, applied, busy = false, onApply
   ].sort((a, b) => a.at - b.at);
   const allCleared = markers.every((m) => m.done);
 
-  // "you're here" rides the fill end; dropped when it would sit on top of a marker label.
-  const hereClear = markers.every((m) => Math.abs(pct(m.at, scale) - fill) > 16);
+  // "you're here" rides the fill end; dropped when it would sit on top of a marker label. The 21%
+  // gap is the New App's: a 68px label column on a ~326px track needs ~21% between centres before the
+  // text stops overlapping, and an overlapping hint is worse than a missing one (the markers never move).
+  const hereClear = markers.every((m) => Math.abs(pct(m.at, scale) - fill) > 21);
 
   return (
     <div className={`rounded-2xl border bg-surface p-4 ${unlocked ? 'border-success/50' : 'border-surface-border'}`} data-testid="cart-rewards-track">
@@ -130,7 +135,19 @@ export function RewardsTrack({ basis, mov, offer, applied, busy = false, onApply
       )}
 
       <div className="mt-3 flex items-center gap-3 border-t border-surface-border pt-3">
-        <span className="flex-1 text-[12px] text-ink-muted">Cart {inr(basis)}</span>
+        {(() => {
+          // The real min_order values of coupons this customer has not spent, beyond the named offer —
+          // counted from the same list the sheet shows. With none, fall back to the basket figure
+          // rather than implying a ladder that does not exist (New App).
+          const further = (furtherRungs ?? []).filter((v) => v > (offer ? offer.minOrder : 0)).sort((a, b) => a - b);
+          return (
+            <span className="flex-1 text-[12px] text-ink-muted" data-testid="cart-rewards-total">
+              {further.length > 0
+                ? `${further.length} more reward${further.length > 1 ? 's' : ''} at ${further.slice(0, 2).map(inr).join(' · ')}`
+                : `Cart ${inr(basis)}`}
+            </span>
+          );
+        })()}
         {unlocked && offer ? (
           <button onClick={() => onApply(offer.code)} disabled={busy} className="rounded-full bg-success px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-60" data-testid="cart-rewards-apply">
             {busy ? '…' : `Apply ${inr(offer.discount)} off`}
