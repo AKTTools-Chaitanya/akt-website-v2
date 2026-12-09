@@ -173,7 +173,14 @@ function toSummary(data: Record<string, unknown>): CartSummary {
   const grand_paise = paise(data.cart_grand_total);
   const gst_paise = paise(data.cart_gst);
   const taxable_paise = paise(data.cart_taxable);
-  const coupon_paise = paise(data.cart_discount);
+  // The applied coupon's discount, for the "Coupon discount" summary line. The backend carries it in
+  // `coupon_amount` (the same field the `coupon` object below uses); `cart_discount` is a separate
+  // cart-level field that stays 0 on a coupon apply — sourcing coupon_paise from it left the summary
+  // with NO coupon line even though the grand total already netted the ₹ off, so the discount just
+  // vanished from the breakup. Prefer coupon_amount when a coupon is applied; else fall back.
+  const couponName = data.coupon_name ? String(data.coupon_name) : null;
+  const coupon_amount_paise = paise(data.coupon_amount);
+  const coupon_paise = couponName ? (coupon_amount_paise || paise(data.cart_discount)) : paise(data.cart_discount);
   const mrp_paise = items.reduce((n, l) => n + l.mrp_paise * l.qty, 0) || subtotal_paise;
   // Savings: prefer the server's own `saving_price` (the figure the New App shows — regular − grand,
   // netting any coupon exactly once). Per-line MRP (`product_actual_price`) is NOT on the cart wire,
@@ -188,7 +195,6 @@ function toSummary(data: Record<string, unknown>): CartSummary {
       ? { required_paise: paise(data.mov), met: data.mov_met === true || data.mov_met === 1, shortfall_paise: paise(data.mov_shortfall) }
       : EMPTY.mov;
 
-  const couponName = data.coupon_name ? String(data.coupon_name) : null;
   return {
     items,
     unavailable,
@@ -201,7 +207,7 @@ function toSummary(data: Record<string, unknown>): CartSummary {
     // Change-detection signature over the authoritative basket (pids+qty+coupon). The backend sends no
     // cart hash, so we derive one here; it drives Checkout's freshness dep + the place-time stale guard.
     cart_hash: basketSignature(items, unavailable, couponName),
-    ...(couponName ? { coupon: { code: couponName, discount_paise: paise(data.coupon_amount), invalidated: false } } : {}),
+    ...(couponName ? { coupon: { code: couponName, discount_paise: coupon_amount_paise, invalidated: false } } : {}),
     mov,
   };
 }
