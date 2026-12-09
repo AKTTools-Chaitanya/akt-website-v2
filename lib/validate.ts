@@ -57,6 +57,14 @@ export const addToCartBody = z.object({
 });
 export const updateCartBody = z.object({ qty: z.number().int().min(0).max(9999) });
 export const applyCouponBody = z.object({ code: z.string().trim().min(1).max(64) });
+
+// Dropped-transaction (D1): resolve a dropped Cashfree attempt. `order_id` is the AKT order id; the
+// BFF additionally gates it against the session's signed checkout identity. V2 only ever sends
+// RECONCILE (asserts nothing — the backend re-reads Cashfree), but the full contract is accepted.
+export const droppedTxnBody = z.object({
+  order_id: z.union([z.string(), z.number()]).transform(String).refine((s) => s.trim().length > 0, 'Missing order id.'),
+  status: z.enum(['FAILED', 'USERDROPPED', 'RECONCILE']),
+});
 export const removeCouponBody = z.object({ used_coupon_id: z.union([z.string(), z.number()]).transform(String).refine((s) => s.length > 0, 'Missing coupon reference.') });
 
 // Place order (P5B). The browser sends a SELECTION only — never a price. `total`/`shippingrate` are

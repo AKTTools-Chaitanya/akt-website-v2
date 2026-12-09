@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout } from '@/lib/cashfree-web';
-import { pollOrderOutcome, fetchOrderOutcome, type OrderOutcome } from '@/lib/payment-flow';
+import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
@@ -100,6 +100,10 @@ export default function CheckoutPage() {
   const recheckBusyRef = useRef(false);
   const payRef = useRef<PayState | null>(null);
   payRef.current = pay;
+  // D1 (New-App parity): at-most-once-per-order client idempotency for the dropped-transaction call.
+  // The shared endpoint has no server guard of its own; this guard (settled-set + in-flight latch)
+  // guarantees we never double-ask a settled order, while a transient answer leaves it askable again.
+  const dropGuardRef = useRef(makeDropGuard());
 
   // GA4 begin_checkout — once per checkout entry, when the server summary first resolves with items.
   // value = Σ item price×qty (in track.beginCheckout); shipping/tax/coupon travel separately.
@@ -319,6 +323,27 @@ export default function CheckoutPage() {
    * authority) within the 15s UI window. launchCashfreeCheckout never throws. The order is never
    * terminated here, and no second payment is started while this attempt is unresolved.
    */
+  /**
+   * D1 — resolve a DROPPED attempt promptly (New-App parity). Idempotent and never throws: it asks the
+   * backend (via the BFF `/api/checkout/dropped`) to reconcile the order — terminate the gateway order
+   * and release any wallet hold — but at most once per order while unsettled. It sends RECONCILE, which
+   * ASSERTS NOTHING: a still-settleable attempt is answered transient (the order stays ACTIVE/resumable)
+   * and a late SUCCESS always wins (`refuse:backend-paid`). On a confirmed wallet release it refreshes
+   * the summary so restored balance shows at once, instead of waiting ≤15 min for the shared sweeper.
+   */
+  const resolveDropped = useCallback(async (orderId: string) => {
+    const guard = dropGuardRef.current;
+    if (!guard.shouldFire(orderId)) return;
+    guard.begin(orderId);
+    try {
+      const r = await postDropped(orderId, 'RECONCILE');
+      guard.settle(orderId, r);
+      if (r.released) await loadSummary(); // restored wallet money becomes visible immediately
+    } finally {
+      guard.end(orderId);
+    }
+  }, [loadSummary]);
+
   const runPayment = useCallback(async (ctx: PaymentCtx, sessionId: string) => {
     payAbortRef.current?.abort();
     const controller = new AbortController();
@@ -331,8 +356,19 @@ export default function CheckoutPage() {
     setPay({ ctx, phase: 'verifying', outcome: null, sessionId });
     const outcome = await pollOrderOutcome(ctx.orderId, { signal: controller.signal });
     if (!aliveRef.current || controller.signal.aborted) return;
+    // D1: the attempt ended unresolved (sheet closed / window elapsed) → reconcile promptly, then
+    // re-read so a just-applied termination shows now. Safe: RECONCILE never terminates a settleable
+    // order and can never override a late PAID, so the authoritative re-read remains the only verdict.
+    if (shouldReconcile(outcome)) {
+      await resolveDropped(ctx.orderId);
+      if (!aliveRef.current || controller.signal.aborted) return;
+      const after = await fetchOrderOutcome(ctx.orderId);
+      if (!aliveRef.current || controller.signal.aborted) return;
+      setPay({ ctx, phase: 'result', outcome: after, sessionId });
+      return;
+    }
     setPay({ ctx, phase: 'result', outcome, sessionId });
-  }, []);
+  }, [resolveDropped]);
 
   /**
    * Resume the SAME ACTIVE order by re-opening its stored session — the New-App "Continue payment"
@@ -345,18 +381,25 @@ export default function CheckoutPage() {
     if (current?.sessionId) void runPayment(current.ctx, current.sessionId);
   }, [runPayment]);
 
-  /** One ownership-gated status read (used by the result screens and by focus/return). Backend-only. */
-  const recheck = useCallback(async () => {
+  /**
+   * One ownership-gated status read (used by the result screens and by focus/return). Backend-only.
+   * `reconcile` (D1) is set ONLY on the "they came back from an external surface while an attempt was
+   * unresolved" path: it reconciles the order first (idempotent, RECONCILE-safe — see `resolveDropped`)
+   * so a dropped order + its wallet hold are released promptly, then reads the authoritative status.
+   * The manual "Re-check" buttons never pass it, so they stay pure reads.
+   */
+  const recheck = useCallback(async (opts?: { reconcile?: boolean }) => {
     const current = payRef.current;
     if (!current || recheckBusyRef.current) return;
     recheckBusyRef.current = true;
     setRechecking(true);
+    if (opts?.reconcile) await resolveDropped(current.ctx.orderId);
     const outcome = await fetchOrderOutcome(current.ctx.orderId);
     recheckBusyRef.current = false;
     if (!aliveRef.current) return;
     setRechecking(false);
     setPay((p) => (p ? { ...p, phase: 'result', outcome } : p));
-  }, []);
+  }, [resolveDropped]);
 
   // Re-verify when the customer returns to the tab. This is the web analogue of the New-App
   // foreground/AppState re-check: a return from an EXTERNAL payment surface (Net Banking / bank 3DS
@@ -376,7 +419,9 @@ export default function CheckoutPage() {
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
       if (inFlight) payAbortRef.current?.abort(); // stop the stale launch/poll; recheck sets the result
-      void recheck();
+      // D1: a return to the tab while an attempt is unresolved is the web "they came back" signal —
+      // reconcile the dropped order promptly (idempotent/safe), then read the authoritative status.
+      void recheck({ reconcile: true });
     };
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);

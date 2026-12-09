@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyOrderOutcome, isResolved, pollOrderOutcome, type OrderOutcome } from '../payment-flow';
+import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, dropIsSettled, makeDropGuard, postDropped, type OrderOutcome } from '../payment-flow';
 import type { PaymentStatusResp } from '../analytics';
+import type { DropResult } from '../checkout-api';
 
 const resp = (data: NonNullable<PaymentStatusResp['data']> | null, ok = true): PaymentStatusResp => ({ ok, ...(data ? { data } : {}) });
 
@@ -92,5 +93,141 @@ describe('pollOrderOutcome — 15s UI window; never terminates or mutates the or
     const out = await pollOrderOutcome('o1', { readOnce, now: c.now, sleep: c.sleep, onTick: (o) => ticks.push(o) });
     expect(out).toBe('PAID');
     expect(ticks).toEqual(['UNKNOWN', 'ACTIVE', 'PAID']);
+  });
+});
+
+/* --------------------------------------------------- D1: dropped-transaction orchestration (parity) */
+
+const drop = (p: Partial<DropResult> = {}): DropResult => ({ released: false, reason: 'unknown', terminal: false, terminalReason: '', ...p });
+
+describe('shouldReconcile — only an UNRESOLVED attempt may be reconciled', () => {
+  it('does NOT reconcile a resolved order (PAID / TERMINATED / EXPIRED)', () => {
+    expect(shouldReconcile('PAID')).toBe(false);
+    expect(shouldReconcile('TERMINATED')).toBe(false);
+    expect(shouldReconcile('EXPIRED')).toBe(false);
+  });
+  it('reconciles an ACTIVE or UNKNOWN attempt (sheet closed / window elapsed)', () => {
+    expect(shouldReconcile('ACTIVE')).toBe(true);
+    expect(shouldReconcile('UNKNOWN')).toBe(true);
+  });
+});
+
+describe('dropIsSettled — terminal-reason allowlist (never ask a settled order again)', () => {
+  it('a confirmed wallet release is settled', () => expect(dropIsSettled(drop({ released: true, reason: 'released' }))).toBe(true));
+  it('terminal reasons retire the order', () => {
+    for (const reason of ['released', 'already-released', 'no-hold', 'not-new-app', 'refuse:backend-paid', 'refuse:not-an-outstanding-hold', 'unknown', 'terminated-no-hold'])
+      expect(dropIsSettled(drop({ reason }))).toBe(true);
+  });
+  it('transient reasons leave the order askable again (PENDING / mid-decision / unreachable)', () => {
+    for (const reason of ['webhook-busy', 'lock-busy', 'db-error', 'refuse:pre-state-pending', 'unreachable'])
+      expect(dropIsSettled(drop({ reason }))).toBe(false);
+  });
+  it('refuse:backend-paid STICKS — a late success is never re-asked', () => expect(dropIsSettled(drop({ reason: 'refuse:backend-paid' }))).toBe(true));
+});
+
+describe('makeDropGuard — client idempotency (the endpoint has no server guard)', () => {
+  it('fires once, then blocks while in flight, then blocks forever once settled', () => {
+    const g = makeDropGuard();
+    expect(g.shouldFire('o1')).toBe(true);
+    g.begin('o1');
+    expect(g.shouldFire('o1')).toBe(false);          // concurrency latch
+    g.settle('o1', drop({ released: true, reason: 'released' }));
+    g.end('o1');
+    expect(g.shouldFire('o1')).toBe(false);           // settled — never again
+  });
+
+  it('a TRANSIENT answer leaves the order askable again (retry a still-pending hold)', () => {
+    const g = makeDropGuard();
+    g.begin('o1'); g.settle('o1', drop({ reason: 'webhook-busy' })); g.end('o1');
+    expect(g.shouldFire('o1')).toBe(true);            // not settled → may retry
+  });
+
+  it('tracks orders independently', () => {
+    const g = makeDropGuard();
+    g.begin('o1'); g.settle('o1', drop({ reason: 'released', released: true })); g.end('o1');
+    expect(g.shouldFire('o1')).toBe(false);
+    expect(g.shouldFire('o2')).toBe(true);
+  });
+});
+
+describe('postDropped — BFF boundary, never throws', () => {
+  const okJson = (data: unknown) => ({ ok: true, json: async () => ({ ok: true, data }) }) as Response;
+
+  it('sends {order_id, status:RECONCILE} to /api/checkout/dropped and maps the result', async () => {
+    const seen: Array<{ url: string; body: unknown }> = [];
+    const f = (async (url: string, init: RequestInit) => { seen.push({ url, body: JSON.parse(String(init.body)) }); return okJson({ released: true, reason: 'released', terminal: true, terminalReason: 'dropped' }); }) as typeof fetch;
+    const r = await postDropped('o1', 'RECONCILE', f);
+    expect(seen[0].url).toBe('/api/checkout/dropped');
+    expect(seen[0].body).toEqual({ order_id: 'o1', status: 'RECONCILE' });
+    expect(r).toEqual({ released: true, reason: 'released', terminal: true, terminalReason: 'dropped' });
+  });
+
+  it('defaults status to RECONCILE (V2 asserts nothing)', async () => {
+    let sentStatus = '';
+    const f = (async (_u: string, init: RequestInit) => { sentStatus = JSON.parse(String(init.body)).status; return okJson({ released: false, reason: 'webhook-busy', terminal: false }); }) as typeof fetch;
+    await postDropped('o1', undefined, f);
+    expect(sentStatus).toBe('RECONCILE');
+  });
+
+  it('an ok:false / error body → the unreachable default (order left open)', async () => {
+    const f = (async () => ({ ok: false, json: async () => ({ ok: false }) }) as Response) as typeof fetch;
+    expect(await postDropped('o1', 'RECONCILE', f)).toEqual({ released: false, reason: 'unreachable', terminal: false, terminalReason: '' });
+  });
+
+  it('a thrown fetch → the unreachable default — never throws into the UI', async () => {
+    const f = (async () => { throw new Error('offline'); }) as typeof fetch;
+    expect(await postDropped('o1', 'RECONCILE', f)).toEqual({ released: false, reason: 'unreachable', terminal: false, terminalReason: '' });
+  });
+});
+
+/**
+ * The five lifecycle scenarios the backend-authoritative drop flow must honour, exercised end-to-end
+ * through the pure orchestration pieces (shouldReconcile → guard → dropIsSettled). No order lifecycle
+ * is mutated here; the backend remains the sole authority — these assert the CLIENT's decisions only.
+ */
+describe('D1 lifecycle scenarios', () => {
+  it('SUCCESS: a PAID attempt never fires a drop', () => {
+    const g = makeDropGuard();
+    expect(shouldReconcile('PAID')).toBe(false); // → resolveDropped is never reached
+    expect(g.shouldFire('o1')).toBe(true);       // and the guard was never spent
+  });
+
+  it('FAILURE: an unresolved attempt the backend reconciles to terminal → settled, screen reflects it', () => {
+    const g = makeDropGuard();
+    expect(shouldReconcile('UNKNOWN')).toBe(true);
+    g.begin('o1');
+    const r = drop({ terminal: true, terminalReason: 'declined', reason: 'released', released: true });
+    g.settle('o1', r); g.end('o1');
+    expect(r.terminal).toBe(true);               // the re-read will show TERMINATED/EXPIRED
+    expect(g.shouldFire('o1')).toBe(false);      // never re-asked
+  });
+
+  it('DROPPED: user closed the sheet → hold released → settled (wallet refresh is triggered on released)', () => {
+    const g = makeDropGuard();
+    expect(shouldReconcile('ACTIVE')).toBe(true);
+    g.begin('o1');
+    const r = drop({ released: true, reason: 'released' });
+    g.settle('o1', r); g.end('o1');
+    expect(r.released).toBe(true);               // → loadSummary() in resolveDropped
+    expect(dropIsSettled(r)).toBe(true);
+  });
+
+  it('PENDING: a still-settleable attempt is answered transient → NOT settled, order stays resumable', () => {
+    const g = makeDropGuard();
+    g.begin('o1');
+    const r = drop({ reason: 'refuse:pre-state-pending' }); // gateway not terminal yet
+    g.settle('o1', r); g.end('o1');
+    expect(r.released).toBe(false);
+    expect(r.terminal).toBe(false);              // nothing terminated — "Continue payment" stays
+    expect(g.shouldFire('o1')).toBe(true);       // may reconcile again later
+  });
+
+  it('LATE SUCCESS: a paid order answers refuse:backend-paid → never released, and is retired', () => {
+    const g = makeDropGuard();
+    g.begin('o1');
+    const r = drop({ reason: 'refuse:backend-paid' });
+    g.settle('o1', r); g.end('o1');
+    expect(r.released).toBe(false);              // money never touched on a paid order
+    expect(g.shouldFire('o1')).toBe(false);      // the success safeguard: never asked again
   });
 });

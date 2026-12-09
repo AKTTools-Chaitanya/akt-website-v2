@@ -6,7 +6,7 @@ vi.mock('../config', () => ({ config: { apiBase: 'https://test.local', readOnly:
 import { config } from '../config';
 import {
   viewCheckout, applyCoupon, removeCoupon, submitCheckout, paymentStatus, pickOrderStatus, courierCharges,
-  isCouponExpired, shippingRateParam, toPaise, CheckoutUnavailableError,
+  isCouponExpired, shippingRateParam, toPaise, CheckoutUnavailableError, dropTransaction,
 } from '../checkout-api';
 
 type Call = { url: string; init: RequestInit };
@@ -264,5 +264,56 @@ describe('courierCharges + helpers', () => {
   it('toPaise rounds to the nearest paisa', () => {
     expect(toPaise(99)).toBe(9900);
     expect(toPaise(1046.72)).toBe(104672);
+  });
+});
+
+describe('dropTransaction — D1 shared-API parity (api-dropped-cashfree-transactions)', () => {
+  it('posts {order_id, status} with the raw auth token (no Bearer) to the shared endpoint', async () => {
+    stub({ status: true, wallet_released: true, release_reason: 'released', order_terminal: true, terminal_reason: 'dropped' });
+    await dropTransaction('TKN', 'AKT123', 'RECONCILE');
+    expect(calls[calls.length - 1].url).toBe('https://test.local/api-dropped-cashfree-transactions');
+    expect(lastBody().get('order_id')).toBe('AKT123');
+    expect(lastBody().get('status')).toBe('RECONCILE');
+    expect(lastHeaders().Authorization).toBe('TKN'); // raw, no "Bearer"
+  });
+
+  it('released + terminal: strictly-true mapping of a confirmed release (DROPPED payment)', async () => {
+    stub({ status: true, wallet_released: true, release_reason: 'released', order_terminal: true, terminal_reason: 'dropped' });
+    expect(await dropTransaction('TKN', 'o1', 'RECONCILE')).toEqual({ released: true, reason: 'released', terminal: true, terminalReason: 'dropped' });
+  });
+
+  it('transient refusal (webhook-busy): NOT released, NOT terminal — the order stays open (PENDING)', async () => {
+    stub({ status: true, wallet_released: false, release_reason: 'webhook-busy', order_terminal: false });
+    expect(await dropTransaction('TKN', 'o1', 'RECONCILE')).toEqual({ released: false, reason: 'webhook-busy', terminal: false, terminalReason: '' });
+  });
+
+  it('refuse:backend-paid: never released (a LATE SUCCESS is protected)', async () => {
+    stub({ status: true, wallet_released: false, release_reason: 'refuse:backend-paid', order_terminal: false });
+    const r = await dropTransaction('TKN', 'o1', 'RECONCILE');
+    expect(r.released).toBe(false);
+    expect(r.reason).toBe('refuse:backend-paid');
+  });
+
+  it('unpatched backend (no fields) → released:false, reason:"unknown", not terminal', async () => {
+    stub({ status: true });
+    expect(await dropTransaction('TKN', 'o1', 'RECONCILE')).toEqual({ released: false, reason: 'unknown', terminal: false, terminalReason: '' });
+  });
+
+  it('a non-string/newer terminal_reason is read as "" (only the known words may change a screen)', async () => {
+    stub({ status: true, wallet_released: true, release_reason: 'released', order_terminal: true, terminal_reason: 'brand-new-word' });
+    expect((await dropTransaction('TKN', 'o1', 'RECONCILE')).terminalReason).toBe('');
+  });
+
+  it('a network fault resolves to the unreachable default — never throws into the UI', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    expect(await dropTransaction('TKN', 'o1', 'RECONCILE')).toEqual({ released: false, reason: 'unreachable', terminal: false, terminalReason: '' });
+  });
+
+  it('read-only guard blocks the write (it is not a read) → unreachable, nothing sent', async () => {
+    config.readOnly = true;
+    stub({ status: true, wallet_released: true });
+    const r = await dropTransaction('TKN', 'o1', 'RECONCILE');
+    expect(r).toEqual({ released: false, reason: 'unreachable', terminal: false, terminalReason: '' });
+    expect(calls).toHaveLength(0); // the guard threw before fetch
   });
 });

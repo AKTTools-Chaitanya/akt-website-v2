@@ -412,3 +412,72 @@ export async function paymentStatus(aktOrderId: string): Promise<PaymentStatusVi
   const orderStatus = pickOrderStatus(r.raw, r.data);
   return { orderStatus, raw: r.raw };
 }
+
+/* ------------------------------------------------- dropped-transaction (D1: New-App parity) */
+
+/**
+ * api-dropped-cashfree-transactions — resolves a DROPPED Cashfree attempt: it asks the shared backend
+ * to terminate the gateway order and, only once the backend has INDEPENDENTLY confirmed the order is
+ * unpayable, release any wallet hold. This is the exact endpoint, request contract and strictly-true
+ * response discipline the New App uses (nextGenApp src/api/legacy/checkout.ts:483 `dropTransaction`).
+ *
+ * WHY V2 GAINS FROM IT: V2 is backend-authoritative and never terminates an order itself — it polls
+ * api-cashfree-payment-status and leaves an unresolved order ACTIVE/resumable, relying on the shared
+ * sweeper to reconcile it eventually (≤ the sweeper interval). This call lets a demonstrably-dropped
+ * order (and the wallet money a combined wallet+Cashfree order was holding) be released PROMPTLY
+ * instead, closing the one payment-path parity gap D1.
+ *
+ * SAFETY — it does NOT change the payment lifecycle:
+ *   - the backend owns the verdict. This call cannot mark anything PAID/FAILED; it asks the backend to
+ *     re-read Cashfree and act only if the parent order is terminal with no attempt that could settle.
+ *   - V2 only ever sends RECONCILE (see lib/payment-flow.ts `shouldReconcile`), which ASSERTS NOTHING
+ *     — a still-settleable attempt is answered transient and the order stays ACTIVE/resumable, and a
+ *     late SUCCESS always wins (`refuse:backend-paid`). FAILED/USERDROPPED (which assert an outcome)
+ *     are in the contract for completeness/parity and tests, but V2 never asserts the SDK's verdict.
+ *   - idempotency is the CLIENT's responsibility (the endpoint has no server guard of its own): the
+ *     caller fires it at most once per order while unsettled — see `makeDropGuard` / `dropIsSettled`.
+ */
+export type DropStatus = 'FAILED' | 'USERDROPPED' | 'RECONCILE';
+
+/** The known terminal-reason words that may change a SCREEN. Anything else is read as '' (unknown). */
+export type DropTerminalReason = '' | 'dropped' | 'declined' | 'reversed';
+const DROP_TERMINAL_REASON_WORDS: readonly DropTerminalReason[] = ['dropped', 'declined', 'reversed'];
+
+/**
+ * The strictly-true reading of the drop endpoint's reply (same shape as the New App's `DropResult`):
+ *   - `released`      true ONLY when the backend confirms it moved a wallet hold 0 → 2. A refusal, an
+ *                     unpatched backend (field absent), a malformed body or a network error are false,
+ *                     which the caller must read as "not confirmed", never as "failed".
+ *   - `reason`        the backend's own `release_reason` word (drives the settled/transient classifier).
+ *   - `terminal`      true ONLY when the backend's independent re-read says the order is terminal.
+ *   - `terminalReason` read against the KNOWN word list; any other/newer/malformed value → ''.
+ */
+export interface DropResult {
+  released: boolean;
+  reason: string;
+  terminal: boolean;
+  terminalReason: DropTerminalReason;
+}
+
+export async function dropTransaction(token: string, orderId: string, status: DropStatus): Promise<DropResult> {
+  try {
+    const r = await call('api-dropped-cashfree-transactions', { order_id: orderId, status }, { token });
+    const raw = r.raw as {
+      wallet_released?: unknown; release_reason?: unknown; order_terminal?: unknown; terminal_reason?: unknown;
+    };
+    return {
+      // strictly true: anything non-boolean, including an absent field from an unpatched backend, is
+      // NOT a confirmed release. Reserved money is never shown as spendable on an assumption.
+      released: raw.wallet_released === true,
+      reason: typeof raw.release_reason === 'string' && raw.release_reason ? raw.release_reason : 'unknown',
+      terminal: raw.order_terminal === true,
+      terminalReason: DROP_TERMINAL_REASON_WORDS.includes(raw.terminal_reason as DropTerminalReason)
+        ? (raw.terminal_reason as DropTerminalReason)
+        : '',
+    };
+  } catch {
+    // best effort: a dropped attempt must never block or error the UI. Unreachable is NOT "released",
+    // and NOT terminal — the order stays open so a later read/sweeper can still resolve it.
+    return { released: false, reason: 'unreachable', terminal: false, terminalReason: '' };
+  }
+}
