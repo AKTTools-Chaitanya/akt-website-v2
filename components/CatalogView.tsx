@@ -99,43 +99,53 @@ export function CatalogView({
 
         {/* Results */}
         <div className="min-w-0">
-          {/* Desktop filter row (mobile uses the pinned bar above). */}
-          <FilterBar
-            className="mb-3 hidden pb-1 sm:flex"
-            basePath={basePath}
-            params={params}
-            brandEntries={brandEntries}
-            catEntries={catEntries}
-            showBrandFacet={showBrandFacet}
-            showCategoryFacet={showCategoryFacet}
-            filtersActive={filtersActive}
-          />
+          {/* Desktop: the filter chips + product count + sort are PINNED under the header, so they stay
+              reachable while the long grid scrolls (previously they scrolled away — you had to go back
+              to the top to filter or re-sort). `--app-header-h` tracks the real header height at every
+              width, so the bar always sits flush beneath it. Below sm the container is static and the
+              mobile pinned FilterBar above owns filtering — mobile is unchanged. z-20 keeps it under the
+              header (z-40) and above the grid; the Filters sheet (z-[60]) still opens over everything. */}
+          <div className="sm:sticky sm:top-[var(--app-header-h,116px)] sm:z-20 sm:border-b sm:border-surface-border sm:bg-surface sm:pb-2.5 sm:pt-1">
+            {/* Desktop filter row (mobile uses the pinned bar above). */}
+            <FilterBar
+              className="mb-3 hidden pb-1 sm:flex"
+              basePath={basePath}
+              params={params}
+              brandEntries={brandEntries}
+              catEntries={catEntries}
+              showBrandFacet={showBrandFacet}
+              showCategoryFacet={showCategoryFacet}
+              filtersActive={filtersActive}
+            />
 
-          {/* Product count + sort — one row, like the app. */}
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <span className="text-sm text-ink-muted">
-              {result.total.toLocaleString('en-IN')} {result.total === 1 ? 'product' : 'products'}
-            </span>
-            <SortSelect basePath={basePath} params={params} />
+            {/* Product count + sort — one row, like the app. */}
+            <div className="mb-4 flex items-center justify-between gap-3 sm:mb-0">
+              <span className="text-sm text-ink-muted">
+                {result.total.toLocaleString('en-IN')} {result.total === 1 ? 'product' : 'products'}
+              </span>
+              <SortSelect basePath={basePath} params={params} />
+            </div>
           </div>
 
-          {result.hits.length > 0 ? (
-            <ProductGrid products={result.hits} listName={heading} />
-          ) : (
-            <div className="rounded-card border border-surface-border bg-surface py-20 text-center">
-              <p className="text-ink-soft">No products found.</p>
-              {filtersActive && (
-                <Link
-                  href={catalogHref(basePath, params, CLEARED_FILTERS)}
-                  className="mt-2 inline-block text-sm font-medium text-brand-700 hover:underline"
-                >
-                  Clear filters
-                </Link>
-              )}
-            </div>
-          )}
+          <div className="sm:mt-4">
+            {result.hits.length > 0 ? (
+              <ProductGrid products={result.hits} listName={heading} />
+            ) : (
+              <div className="rounded-card border border-surface-border bg-surface py-20 text-center">
+                <p className="text-ink-soft">No products found.</p>
+                {filtersActive && (
+                  <Link
+                    href={catalogHref(basePath, params, CLEARED_FILTERS)}
+                    className="mt-2 inline-block text-sm font-medium text-brand-700 hover:underline"
+                  >
+                    Clear filters
+                  </Link>
+                )}
+              </div>
+            )}
 
-          <Pagination basePath={basePath} params={params} totalPages={result.totalPages} />
+            <Pagination basePath={basePath} params={params} totalPages={result.totalPages} />
+          </div>
         </div>
       </div>
 
