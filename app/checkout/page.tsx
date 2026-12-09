@@ -71,6 +71,7 @@ export default function CheckoutPage() {
   const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [agentPicker, setAgentPicker] = useState(false);
+  const [agentsLoading, setAgentsLoading] = useState(false);
   const agentsLoadedRef = useRef(false);
   // Coupons & offers (New App parity). The applied coupon is the server's own (summary.coupon);
   // apply / remove / list are the existing BFF routes — the backend owns every reservation.
@@ -241,8 +242,10 @@ export default function CheckoutPage() {
     setAgentPicker(true);
     if (agentsLoadedRef.current) return;
     agentsLoadedRef.current = true;
+    setAgentsLoading(true);
     (async () => {
       try { const r = await fetch('/api/agents'); const j = await r.json(); if (j.ok) setAgents(j.data?.agents ?? []); } catch { /* optional */ }
+      finally { setAgentsLoading(false); }
     })();
   }, []);
 
@@ -665,7 +668,7 @@ export default function CheckoutPage() {
                       <span className="text-[13px] font-semibold text-ink">{a.name}</span>
                     </label>
                   ))}
-                  {agents.length === 0 && <p className="text-[13px] text-ink-muted">No agents available.</p>}
+                  {agentsLoading ? <p className="text-[13px] text-ink-muted">Loading agents…</p> : agents.length === 0 ? <p className="text-[13px] text-ink-muted">No agents available.</p> : null}
                 </div>
               ) : (
                 <div className="flex items-center gap-3 text-[13px]">

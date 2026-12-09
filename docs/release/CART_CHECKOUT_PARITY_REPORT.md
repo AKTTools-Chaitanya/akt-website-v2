@@ -81,3 +81,25 @@ through the BFF. All money (prices, GST, discount, shipping, wallet, totals) sta
 | 6 | E2E regression + RC + report | `9f41186` | `sha-9f41186` |
 
 Full per-phase narrative: [CART_CHECKOUT_PARITY_LOG.md](./CART_CHECKOUT_PARITY_LOG.md).
+
+---
+
+## Round 2 — parity gaps found in owner testing (2026-12-09)
+
+Testing the RC against the New App surfaced four behaviour gaps. Each was traced to the New App
+source and fixed to match. Commit `63ec188`; all money stays server-authoritative, no
+payment/order/wallet/coupon-accounting change. tsc clean; 504 tests (5 new).
+
+| # | Gap (website RC) | New App behaviour | Fix |
+|---|------------------|-------------------|-----|
+| 1 | Delivery courier was **auto-selected** (server default), so no "Select delivery option" step appeared — even with a single courier. | `DeliveryOptions`: **nothing pre-selected**; Pay reads "Select delivery option" (disabled) until the customer picks. | Removed the auto-select; the radio stays unchosen; Pay is gated + relabelled; the block tints and prompts "Select a delivery option to continue." |
+| 2 | Clearing the **Agent Name** meant reopening the picker and choosing "No one". | `AKT-AGENTCLEAR`: a one-tap inline **×** beside the row. | Added the inline × clear beside the selected agent. |
+| 3 | **Coupons** showed only a bare "Have a coupon code?" entry. | `AKT-CPNOFFER`/`AKT-CPNPEEK`: a **named best-offer card** — "Save ₹X with CODE" + APPLY, or "Shop ₹X more to apply" + LOCKED — loaded proactively. | Fetch eligible coupons on checkout entry; render the named best-offer card (qualifying → APPLY, locked → shortfall + LOCKED) above "View all coupons". |
+| 4 | Cart had only a one-line "Add ₹X more to reach the minimum" text. | `AKT-CARTREWARD`: a **RewardsTrack progress bar** carrying BOTH the ₹699 order minimum and the nearest coupon, with "Add ₹X more to place your order" and a "you're here" marker. | New `components/cart/RewardsTrack.tsx` rendered above the cart lines; proceed buttons read "Add ₹X more" below MOV. |
+
+The `bestOffer` rule is shared in `lib/coupon-offer.ts` (one rule for cart + checkout, unit-tested) so
+the two surfaces can never name different offers.
+
+**Coupon "not working" note:** the apply/remove wiring (`/api/cart/coupon`, `/api/coupons`) is intact
+in code; the parity gap was the missing named-offer UI. Apply/remove is re-verified on staging as part
+of this round.
