@@ -17,6 +17,7 @@ import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, Sessio
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
 import { CouponWin } from '@/components/cart/CouponWin';
+import { DeliverySheet } from '@/components/checkout/DeliverySheet';
 import type { Address } from '@/lib/addresses-api';
 import type { CheckoutSummary, PlaceResult, EligibleCoupon } from '@/lib/cart-types';
 
@@ -65,6 +66,9 @@ export default function CheckoutPage() {
   // (cheapest standard); a chosen id re-prices server-side via the summary's shipping_method param.
   const [shippingMethod, setShippingMethod] = useState<string | null>(null);
   const [repricing, setRepricing] = useState(false);
+  // AKT-CKDELIVCTA parity: the delivery options live in a sheet, opened BOTH from the delivery row
+  // and from the "Select delivery option" pay button. One piece of state so the two can't disagree.
+  const [deliverySheetOpen, setDeliverySheetOpen] = useState(false);
   // Billing address (New App BillingCard). `null` = same as delivery (invoice only; sends nothing).
   // A chosen SAVED-address id different from delivery is sent to the invoice, never the courier.
   const [billingAddressId, setBillingAddressId] = useState<number | null>(null);
@@ -488,8 +492,7 @@ export default function CheckoutPage() {
   const w = summary?.wallet;
   const deliveryOptions = summary?.shipping_options ?? [];
   // New App parity: the selection is the customer's explicit choice only — never the server default,
-  // so the radio reads "unchosen" until they pick, and Pay is gated below on `deliveryChosen`.
-  const selectedShip = shippingMethod;
+  // so the row reads "unchosen" until they pick, and Pay is gated below on `deliveryChosen`.
   // A courier must be chosen when the address has options. No options (unserviceable) is handled by
   // the summary's own `no_delivery` reason, so it does not block here.
   const deliveryChosen = deliveryOptions.length === 0 || !!shippingMethod;
@@ -511,6 +514,13 @@ export default function CheckoutPage() {
   const needsDelivery = !!summary?.ready && !deliveryChosen;
   const blockerNote = needsDelivery ? 'Select a delivery option' : summary && !summary.ready ? (REASON[summary.reasons[0]] ?? '') : '';
   const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : 'Place order';
+  // AKT-CKDELIVCTA: "Select delivery option" is enabled and OPENS the list — choosing a courier spends
+  // no money, places no order and cannot fail, so the control never refuses the tap. Gated on there
+  // being options to open (needsDelivery already implies deliveryOptions.length > 0). Once a courier is
+  // chosen the button is the Place-order button again; `placeOrder` and its idempotency key are untouched.
+  const chosenShip = deliveryOptions.find((o) => o.id === shippingMethod) ?? null;
+  const payAction = needsDelivery ? () => setDeliverySheetOpen(true) : placeOrder;
+  const payDisabled = placing ? true : needsDelivery ? false : !canPay;
 
   // The wallet toggle + secure note that sit above the Pay button in both the mobile fixed bar and
   // the desktop inline pay card (New App AKT-WALLETBAR: the last money decision, beside the amount).
@@ -615,28 +625,35 @@ export default function CheckoutPage() {
   );
   // Delivery — a courier chooser. The options and their charges are the backend's own
   // (api-show-courier-charges); picking one re-prices the order server-side. Nothing is simulated.
+  // AKT-CKDELIVROW parity: ONE compact row, not an inline radio list. Unchosen it prompts "Select
+  // delivery option" and opens the sheet; chosen it shows the courier, time and charge with a way back
+  // into the list. The full list (ranked, badged) lives in <DeliverySheet>, opened here and by the pay
+  // button. Server re-prices on the pick (setShippingMethod → summary's shipping_method param).
   const deliveryBlock = (
-            <Block title="Delivery option" attention={needsDelivery && deliveryOptions.length > 0}>
+            <Block
+              title="Delivery option"
+              actionLabel={deliveryOptions.length > 0 && chosenShip ? 'Change' : undefined}
+              onAction={() => setDeliverySheetOpen(true)}
+              attention={needsDelivery}
+            >
               {deliveryOptions.length > 0 ? (
-                <div className="space-y-2" role="radiogroup" aria-label="Delivery option">
-                  {!deliveryChosen && (
-                    <p className="text-[12.5px] font-medium text-brand">Select a delivery option to continue.</p>
-                  )}
-                  {deliveryOptions.map((o) => {
-                    const on = (selectedShip ?? '') === o.id;
-                    return (
-                      <label key={o.id} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${on ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
-                        <input type="radio" name="courier" checked={on} onChange={() => setShippingMethod(o.id)} disabled={repricing} className="accent-brand" />
-                        <div className="min-w-0 flex-1 text-[13px]">
-                          <div className="font-semibold text-ink">{o.name}</div>
-                          {o.eta && <div className="text-ink-muted">{o.eta}</div>}
-                        </div>
-                        <div className="shrink-0 text-[13px] font-semibold tabular-nums text-ink">{o.rate_paise === 0 ? 'Free' : inr(o.rate_paise / 100)}</div>
-                      </label>
-                    );
-                  })}
-                  {repricing && <p className="text-[11.5px] text-ink-muted">Updating the total…</p>}
-                </div>
+                chosenShip ? (
+                  <button type="button" onClick={() => setDeliverySheetOpen(true)} className="flex w-full items-center gap-3 text-left" aria-label={`Change delivery option, currently ${chosenShip.name}`}>
+                    <span className="min-w-0 flex-1 text-[13px]">
+                      <span className="block font-semibold text-ink">{chosenShip.name}</span>
+                      <span className="block text-ink-muted">{chosenShip.eta || 'Delivery option'}</span>
+                    </span>
+                    <span className="shrink-0 text-[13px] font-semibold tabular-nums text-ink">{chosenShip.rate_paise === 0 ? 'Free' : inr(chosenShip.rate_paise / 100)}</span>
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => setDeliverySheetOpen(true)} className="flex w-full items-center gap-3 rounded-xl border border-brand/40 bg-brand/[0.03] p-3 text-left transition hover:border-brand" aria-label={`Select a delivery option, ${deliveryOptions.length} available`}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-semibold text-brand">Select delivery option</span>
+                      <span className="block text-[12px] text-ink-muted">{deliveryOptions.length === 1 ? 'View the courier and delivery time' : `View all ${deliveryOptions.length} couriers, prices and delivery times`}</span>
+                    </span>
+                    <svg className="h-4 w-4 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
+                  </button>
+                )
               ) : (
                 <p className="text-[13px] text-ink-muted">{!selected ? 'Choose a delivery address to see options.' : repricing ? 'Checking delivery for this address…' : 'We don’t deliver to this address yet — try another.'}</p>
               )}
@@ -839,7 +856,7 @@ export default function CheckoutPage() {
               <span className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">{payLabel}</span>
               <span className="text-xl font-bold tabular-nums text-ink">{inr(payOnline)}</span>
             </div>
-            <button disabled={!canPay} onClick={placeOrder} className="flex w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
+            <button disabled={payDisabled} onClick={payAction} className="flex w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
               {payPrimary}
             </button>
           </div>
@@ -877,7 +894,7 @@ export default function CheckoutPage() {
         <ul className="mb-3 space-y-1">{summary.reasons.map((r) => <li key={r} className="text-[12px] text-signal">• {REASON[r] ?? r}</li>)}</ul>
       )}
       {placeErr && <p className="mb-3 text-[12px] text-danger">{placeErr}</p>}
-      <button disabled={!canPay} onClick={placeOrder} className="flex w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
+      <button disabled={payDisabled} onClick={payAction} className="flex w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
         {payPrimary}
       </button>
     </section>
@@ -934,7 +951,7 @@ export default function CheckoutPage() {
             <div className="text-lg font-bold leading-tight tabular-nums text-ink">{inr(payOnline)}</div>
             {(blockerNote || placeErr) && <div className="truncate text-[11px] text-ink-muted">{placeErr || blockerNote}</div>}
           </div>
-          <button type="button" onClick={placeOrder} disabled={!canPay} className="flex h-12 min-w-[9.5rem] items-center justify-center rounded-xl bg-brand px-6 text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-40">
+          <button type="button" onClick={payAction} disabled={payDisabled} className="flex h-12 min-w-[9.5rem] items-center justify-center rounded-xl bg-brand px-6 text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-40">
             {payPrimary}
           </button>
         </div>
@@ -953,6 +970,16 @@ export default function CheckoutPage() {
         onRemove={() => void removeCode()}
       />
       {win && <CouponWin code={win.code} amount={win.amount} onDismiss={() => setWin(null)} />}
+      {/* Delivery picker — one sheet, opened by the delivery row AND the "Select delivery option" pay
+          button (both the mobile and desktop trees); rendered once here to avoid double-mounting. */}
+      <DeliverySheet
+        open={deliverySheetOpen}
+        onClose={() => setDeliverySheetOpen(false)}
+        options={deliveryOptions}
+        selectedId={shippingMethod}
+        onChoose={(id) => setShippingMethod(id)}
+        busy={repricing}
+      />
     </div>
   );
 }
