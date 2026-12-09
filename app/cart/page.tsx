@@ -115,7 +115,7 @@ export default function CartPage() {
   const showRewards = mode === 'server' && !!summary && (!!appliedReward || !!rewardOffer || (movData ? !movData.met : false));
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-36 pt-5 sm:pb-10">
+    <div className="mx-auto max-w-5xl px-4 pb-36 pt-5 sm:pb-10 lg:max-w-7xl">
       {/* On mobile the global top bar already shows "Your cart" — don't repeat the H1; keep the
           piece-count line + Continue shopping. On desktop (no top bar) show the full header. */}
       <div className="mb-4 flex items-start justify-between gap-3">
@@ -126,7 +126,7 @@ export default function CartPage() {
         <Link href="/" className="shrink-0 text-[13px] font-semibold text-brand hover:text-brand-700">Continue shopping</Link>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_21rem]">
+      <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         {/* items + coupon */}
         <div className="space-y-4">
           {/* Progress to the order minimum and the nearest coupon — one track, like the New App. */}
@@ -318,9 +318,9 @@ function Row({ label, value, muted, accent, strong }: { label: string; value: st
 
 function CartSkeleton() {
   return (
-    <div className="mx-auto max-w-5xl px-4 pt-5">
+    <div className="mx-auto max-w-5xl px-4 pt-5 lg:max-w-7xl">
       <Skeleton className="mb-4 h-6 w-32" />
-      <div className="grid gap-6 lg:grid-cols-[1fr_21rem]">
+      <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
             <div key={i} className="flex gap-3 rounded-2xl border border-surface-border bg-surface p-3.5">

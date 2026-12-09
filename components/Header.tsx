@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import Image from 'next/image';
-import { CartCount } from './CartCount';
+import { HeaderCartSlot } from './HeaderCartSlot';
 import { AccountButton } from './AccountButton';
 import { SearchAutocomplete } from './SearchAutocomplete';
 import { SmartTopNav } from './SmartTopNav';
@@ -33,7 +33,8 @@ export function Header() {
 
         <nav className="flex shrink-0 items-center gap-1 sm:gap-2">
           <AccountButton />
-          <CartCount />
+          {/* Concept 1 / Phase D: the editable mini-cart drawer is removed from the checkout funnel. */}
+          <HeaderCartSlot />
         </nav>
       </div>
 

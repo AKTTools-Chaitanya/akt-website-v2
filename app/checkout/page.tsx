@@ -891,13 +891,13 @@ export default function CheckoutPage() {
         </div>
       )}
 
-      <div className="mx-auto max-w-xl px-4 pb-36 pt-4 sm:pb-10 xl:max-w-7xl">
+      <div className="mx-auto max-w-xl px-4 pb-36 pt-4 sm:pb-10 lg:max-w-7xl">
         {summary?.changed && (
           <div className="mb-3 rounded-xl border border-signal/30 bg-signal-soft/50 px-4 py-2.5 text-[12.5px] text-ink">Your cart changed — review the updated total before paying.</div>
         )}
 
-        {/* Mobile & tablet (below xl): one stacked column, in the approved New-App order. Unchanged. */}
-        <div className="space-y-3 xl:hidden">
+        {/* Mobile & tablet (below lg): one stacked column, in the approved New-App order. Unchanged. */}
+        <div className="space-y-3 lg:hidden">
           <GroupCard>{addressBlock}<GroupRule />{billingBlock}<GroupRule />{deliveryBlock}</GroupCard>
           <GroupCard>{gstBlock}<GroupRule />{agentBlock}</GroupCard>
           {couponsCard}
@@ -906,9 +906,10 @@ export default function CheckoutPage() {
           {inlinePayCard}
         </div>
 
-        {/* Desktop (xl+): a 65/35 two-column grid — sections on the left, a sticky order summary on
-            the right — so a wide monitor no longer shows one narrow centred column. (New App mockup.) */}
-        <div className="hidden xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start xl:gap-6">
+        {/* Desktop (lg+): a two-column grid — sections on the left, a sticky order summary on the right
+            — so a wide monitor no longer shows one narrow centred column. Concept 1, matched to /cart's
+            lg breakpoint and 22rem rail so cart and checkout present the same layout at every width. */}
+        <div className="hidden lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-6">
           <div className="min-w-0 space-y-4">
             <GroupCard>{addressBlock}</GroupCard>
             <GroupCard>{deliveryBlock}</GroupCard>
