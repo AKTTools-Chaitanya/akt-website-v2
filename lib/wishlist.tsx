@@ -84,10 +84,12 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
   }, [applyList]);
 
   useEffect(() => {
-    if (cartMode === 'loading') return;              // wait until auth is known
-    if (cartMode === 'server') { void init(); }       // signed in (incl. right after the login modal)
-    else { setMode('guest'); applyList([]); setError(false); setReady(true); } // guest / logout
-  }, [cartMode, init, applyList]);
+    if (cartMode === 'loading') return; // wait until the cart has hydrated (auth signal is 'loading')
+    // Trust the authed endpoint: init() reports a 401 as 'guest', so always attempt it rather than
+    // keying off the cart's `mode`, which can freeze at 'guest' after a sign-in on another screen and
+    // leave the wishlist showing the signed-out prompt. cartMode stays a dep to re-sync on login/logout.
+    void init();
+  }, [cartMode, init]);
 
   const flash = useCallback((text: string, tone: Notice['tone']) => {
     setNotice({ text, tone });

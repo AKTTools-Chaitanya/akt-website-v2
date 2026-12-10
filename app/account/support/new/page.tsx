@@ -64,10 +64,11 @@ export default function NewSupportPage() {
     }
   }, []);
 
+  // Trust the authed endpoint (401 → 'guest'), not the stale cart `mode`, so a sign-in on another
+  // screen never leaves this showing "Sign in". `mode` stays a dep to re-sync on login/logout.
   useEffect(() => {
     if (!ready) return;
-    if (mode === 'server') void loadData();
-    else setLoad('guest');
+    void loadData();
   }, [ready, mode, loadData]);
 
   const chosen = useMemo(() => categories.find((c) => c.code === code) ?? null, [categories, code]);

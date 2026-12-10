@@ -63,10 +63,11 @@ export default function SupportRequestDetailPage() {
     }
   }, [ref]);
 
+  // Trust the authed endpoint (401 → 'guest'), not the stale cart `mode`, so a sign-in on another
+  // screen never leaves this showing "Sign in". `cartMode` stays a dep to re-sync on login/logout.
   useEffect(() => {
     if (!ready) return;
-    if (cartMode === 'server') void load();
-    else setState('guest');
+    void load();
   }, [ready, cartMode, load]);
 
   const send = useCallback(async () => {

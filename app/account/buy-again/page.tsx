@@ -36,10 +36,11 @@ export default function BuyAgainAllPage() {
 
   // Re-sync on the cart's login mode (the app's sign-in signal) so a modal sign-in loads the list
   // without a page refresh; a signed-out session shows the guest prompt.
+  // Trust the authed endpoint (401 → 'guest'), not the stale cart `mode`, so a sign-in on another
+  // screen never leaves this showing "Sign in". `mode` stays a dep to re-sync on login/logout.
   useEffect(() => {
     if (!ready) return;
-    if (mode === 'server') void load();
-    else setState('guest');
+    void load();
   }, [ready, mode, load]);
 
   return (

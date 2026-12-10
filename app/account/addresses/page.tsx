@@ -24,6 +24,7 @@ export default function AddressesPage() {
   const { openLogin } = useAuthModal();
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [loading, setLoading] = useState(true);
+  const [guest, setGuest] = useState(false); // set from the authed endpoint's 401, never the stale cart mode
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY);
   const [err, setErr] = useState('');
@@ -50,14 +51,18 @@ export default function AddressesPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const r = await fetch('/api/addresses');
+    const r = await fetch('/api/addresses', { cache: 'no-store' });
+    if (r.status === 401) { setGuest(true); setLoading(false); return; } // backend-authoritative guest signal
+    setGuest(false);
     if (r.ok) { const j = await r.json(); setAddresses(j.data?.addresses ?? []); }
     setLoading(false);
   }, []);
 
+  // Trust the authed endpoint (401 → guest), not the cart's `mode`, which can freeze at 'guest' after a
+  // sign-in on another screen and wrongly show "Sign in". `mode` stays a dep to re-sync on login/logout.
   useEffect(() => {
-    if (ready && mode === 'server') void load();
-    else if (ready) setLoading(false);
+    if (!ready) return;
+    void load();
   }, [ready, mode, load]);
 
   function startAdd() {
@@ -108,8 +113,8 @@ export default function AddressesPage() {
 
   const effDefault = effectiveDefaultId(addresses);
 
-  // ---- guest ----
-  if (ready && mode !== 'server') {
+  // ---- guest (the authed endpoint returned 401, not merely a stale cart mode) ----
+  if (guest) {
     return (
       <main className="mx-auto w-full max-w-2xl px-4 py-16 text-center sm:py-20">
         <SetMobileTitle title="My Addresses" />

@@ -63,9 +63,17 @@ export default function DeleteAccountPage() {
 
   // Once the account is gone, the completion screen stays put: don't re-gate when the cart flips to
   // guest (which the teardown itself causes) or on any later mode change.
+  // Gate on the LIVE server session, not the cart's `mode` (which can freeze at 'guest' after a sign-in
+  // on another screen and wrongly show the sign-in prompt on this sensitive screen). `mode` stays a dep
+  // so a login/logout re-checks immediately.
   useEffect(() => {
     if (!ready || completed) return;
-    setLoad(mode === 'server' ? 'ready' : 'guest');
+    let alive = true;
+    fetch('/api/auth/session', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => { if (alive) setLoad(j?.authenticated ? 'ready' : 'guest'); })
+      .catch(() => { if (alive) setLoad('guest'); });
+    return () => { alive = false; };
   }, [ready, mode, completed]);
 
   // Local session teardown after a confirmed / already-underway deletion. The backend has already

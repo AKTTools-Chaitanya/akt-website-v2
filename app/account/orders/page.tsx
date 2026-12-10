@@ -53,10 +53,13 @@ export default function OrdersPage() {
 
   // Key off the cart's login mode (the app's sign-in signal) so signing in via the modal re-loads the
   // orders without a page refresh, and signing out drops back to the guest prompt.
+  // Trust the authed endpoint, not the cart's `mode`: `load()` already reports a 401 as 'guest', so
+  // always attempt it. Keying off `mode === 'server'` showed "Sign in" on a live session whenever `mode`
+  // was a stale 'guest' (a sign-in on another screen, or a bfcache restore). `mode` stays a dep so a
+  // modal login/logout still re-syncs immediately.
   useEffect(() => {
     if (!ready) return;
-    if (mode === 'server') void load();
-    else setState('guest');
+    void load();
   }, [ready, mode, load]);
 
   // bfcache Back/Forward restores frozen state without re-mounting; re-fetch so a revoked session

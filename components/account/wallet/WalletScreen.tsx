@@ -113,10 +113,15 @@ export function WalletScreen() {
     }
   }, [page]);
 
+  // Trust the authed endpoints, not the cart's `mode`: both loaders report a 401 as `guest`, so always
+  // attempt them. Keying off `mode === 'server'` showed "Sign in to see your wallet balance" on a LIVE
+  // session whenever `mode` was a stale 'guest' (a sign-in on another screen, or a cached-page return) —
+  // the reported bug. `mode` stays a dep so a modal login/logout re-syncs the wallet immediately.
   useEffect(() => {
     if (!ready) return;
-    if (mode === 'server') { setGuest(false); void loadBalance(); void loadFirstPage(); }
-    else { setGuest(true); }
+    setGuest(false);
+    void loadBalance();
+    void loadFirstPage();
     return () => abortRef.current?.abort();
   }, [ready, mode, loadBalance, loadFirstPage]);
 
