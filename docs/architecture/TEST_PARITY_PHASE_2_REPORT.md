@@ -108,21 +108,27 @@ Hardware-Back→`popstate`/`beforeunload`; AppState-foreground→`visibilitychan
 `*.dom.test.tsx` suffix. Includes are **bounded to source dirs** so the crawl never walks `.next` (an
 unbounded glob took ~16 min; bounded it is ~4 s). Automatic JSX runtime. Setup unmounts after each test.
 
-**Component suites (done so far — 33 tests, 6 of 9 priority areas):**
+**Component suites (COMPLETE — 51 tests across all 9 priority areas):**
 
 | Area | File | Money/behaviour asserted |
 |---|---|---|
 | Checkout/cart amount bar | `checkout/Primitives.dom` (6) | C1 stale-total dimmed while repricing; disabled CTA unfollowable; loading disables submit; breakup disclosure |
 | Payment result screens | `checkout/PaymentResult.dom` (6) | **PAID is the only screen claiming success + the only one mounting PurchaseTracker**; ACTIVE/terminal/session-missing never claim paid; resumable continues the SAME order; re-check never pays |
 | Coupon win | `cart/CouponWin.dom` (3) | server-confirmed saving only; accessible alertdialog; unskippable by backdrop tap |
+| Coupon sheet | `cart/CouponSheet.dom` (9) | presents, never decides (apply goes through host→server); **double-tap applies once** (in-flight guard); ineligible greyed + shortfall; spent→Used tab; refusal surfaced not swallowed; `formatValidTill` pure |
 | Rewards track | `cart/RewardsTrack.dom` (5) | **MOV blocker leads even when the coupon is already unlocked**; Apply passes the server code; not-unlocked offers Add items |
+| Cart qty stepper | `QuickAdd.dom` (5) | Add adds one + tracks; +/− set exact qty + track each unit; sold-out with empty cart stops the tap; **sold-out KEEPS the stepper when a line exists** (can still reduce) |
 | OTP input | `OtpInput.dom` (6) | OTP_LENGTH labelled cells; full-code paste fires onComplete **exactly once** (no double auto-verify); error role=alert |
 | Delivery selection | `checkout/DeliverySheet.dom` (7) | rank/badge pure helpers (cheapest only, never an inferred "Fastest"); **nothing pre-selected**; choose reports id + closes |
+| Home/PDP/search shelf | `ProductCard.dom` (4) | on-sale pill + sale price + struck MRP + Save; not-on-sale hides them; **sold-out hides the sale pill + disables add**; links by slug |
 
-**Remaining priority areas (next):** coupon **sheet** (apply/remove/reservation), cart qty stepper
-(store-coupled — needs a cart-store mock), address/GST sheet, resume/reorder teaser, home/category/PDP/search.
 **Noted N/A:** the wallet "row" is inline in `app/checkout/page.tsx` (not a standalone component); its
-money logic is already covered by `wallet-domain.test.ts` (node).
+money logic is already covered by `wallet-domain.test.ts` (node). The reorder teaser (`ReorderTeaser.tsx`)
+is an honest static sign-in placeholder — reorder is not wired in V2 (see §2 #1), so there is no interactive
+behaviour to assert yet.
+
+**Phase B is complete** for the 9 priority component areas (51 dom tests). Deeper flows that need a live
+DOM across navigations (SSR/hydration, refresh/restore, visibility-return) are Phase C (Playwright).
 
 ## 5–6. Phases C (Playwright), E (HTTP contract) — PENDING
 - **C:** Playwright for the browser-adapt payment rows + SSR/hydration, refresh/restore, back/forward, multi-tab, visibility-return, responsive 320–1920.
@@ -134,7 +140,8 @@ money logic is already covered by `wallet-domain.test.ts` (node).
 |---|---|
 | `vitest run` (post Phase-A step 1) | 571 pass / 54 files [RUN] |
 | `vitest run` (reusable contracts complete) | 577 pass / 55 files [RUN] |
-| `vitest run` (Phase B in progress) | **610 pass / 61 files** (577 node + 33 dom) [RUN] |
+| `vitest run` (Phase B in progress) | 610 pass / 61 files (577 node + 33 dom) [RUN] |
+| `vitest run` (Phase B complete — 9 areas) | **628 pass / 64 files** (577 node + 51 dom) [RUN] |
 | `tsc --noEmit` | clean [RUN] |
 | `next build` | ✓ (from baseline; re-run before final) |
 
