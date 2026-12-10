@@ -1,6 +1,8 @@
 # Website V2 — Field P1 Audit (two screen recordings, 2026-12-10)
 
-**Branch:** `audit/v2-p1-findings` (off `test-parity`) · **Host observed:** `2.mrtechnobaba.co.in` (staging) · **Account:** demo "satendra", +91 96931 27455 · **No fixes applied — analysis only, awaiting approval.**
+**Branch:** `audit/v2-p1-findings` (off `test-parity`) · **Host observed:** `2.mrtechnobaba.co.in` (staging) · **Account:** demo "satendra", +91 96931 27455
+
+> **UPDATE 2026-12-10 — fixes implemented (approved).** All three behaviours are now corrected on this branch, each ported from the **New App** (source of truth) after inspecting its actual implementation and tests. The two items first logged as working-as-designed observations (OBS-02, OBS-03) were re-scoped by the owner into **parity fixes** and given their own IDs (**AKT-V2-P1-02**, **AKT-V2-P1-03**). See **[Resolution](#resolution-2026-12-10)** at the foot of this file. Backend lifecycle, API contracts and wallet HOLD/SETTLED/RELEASED authority are unchanged; staging + Cashfree sandbox only; not merged, not deployed.
 
 Two recordings were analysed frame-by-frame (1 fps contact sheets). Both show the **same order id `2074841796872346`** and the same 3-item basket (JTX XD-6 ₹89, 2UUL MT30 ₹998, SOPTOP microscope ₹37,998; D2MINHIGH −₹100; grand ₹38,985; +₹99 Borzo; −₹1,000 wallet → **₹38,084 to pay online**).
 
@@ -53,9 +55,9 @@ R2 (08:42) precedes R1 (10:16) by ~94 min. **This ordering is the crux of the pr
 
 | ID | Severity | Status |
 |---|---|---|
-| **P1-01** | P1 | Root cause **confirmed in code** (terminal verdict never persisted → ref reuse). Live staging reproduction **pending** (needs a logged-in session + two checkout rounds on the sandbox). |
-| OBS-02 | P3 | Confirmed working-as-designed (15 s UI window). |
-| OBS-03 | P3 | Confirmed working-as-designed (backend wallet hold). |
+| **P1-01** | P1 | Root cause confirmed in code; **FIXED** (commit `b52d19e`) — terminal verdict persisted from two backend-authoritative reads; 11 integration tests. Live staging repro still pending a seeded session. |
+| **P1-02** (was OBS-02) | P1 (re-scoped) | **FIXED** (commit `8aaf1b6`) — New-App verify cadence `[3000,5000,8000]`/15s ported; definitive cancel → USERDROPPED. |
+| **P1-03** (was OBS-03) | P1 (re-scoped) | **FIXED** (commit `fffe004`) — held wallet money surfaced; never a bare "₹0 available"; wallet-safe assurance. |
 | OBS-04 | — | Not a defect. |
 
 ## Recommended fix (P1-01) — V2-only, no backend change
@@ -70,3 +72,38 @@ When an order resolves **terminal** (`TERMINATED`/`EXPIRED`) via the poller, per
 - A Playwright/staging gated flow: place → abandon → terminal → re-place same basket → **not** `SessionMissingScreen`.
 
 **Boundaries:** fix lives in `checkout-identity` persistence + the checkout page's terminal handler; **no** change to `api-submit-checkout`, wallet/coupon, or the order lifecycle. Awaiting approval before implementing.
+
+---
+
+## Resolution (2026-12-10)
+
+All three fixes are on `audit/v2-p1-findings`, one commit each, grounded in the New App (`/Users/chaitanya/Developer/AKT/nextGenApp`, `features/checkout/`). Verification for the whole branch: **Vitest workspace 647 passed / 4 skipped**, `tsc --noEmit` clean, **production build** clean, hermetic **Playwright 18 passed** (staging-flows gated/skipped). Nothing merged or deployed.
+
+### AKT-V2-P1-01 — Terminal verdict now persisted (P1) — commit `b52d19e`
+
+- **Root cause (as logged):** the terminal verdict was never written back to the identity cookie, so `resolveIdentity` reused the dead ref for ≤2 h.
+- **New-App source:** `CheckoutContext.tsx` `markIdentityTerminal` — flag the identity terminal ONLY from a backend-authoritative verdict (gateway `TERMINATED`/`EXPIRED`, and the drop endpoint's own `order_terminal` re-read), matching the verdict's `orderId` to the stored one, idempotent, never for PAID.
+- **Fix:** new `markIdentityTerminal(orderId, uid)` in `lib/checkout-identity.ts`, called from two server-side, ownership-gated routes — `app/api/payment/status/route.ts` (gateway TERMINATED/EXPIRED) and `app/api/checkout/dropped/route.ts` (drop `order_terminal`). `resolveIdentity` already mints a fresh ref for a terminal identity, so the next same-basket checkout starts a new payable order. Flag-not-clear preserves the PAID identity for `PurchaseTracker`.
+- **Regression evidence:** `lib/__tests__/terminal-identity.test.ts` (11 tests) drives the real routes against a signed cookie jar — ACTIVE reuse, TERMINATED/EXPIRED rotate, PAID never flagged, ownership-gated 403, drop-reply path, changed-basket re-key.
+
+### AKT-V2-P1-02 — Cashfree cancel/verify parity (was OBS-02, re-scoped to P1) — commit `8aaf1b6`
+
+- **Behaviour corrected:** the verify cadence was a flat 2s interval; a definitive cancel was treated the same as any exit (blanket RECONCILE).
+- **New-App source:** `VERIFY_DELAYS = [3000,5000,8000]` with a hard 15s wall-clock cap (`UI_DEADLINE_MS`); `verdict === 'cancelled'` → `reportFailed`/`USERDROPPED`, every no-verdict exit → RECONCILE.
+- **Fix (not a "shortened window"):** `pollOrderOutcome` (`lib/payment-flow.ts`) ported to the `VERIFY_DELAYS` schedule (immediate read then 3s/8s, last gap clamped to the deadline, ≤4 reads); the flat `intervalMs` path kept for the wallet top-up poll. New pure `dropStatusForSdk` (`lib/cashfree-web.ts`) maps the Web SDK's `payment_aborted` (`kind:'aborted'`) → USERDROPPED, everything else → RECONCILE; `runPayment` uses it **after** the authoritative poll, so a paid attempt is never dropped and a late SUCCESS still wins (`refuse:backend-paid`). Never terminates while unresolved; order stays ACTIVE/resumable on window elapse.
+- **Regression evidence:** `payment-flow.test.ts` pins the schedule, the read offsets `[0,3000,8000,15000]` and the 4-read bound; `cashfree-web.test.ts` pins the cancel→USERDROPPED / everything-else→RECONCILE mapping (52 tests across the two files, incl. pre-existing).
+
+### AKT-V2-P1-03 — Wallet held-balance experience (was OBS-03, re-scoped to P1) — commit `fffe004`
+
+- **Behaviour corrected:** on re-entry with a wallet hold, V2 showed a bare, misleading "₹0 available" with no explanation.
+- **New-App source:** ReviewScreen/StatusScreen wallet rows (AKT-H2UI) — three caption states (`restoring` → protected; `applied/held` → "Applied to this order"; else "₹X available"); never "₹0 available" while money is allocated; hide only on a true zero with no allocation; toggle `disabled` while restoring; the wallet-safe assurance on the unresolved screen; release only on a backend-confirmed terminal.
+- **Fix:** summary route surfaces `wallet.held_paise` + `wallet.outstanding` from the committed allocation already restored for a resumed order (type `WalletView` extended). Checkout wallet row rewritten to the three caption states (never bare ₹0), the toggle keys off the server's applied amount and is disabled while a hold resolves (`walletRestoring`, set across `resolveDropped`), and the Place button reads "Continue payment" for an outstanding order. `ProcessingScreen` carries the New App's verbatim "Your wallet money is safe. Any wallet amount reserved for this order will be released if the payment doesn't complete." No new release transition — the hold is backend-owned and released only via the existing drop path, which still refreshes the summary on a confirmed release.
+- **Regression evidence:** `routes.test.ts` pins `held_paise`/`outstanding` for an outstanding order and their absence otherwise; `PaymentResult.dom.test.tsx` pins the wallet-safe assurance copy on the processing screen.
+
+### Staging-gated journeys
+
+`test/browser/staging-flows.spec.ts` gains three `AKT-V2-P1-0{1,2,3}` journey tests (gated on `AKT_PW_STAGING=1` + `API_BASE_URL`). The interactive Cashfree-sandbox steps remain documented skips pending a seeded staging order + session, matching the file's existing pattern.
+
+### Boundaries honoured
+
+Backend remains the sole authority for PAID and terminal status; no new wallet-release transition; no change to shared backend payment-lifecycle logic or API contracts; no client-trusted payment/terminal status (both P1-01 writers are backend-authoritative, ownership-gated reads); staging + Cashfree sandbox only; all New-App business rules preserved. Not merged, not deployed.

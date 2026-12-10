@@ -52,6 +52,14 @@ describe('PaymentResult — backend-authoritative outcome honesty (G2.2)', () =>
     expect(onRecheck).not.toHaveBeenCalled();
   });
 
+  it('AKT-V2-P1-03: the processing screen reassures that any held wallet money is safe (New-App copy)', () => {
+    render(<ProcessingScreen ctx={ctx} onRecheck={() => {}} rechecking={false} />);
+    expect(screen.getByText(/your wallet money is safe/i)).toBeInTheDocument();
+    expect(screen.getByText(/released if the payment doesn’t complete/i)).toBeInTheDocument();
+    // still never claims success while unresolved
+    expect(screen.queryByText(/successful/i)).toBeNull();
+  });
+
   it('a re-check in flight disables the control (no double status spam)', () => {
     render(<SessionMissingScreen ctx={ctx} onRecheck={() => {}} rechecking />);
     expect(screen.getByRole('button', { name: /checking…/i })).toBeDisabled();
