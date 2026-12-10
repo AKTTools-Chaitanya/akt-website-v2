@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validatedSession } from '@/lib/session';
-import { readIdentity } from '@/lib/checkout-identity';
+import { readIdentity, markIdentityTerminal } from '@/lib/checkout-identity';
 import { dropTransaction, CheckoutUnavailableError } from '@/lib/checkout-api';
 import { parse, droppedTxnBody } from '@/lib/validate';
 
@@ -42,6 +42,12 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await dropTransaction(session.token, parsed.value.order_id, parsed.value.status);
+    // AKT-TERMUI (New-App parity, the drop-reply path): the terminate endpoint sets `order_terminal`
+    // ONLY after its own independent re-read of Cashfree confirms the order is terminal with no attempt
+    // that could still settle. That is backend-authoritative, so FLAG this session's identity terminal —
+    // the next same-basket checkout then mints a fresh client_order_ref. This catches the common case
+    // the status read misses: the gateway was read BEFORE the terminate ran, so it still looked live.
+    if (result.terminal) markIdentityTerminal(parsed.value.order_id, String(session.user.id));
     return NextResponse.json({ ok: true, data: result }, { headers: NO_STORE });
   } catch (err) {
     // dropTransaction already swallows its own faults into an `unreachable` result, so a throw here is

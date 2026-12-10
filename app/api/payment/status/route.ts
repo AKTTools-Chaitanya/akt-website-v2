@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validatedSession } from '@/lib/session';
-import { readIdentity } from '@/lib/checkout-identity';
+import { readIdentity, markIdentityTerminal } from '@/lib/checkout-identity';
 import { paymentStatus, CheckoutUnavailableError } from '@/lib/checkout-api';
 
 /**
@@ -39,6 +39,14 @@ export async function GET(req: NextRequest) {
     const { orderStatus } = await paymentStatus(orderId);
     const paid = orderStatus === 'PAID'; // backend-authoritative; the ONLY positive-payment signal
     const terminal = orderStatus === 'TERMINATED' || orderStatus === 'EXPIRED';
+    // AKT-TERMUI (New-App parity): a BACKEND-authoritative terminal verdict (TERMINATED/EXPIRED — the
+    // New App's gatewayTerminal/gatewayUnpayable) FLAGS this session's checkout identity terminal, so the
+    // NEXT same-basket checkout mints a FRESH client_order_ref instead of reusing a dead order (which the
+    // backend answers with no payment session → the "payment not started" dead-end seen in the field).
+    // Backend-authoritative and ownership-gated (identity.orderId === orderId, checked above); PAID is
+    // never terminal, so a paid order is never flagged. The identity is only FLAGGED, never cleared — a
+    // PAID order keeps its identity here so PurchaseTracker can still re-read this status and fire once.
+    if (terminal) markIdentityTerminal(orderId, String(session.user.id));
     return NextResponse.json(
       {
         ok: true,

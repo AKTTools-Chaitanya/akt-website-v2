@@ -203,6 +203,34 @@ export function writeIdentity(id: CheckoutIdentity, uid: string): void {
   });
 }
 
+/**
+ * AKT-TERMUI (New-App parity) — FLAG the stored identity terminal after a BACKEND-AUTHORITATIVE
+ * verdict that the order can never be paid. The New App's `markIdentityTerminal`
+ * (features/checkout/CheckoutContext.tsx) with the same three narrowing guards:
+ *   - an identity must exist and be bound to this user;
+ *   - the verdict's orderId must equal the stored `orderId` — so a late reply about a REPLACED order
+ *     can never condemn its replacement;
+ *   - already-terminal is a no-op (idempotent).
+ *
+ * It FLAGS, it does not clear: clearing would mint a fresh ref on the next Pay and (via the backend's
+ * idempotency) risk a second order. Flagging is enough — `resolveIdentity` below already mints a fresh
+ * ref for a terminal identity, so the next same-basket checkout starts a brand-new, payable order.
+ *
+ * CALLERS (both server-side, ownership-gated, backend-authoritative — never a client claim):
+ *   - /api/payment/status, when the gateway order status is TERMINATED or EXPIRED (the New App's
+ *     `gatewayTerminal`/`gatewayUnpayable`);
+ *   - /api/checkout/dropped, when the drop endpoint's own independent re-read returns `order_terminal`.
+ * PAID is NEVER passed here (a paid order is not terminal), so a PAID order is never flagged.
+ *
+ * Returns true iff it flagged (an identity existed, matched, and was not already terminal).
+ */
+export function markIdentityTerminal(orderId: string, uid: string): boolean {
+  const existing = readIdentity(uid);
+  if (!existing || existing.orderId !== orderId || existing.terminal === true) return false;
+  writeIdentity({ ...existing, terminal: true }, uid);
+  return true;
+}
+
 export function clearIdentity(): void {
   // F7: delete with an EXPLICIT path '/' matching writeIdentity, so the browser clears the
   // root-scoped cookie. A pathless `cookies().delete(name)` defaults to the request directory (e.g.
