@@ -11,7 +11,7 @@ import { gstinError, orgNameError, gstPairReady, gstinTail, sameGst, normaliseGs
 import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
-import { launchCashfreeCheckout } from '@/lib/cashfree-web';
+import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
 import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
@@ -326,17 +326,24 @@ export default function CheckoutPage() {
   /**
    * D1 — resolve a DROPPED attempt promptly (New-App parity). Idempotent and never throws: it asks the
    * backend (via the BFF `/api/checkout/dropped`) to reconcile the order — terminate the gateway order
-   * and release any wallet hold — but at most once per order while unsettled. It sends RECONCILE, which
-   * ASSERTS NOTHING: a still-settleable attempt is answered transient (the order stays ACTIVE/resumable)
-   * and a late SUCCESS always wins (`refuse:backend-paid`). On a confirmed wallet release it refreshes
-   * the summary so restored balance shows at once, instead of waiting ≤15 min for the shared sweeper.
+   * and release any wallet hold — but at most once per order while unsettled.
+   *
+   * `status` mirrors the New App's two drop vocabularies (services/checkout.ts reportFailed/reconcile):
+   *   - RECONCILE (default) ASSERTS NOTHING — the "returned with no verdict" path. The backend re-reads
+   *     Cashfree itself; a still-settleable attempt stays ACTIVE/resumable.
+   *   - USERDROPPED is the DEFINITIVE-cancel path (the New App's `verdict === 'cancelled'` →
+   *     reportFailed(cancelled=true)). It asserts the customer abandoned the sheet, so the backend may
+   *     release the wallet hold without waiting to independently prove the order dead.
+   * Either way a late SUCCESS always wins (`refuse:backend-paid`), and the authoritative status re-read
+   * after this call remains the only verdict. On a confirmed wallet release it refreshes the summary so
+   * restored balance shows at once, instead of waiting ≤15 min for the shared sweeper.
    */
-  const resolveDropped = useCallback(async (orderId: string) => {
+  const resolveDropped = useCallback(async (orderId: string, status: 'RECONCILE' | 'USERDROPPED' = 'RECONCILE') => {
     const guard = dropGuardRef.current;
     if (!guard.shouldFire(orderId)) return;
     guard.begin(orderId);
     try {
-      const r = await postDropped(orderId, 'RECONCILE');
+      const r = await postDropped(orderId, status);
       guard.settle(orderId, r);
       if (r.released) await loadSummary(); // restored wallet money becomes visible immediately
     } finally {
@@ -351,16 +358,22 @@ export default function CheckoutPage() {
     // sessionId is kept in state (in-memory only, never persisted — F2) so the recovery screen can
     // RE-OPEN this exact session (= resume the SAME order) without re-placing or minting a second order.
     setPay({ ctx, phase: 'launching', outcome: null, sessionId });
-    await launchCashfreeCheckout(sessionId); // robust: resolves on the sheet closing, never hangs
+    const sdk = await launchCashfreeCheckout(sessionId); // robust: resolves on the sheet closing, never hangs
     if (!aliveRef.current || controller.signal.aborted) return;
+    // A DEFINITIVE cancel (the Web SDK's `payment_aborted` — the customer chose "Leave" on the sheet,
+    // the web analogue of the RN SDK's action_cancelled) is the only SDK signal we act on, and only to
+    // pick the DROP vocabulary below. It is still advisory: the backend poll runs first and owns the
+    // verdict, so an aborted-but-actually-paid attempt still reads PAID and is never dropped.
+    const dropStatus = dropStatusForSdk(sdk.kind);
     setPay({ ctx, phase: 'verifying', outcome: null, sessionId });
     const outcome = await pollOrderOutcome(ctx.orderId, { signal: controller.signal });
     if (!aliveRef.current || controller.signal.aborted) return;
-    // D1: the attempt ended unresolved (sheet closed / window elapsed) → reconcile promptly, then
-    // re-read so a just-applied termination shows now. Safe: RECONCILE never terminates a settleable
-    // order and can never override a late PAID, so the authoritative re-read remains the only verdict.
+    // D1: the attempt ended unresolved (sheet closed / window elapsed) → resolve the drop promptly, then
+    // re-read so a just-applied termination shows now. A definitive cancel asserts USERDROPPED (release
+    // the hold now); otherwise RECONCILE asserts nothing. Neither can terminate a settleable order or
+    // override a late PAID, so the authoritative re-read remains the only verdict.
     if (shouldReconcile(outcome)) {
-      await resolveDropped(ctx.orderId);
+      await resolveDropped(ctx.orderId, dropStatus);
       if (!aliveRef.current || controller.signal.aborted) return;
       const after = await fetchOrderOutcome(ctx.orderId);
       if (!aliveRef.current || controller.signal.aborted) return;

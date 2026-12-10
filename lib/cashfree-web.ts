@@ -55,6 +55,18 @@ const ABORT_CODES = new Set(['payment_aborted']);
 const ABORT_TYPES = new Set(['incomplete_request_error']);
 
 /**
+ * Map an SDK outcome to the DROP vocabulary for an UNRESOLVED attempt (New-App parity). ONLY a
+ * definitive cancel (`aborted` — the Web SDK's `payment_aborted`, the analogue of the RN SDK's
+ * `action_cancelled` → the New App's `verdict === 'cancelled'`) asserts USERDROPPED, which lets the
+ * backend release the wallet hold at once. Every other kind (closed/unknown/redirect/error/details/
+ * sdk_error) is "returned with no verdict" → RECONCILE, which asserts nothing. Pure + total; the caller
+ * uses it ONLY after the authoritative backend poll (so a paid attempt is never dropped).
+ */
+export function dropStatusForSdk(kind: SdkOutcomeKind): 'RECONCILE' | 'USERDROPPED' {
+  return kind === 'aborted' ? 'USERDROPPED' : 'RECONCILE';
+}
+
+/**
  * Classify the object `checkout()` resolves with (or throws). Pure + total — safe on any input
  * shape, since the SDK response is not under our control. Never throws.
  */

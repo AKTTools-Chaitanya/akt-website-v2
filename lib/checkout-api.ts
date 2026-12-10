@@ -430,10 +430,12 @@ export async function paymentStatus(aktOrderId: string): Promise<PaymentStatusVi
  * SAFETY — it does NOT change the payment lifecycle:
  *   - the backend owns the verdict. This call cannot mark anything PAID/FAILED; it asks the backend to
  *     re-read Cashfree and act only if the parent order is terminal with no attempt that could settle.
- *   - V2 only ever sends RECONCILE (see lib/payment-flow.ts `shouldReconcile`), which ASSERTS NOTHING
- *     — a still-settleable attempt is answered transient and the order stays ACTIVE/resumable, and a
- *     late SUCCESS always wins (`refuse:backend-paid`). FAILED/USERDROPPED (which assert an outcome)
- *     are in the contract for completeness/parity and tests, but V2 never asserts the SDK's verdict.
+ *   - V2 sends RECONCILE (the "returned with no verdict" path, see lib/payment-flow.ts `shouldReconcile`),
+ *     which ASSERTS NOTHING — a still-settleable attempt is answered transient and the order stays
+ *     ACTIVE/resumable. On a DEFINITIVE cancel (the Web SDK's `payment_aborted`) it sends USERDROPPED,
+ *     the New App's `verdict === 'cancelled'` path, which asserts the sheet was abandoned so the hold is
+ *     released now. Both run AFTER the authoritative backend poll, and a late SUCCESS always wins
+ *     (`refuse:backend-paid`). FAILED stays in the contract for parity/tests; V2 never asserts it.
  *   - idempotency is the CLIENT's responsibility (the endpoint has no server guard of its own): the
  *     caller fires it at most once per order while unsettled — see `makeDropGuard` / `dropIsSettled`.
  */

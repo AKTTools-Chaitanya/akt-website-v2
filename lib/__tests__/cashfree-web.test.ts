@@ -4,7 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { loadMock, checkoutMock } = vi.hoisted(() => ({ loadMock: vi.fn(), checkoutMock: vi.fn() }));
 vi.mock('@cashfreepayments/cashfree-js', () => ({ load: loadMock }));
 
-import { classifySdkResult, cashfreeMode, launchCashfreeCheckout, makeDisappearTracker } from '../cashfree-web';
+import { classifySdkResult, cashfreeMode, launchCashfreeCheckout, makeDisappearTracker, dropStatusForSdk } from '../cashfree-web';
+
+describe('dropStatusForSdk — only a definitive cancel asserts USERDROPPED (New-App parity)', () => {
+  it('a definitive cancel (aborted) → USERDROPPED (release the wallet hold now)', () => {
+    expect(dropStatusForSdk('aborted')).toBe('USERDROPPED');
+  });
+  it('every other outcome is "returned with no verdict" → RECONCILE (asserts nothing)', () => {
+    for (const k of ['closed', 'unknown', 'redirect', 'error', 'details', 'sdk_error'] as const) {
+      expect(dropStatusForSdk(k)).toBe('RECONCILE');
+    }
+  });
+});
 
 describe('classifySdkResult — the SDK result is ADVISORY, never a payment verdict', () => {
   it('a user cancel (payment_aborted) is "aborted", not a failure', () => {

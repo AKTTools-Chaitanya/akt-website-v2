@@ -16,8 +16,17 @@ import type { DropResult, DropStatus } from './checkout-api';
 /** The only order-level states the backend reports. `UNKNOWN` = status unreadable right now (NOT failure). */
 export type OrderOutcome = 'PAID' | 'ACTIVE' | 'TERMINATED' | 'EXPIRED' | 'UNKNOWN';
 
-export const VERIFY_WINDOW_MS = 15_000; // UI window only — never a payment timeout
-export const VERIFY_INTERVAL_MS = 2_000; // gentle poll; avoids uncontrolled/too-frequent requests
+export const VERIFY_WINDOW_MS = 15_000; // UI window only — never a payment timeout (New App UI_DEADLINE_MS)
+export const VERIFY_INTERVAL_MS = 2_000; // legacy flat interval (still used by the wallet top-up poll)
+
+/**
+ * The New App's actual verification cadence — features/checkout/CheckoutContext.tsx
+ * `VERIFY_DELAYS = [3000, 5000, 8000]`: an immediate read, then reads after 3s, 8s and 16s of elapsed
+ * time, each capped by the hard 15s wall-clock deadline above. These are the INTER-poll gaps, not the
+ * sum; the window (not the gap sum) owns expiry. Four reads at most — gentler than a flat 2s interval,
+ * and ported verbatim rather than "shortening the window" (the explicit brief instruction).
+ */
+export const VERIFY_DELAYS: readonly number[] = [3000, 5000, 8000];
 
 /**
  * Map a `/api/payment/status` envelope to an {@link OrderOutcome}. An `ok:false` / unreadable / absent
@@ -145,6 +154,9 @@ export async function fetchOrderOutcome(orderId: string, fetchImpl: typeof fetch
 
 export interface PollOptions {
   windowMs?: number;
+  /** New-App inter-poll gaps (defaults to {@link VERIFY_DELAYS}). Overrides `intervalMs` when set. */
+  delays?: readonly number[];
+  /** Legacy flat interval — when set (and `delays` is not), repeated to fill the window. */
   intervalMs?: number;
   /** Injectable single-read for tests; defaults to {@link fetchOrderOutcome}. */
   readOnce?: (orderId: string) => Promise<OrderOutcome>;
@@ -168,32 +180,42 @@ const defaultSleep = (ms: number, signal?: AbortSignal) =>
 /**
  * Poll the backend status until the order resolves (PAID/TERMINATED/EXPIRED) or the UI window elapses.
  * Returns the final outcome; if the window elapses while still ACTIVE/UNKNOWN, returns that last
- * interim outcome (the order is untouched — the caller shows "processing"). Reads immediately, then
- * every `intervalMs`. Safe against unmount/abort. NEVER terminates or mutates the order.
+ * interim outcome (the order is untouched — the caller shows "processing").
+ *
+ * New-App parity (features/checkout/CheckoutContext.tsx bounded poller): an immediate read, then a read
+ * after each gap in {@link VERIFY_DELAYS} ([3000, 5000, 8000]), every gap clamped so it never schedules
+ * past the hard {@link VERIFY_WINDOW_MS} deadline (the window, not the gap sum, owns expiry). The
+ * schedule is bounded (≤4 reads) — the poller simply stops once the gaps are spent, exactly as the New
+ * App's `verifyTick >= VERIFY_DELAYS.length` guard does. Safe against unmount/abort. NEVER terminates or
+ * mutates the order. `intervalMs` (legacy) is honoured when `delays` is not given, repeated to fill the
+ * window, so the wallet top-up poll keeps its flat cadence.
  */
 export async function pollOrderOutcome(orderId: string, opts: PollOptions = {}): Promise<OrderOutcome> {
   const windowMs = opts.windowMs ?? VERIFY_WINDOW_MS;
-  const intervalMs = opts.intervalMs ?? VERIFY_INTERVAL_MS;
   const readOnce = opts.readOnce ?? ((id: string) => fetchOrderOutcome(id));
   const now = opts.now ?? (() => Date.now());
   const sleep = opts.sleep ?? ((ms: number) => defaultSleep(ms, opts.signal));
   const deadline = now() + windowMs;
+  // Resolve the gap schedule: explicit `delays`, else a flat `intervalMs` repeated to span the window,
+  // else the New App's VERIFY_DELAYS. A flat interval needs ceil(window/interval) gaps to cover it.
+  const delays: readonly number[] = opts.delays
+    ?? (opts.intervalMs ? Array<number>(Math.max(1, Math.ceil(windowMs / opts.intervalMs))).fill(opts.intervalMs) : VERIFY_DELAYS);
 
-  let last: OrderOutcome = 'UNKNOWN';
-  // Always read at least once, even if the window is ~0.
-  for (;;) {
+  if (opts.signal?.aborted) return 'UNKNOWN';
+  // Immediate read (the New App's initial check), then one read after each scheduled gap.
+  let last = await readOnce(orderId);
+  opts.onTick?.(last);
+  if (isResolved(last)) return last;
+
+  for (const gap of delays) {
+    if (opts.signal?.aborted) return last;
+    const remaining = deadline - now();
+    if (remaining <= 0) return last; // never schedule past the hard deadline
+    await sleep(Math.min(gap, remaining));
     if (opts.signal?.aborted) return last;
     last = await readOnce(orderId);
     opts.onTick?.(last);
     if (isResolved(last)) return last;
-    if (opts.signal?.aborted || now() >= deadline) return last;
-    await sleep(intervalMs);
-    if (opts.signal?.aborted || now() >= deadline) {
-      // One final read on the way out, so a status that flipped during the last interval is caught.
-      if (opts.signal?.aborted) return last;
-      last = await readOnce(orderId);
-      opts.onTick?.(last);
-      return last;
-    }
   }
+  return last; // schedule spent, still unresolved → caller shows "processing" on a live, resumable order
 }

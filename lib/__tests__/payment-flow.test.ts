@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, dropIsSettled, makeDropGuard, postDropped, type OrderOutcome } from '../payment-flow';
+import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, dropIsSettled, makeDropGuard, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome } from '../payment-flow';
 import type { PaymentStatusResp } from '../analytics';
 import type { DropResult } from '../checkout-api';
 
@@ -93,6 +93,36 @@ describe('pollOrderOutcome — 15s UI window; never terminates or mutates the or
     const out = await pollOrderOutcome('o1', { readOnce, now: c.now, sleep: c.sleep, onTick: (o) => ticks.push(o) });
     expect(out).toBe('PAID');
     expect(ticks).toEqual(['UNKNOWN', 'ACTIVE', 'PAID']);
+  });
+
+  // New-App parity (boundedVerification.test.tsx "pins the schedule itself"). These pin the ACTUAL
+  // ported cadence so "just shorten the 15s window" or a drift back to a flat interval fails here.
+  it('pins the New-App schedule: immediate read then gaps [3000,5000,8000], hard-capped at 15s', () => {
+    expect([...VERIFY_DELAYS]).toEqual([3000, 5000, 8000]);
+    expect(VERIFY_WINDOW_MS).toBe(15_000);
+    // the gap sum (16s) exceeds the window on purpose — the window, not the sum, owns expiry
+    expect(VERIFY_DELAYS.reduce((a, b) => a + b, 0)).toBeGreaterThan(VERIFY_WINDOW_MS);
+  });
+  it('reads at the scheduled offsets (0, 3s, 8s) and resolves on the third read', async () => {
+    const at: number[] = [];
+    const seq: OrderOutcome[] = ['ACTIVE', 'ACTIVE', 'PAID'];
+    let i = 0;
+    const c = fakeClock();
+    const readOnce = vi.fn(async () => { at.push(c.now()); return seq[i++] ?? 'ACTIVE'; });
+    const out = await pollOrderOutcome('o1', { readOnce, now: c.now, sleep: c.sleep });
+    expect(out).toBe('PAID');
+    expect(at).toEqual([0, 3000, 8000]); // immediate, +3000, +5000
+    expect(readOnce).toHaveBeenCalledTimes(3);
+  });
+  it('is bounded to at most 4 reads (1 + the three gaps) and never past the 15s deadline', async () => {
+    const at: number[] = [];
+    const c = fakeClock();
+    const readOnce = vi.fn(async () => { at.push(c.now()); return 'ACTIVE' as OrderOutcome; });
+    const out = await pollOrderOutcome('o1', { readOnce, now: c.now, sleep: c.sleep });
+    expect(out).toBe('ACTIVE'); // unresolved → processing on a live order
+    expect(readOnce).toHaveBeenCalledTimes(4);
+    expect(at).toEqual([0, 3000, 8000, 15000]); // the last gap (8000) is clamped to the 15s deadline
+    expect(Math.max(...at)).toBeLessThanOrEqual(VERIFY_WINDOW_MS);
   });
 });
 
