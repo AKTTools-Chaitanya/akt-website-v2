@@ -107,3 +107,64 @@ All three fixes are on `audit/v2-p1-findings`, one commit each, grounded in the 
 ### Boundaries honoured
 
 Backend remains the sole authority for PAID and terminal status; no new wallet-release transition; no change to shared backend payment-lifecycle logic or API contracts; no client-trusted payment/terminal status (both P1-01 writers are backend-authoritative, ownership-gated reads); staging + Cashfree sandbox only; all New-App business rules preserved. Not merged, not deployed.
+
+---
+
+## Field-reported follow-ups (2026-12-10, same branch `audit/v2-p1-findings`)
+
+Two defects reported from staging (`2.mrtechnobaba.co.in`) after the three P1 fixes above: a Wallet
+"Sign in" prompt on a valid session (screenshot), and a checkout delivery/price behaviour "not the same
+as the New App" (video). Both reproduced and fixed; New App (`/Users/chaitanya/Developer/AKT/nextGenApp`)
+is the behavioural source of truth. Verification for the branch after these two: **Vitest 658 passed /
+4 skipped**, `tsc --noEmit` clean, **production build** clean. Issue 2 reproduced live on the local dev
+server (this branch) against the staging backend with a dev-login test account. Nothing merged or deployed.
+
+### AKT-V2-P1-04 — Account surfaces showed "Sign in" on a valid session (P1) — commit `ce2a1b7`
+
+- **Reported:** after signing in, opening the Wallet still showed "Sign in to see your wallet balance and
+  add money" despite a live server session (screenshot, `/account/wallet`).
+- **Root cause:** ~9 account sub-pages decided "guest" from the cart's login `mode === 'server'`, which can
+  freeze at `'guest'` after a sign-in on another screen or a cached/bfcache return. The account **hub**
+  (`app/account/page.tsx`) was already fixed for this by trusting `/api/auth/session`; the sub-pages were not.
+- **New-App source:** the account surfaces trust the server session / a 401 from their own authed endpoint —
+  never a cached client login flag — to decide signed-out.
+- **Fix:** each surface's own authed endpoint already reports a 401 as 'guest', so always attempt the load
+  and let the 401 be the only guest signal (`mode` kept as a re-sync dependency for instant login/logout).
+  Pages: Wallet (`WalletScreen.tsx`), Orders list, Buy again, Addresses (now reads 401 as guest instead of
+  gating the UI on `mode`), Support new/requests/request-detail, Delete (reads `/api/auth/session` as it has
+  no data endpoint), and the Wishlist provider (`lib/wishlist.tsx`). The hub and order-detail were already correct.
+- **Regression evidence:** `components/account/wallet/__tests__/WalletScreen.dom.test.tsx` (3) — a stale
+  `mode:'guest'` with a 200 endpoint renders the wallet (not the sign-in prompt), a real 401 renders the prompt,
+  and the signed-in path still works.
+
+### AKT-V2-P1-05 — Checkout showed a delivery charge before a courier was chosen (P1) — latest commit on `audit/v2-p1-findings`
+
+- **Reported:** "Delivery address selection is not working properly and the behaviour is not the same as the
+  New App" (video). Reproduced on the dev server against staging: the price panel showed **"Delivery charge
+  ₹99"** and a shipping-inclusive **Total ₹39,084** while the Delivery-option row and the pay button still read
+  **"Select delivery option"** — a self-contradictory screen. Changing the delivery address reset the courier
+  choice but the panel kept showing the stale ₹99.
+- **Root cause:** the checkout summary route defaults to the **first** courier when no `shipping_method` is
+  passed and bakes its charge into `display.shipping`/`grand_paise`. V2's price panel rendered those figures
+  verbatim, so the charge appeared before the customer had chosen — while the pay button correctly gated on the
+  explicit choice.
+- **New-App source:** `features/checkout/DeliveryOptions.tsx` ("nothing is pre-selected … **no charge appears
+  anywhere until they have made it**") and `ReviewScreen.tsx` (delivery line is `c.option ? money(charge) : '—'`;
+  the payable comes from the cart until a courier is chosen; note "Delivery charge is added once you choose a
+  courier").
+- **Fix:** new pure helper `checkoutDisplayPricing` in `lib/checkout-gate.ts` is the single source of truth for
+  the delivery row + headline total. Until a courier is chosen it returns `deliveryChargePaise: null` (row shows
+  "—") and a **shipping-excluded** total (`grand − shipping`), and the summary cards show "Delivery charge is
+  added once you choose a courier"; once chosen (or when there are no options to choose), every figure is the
+  server's own, wallet split included. `app/checkout/page.tsx` now derives `payOnline`/`payLabel` and both
+  delivery rows from the helper. No change to `shipping_method` selection, re-pricing, order placement, wallet or
+  coupon logic — presentation only.
+- **Regression evidence:** `lib/__tests__/checkout-gate.test.ts` gains 9 cases pinning: unchosen → no charge +
+  shipping-excluded total (even with the wallet toggle on), chosen → server figures, free courier → 0 (renders
+  "Free"), wallet split → online remainder + "Pay online", resumed-order wallet, and the no-summary fallback.
+  Verified live end-to-end (unchosen → "—"/₹38,985; chosen Borzo → ₹99/₹39,084; address change → resets cleanly).
+
+### Boundaries honoured
+
+No change to backend contracts, the courier/shipping API, order placement, or wallet/coupon lifecycle; both
+fixes are client presentation + the auth-signal source. New-App business rules preserved. Not merged, not deployed.

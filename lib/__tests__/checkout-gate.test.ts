@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkoutGateView, shouldAutoOpenLogin } from '../checkout-gate';
+import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing } from '../checkout-gate';
 
 /**
  * The checkout entry gate decides what a signed-out / empty-cart customer sees. These pin the
@@ -48,5 +48,79 @@ describe('checkoutGateView', () => {
 
   it('cart contents (count) are irrelevant while signed out — sign-in comes first, cart is preserved', () => {
     expect(checkoutGateView({ ...base, isServer: false, modalOpen: true, cartCount: 0 })).toBe('signin');
+  });
+});
+
+/**
+ * AKT-V2-P1-05 — delivery-charge parity with the New App. The reported bug: the price panel showed
+ * "Delivery charge ₹99" and a shipping-inclusive total while the pay button still read "Select delivery
+ * option", because the server summary bakes its DEFAULT courier's charge into grand/shipping before the
+ * customer has chosen one. The New App shows no charge and excludes it from the total until a courier is
+ * chosen. These pin that: unchosen → no charge, shipping-excluded total; chosen → the server's figures.
+ */
+describe('checkoutDisplayPricing (AKT-V2-P1-05 delivery parity)', () => {
+  // Our live staging repro: 3 items, coupon applied, one Borzo courier at ₹99.
+  const totals = { grand_paise: 3908400, shipping_paise: 9900 }; // ₹39,084 incl. the ₹99 default courier
+
+  it('UNCHOSEN: no delivery charge and the total EXCLUDES shipping (the reported fix)', () => {
+    const p = checkoutDisplayPricing({ totals, deliveryChosen: false, wallet: null, walletOn: false, useWalletToggle: false });
+    expect(p.deliveryChargePaise).toBeNull();          // row renders "—"
+    expect(p.totalPaise).toBe(3908400 - 9900);         // ₹38,985 — the server default courier is stripped
+    expect(p.label).toBe('To pay');
+    expect(p.showWalletApplied).toBe(false);
+  });
+
+  it('UNCHOSEN stays shipping-excluded even when the wallet toggle is on (no premature wallet math)', () => {
+    const p = checkoutDisplayPricing({
+      totals, deliveryChosen: false,
+      wallet: { applied_paise: 100000, online_paise: 3808400 }, walletOn: true, useWalletToggle: true,
+    });
+    expect(p.deliveryChargePaise).toBeNull();
+    expect(p.totalPaise).toBe(3898500);
+    expect(p.showWalletApplied).toBe(false);
+  });
+
+  it('CHOSEN, no wallet: delivery charge and total are the server summary verbatim', () => {
+    const p = checkoutDisplayPricing({ totals, deliveryChosen: true, wallet: null, walletOn: false, useWalletToggle: false });
+    expect(p.deliveryChargePaise).toBe(9900);          // ₹99
+    expect(p.totalPaise).toBe(3908400);                // ₹39,084
+    expect(p.label).toBe('To pay');
+  });
+
+  it('CHOSEN with a free courier: charge is 0 (not null) so the panel can read "Free"', () => {
+    const p = checkoutDisplayPricing({ totals: { grand_paise: 3898500, shipping_paise: 0 }, deliveryChosen: true, wallet: null, walletOn: false, useWalletToggle: false });
+    expect(p.deliveryChargePaise).toBe(0);
+    expect(p.totalPaise).toBe(3898500);
+  });
+
+  it('CHOSEN with a wallet split: pays the online remainder and labels it "Pay online"', () => {
+    const p = checkoutDisplayPricing({
+      totals, deliveryChosen: true,
+      wallet: { applied_paise: 100000, online_paise: 3808400 }, walletOn: true, useWalletToggle: true,
+    });
+    expect(p.totalPaise).toBe(3808400);                // online remainder
+    expect(p.label).toBe('Pay online');
+    expect(p.showWalletApplied).toBe(true);
+  });
+
+  it('CHOSEN, wallet committed server-side but the live toggle is off (resumed order): still splits, but hides the toggle-driven row', () => {
+    const p = checkoutDisplayPricing({
+      totals, deliveryChosen: true,
+      wallet: { applied_paise: 100000, online_paise: 3808400 }, walletOn: true, useWalletToggle: false,
+    });
+    expect(p.totalPaise).toBe(3808400);
+    expect(p.label).toBe('Pay online');
+    expect(p.showWalletApplied).toBe(false);           // the "Paid from wallet" row follows the live toggle, as before
+  });
+
+  it('no courier options (deliveryChosen true by absence): shows the server shipping as-is', () => {
+    const p = checkoutDisplayPricing({ totals: { grand_paise: 3898500, shipping_paise: 0 }, deliveryChosen: true, wallet: null, walletOn: false, useWalletToggle: false });
+    expect(p.deliveryChargePaise).toBe(0);
+  });
+
+  it('no summary yet: falls back to the cart grand, nothing to strip', () => {
+    const p = checkoutDisplayPricing({ totals: null, deliveryChosen: false, wallet: null, walletOn: false, useWalletToggle: false, fallbackGrandPaise: 3898500 });
+    expect(p.deliveryChargePaise).toBeNull();
+    expect(p.totalPaise).toBe(3898500);
   });
 });

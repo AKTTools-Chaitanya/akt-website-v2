@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
-import { checkoutGateView, shouldAutoOpenLogin } from '@/lib/checkout-gate';
+import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing } from '@/lib/checkout-gate';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
 import { gstinError, orgNameError, gstPairReady, gstinTail, sameGst, normaliseGstin, gstSaveMarker, shouldAttemptGstSave, type GstDetails } from '@/lib/gst-domain';
@@ -550,7 +550,6 @@ export default function CheckoutPage() {
   if (loading) return <CheckoutSkeleton />;
 
   const t = summary?.totals;
-  const grand = t ? t.grand_paise / 100 : cart?.totals.grand_paise ? cart.totals.grand_paise / 100 : 0;
   const selected = addresses.find((a) => a.id === addressId);
   const items = summary?.items ?? [];
   const w = summary?.wallet;
@@ -573,8 +572,19 @@ export default function CheckoutPage() {
   // `walletOn` keys off the SERVER's applied amount too, so a RESUMED order whose wallet was committed
   // (committed > 0) reads as "on" even if the live toggle is off — the money is already allocated.
   const walletOn = useWallet || (w?.applied_paise ?? 0) > 0;
-  const payOnline = walletOn && w && w.online_paise > 0 ? w.online_paise / 100 : grand;
-  const payLabel = walletOn && w && w.applied_paise > 0 && w.online_paise > 0 ? 'Pay online' : 'To pay';
+  // New App parity (AKT-V2-P1-05): the delivery charge and the headline total are computed by the pure
+  // `checkoutDisplayPricing` helper — before a courier is chosen it shows no charge ("—") and a
+  // shipping-excluded total, so the panel never contradicts the "Select delivery option" pay button.
+  const pricing = checkoutDisplayPricing({
+    totals: t ?? null,
+    deliveryChosen,
+    wallet: w ?? null,
+    walletOn,
+    useWalletToggle: useWallet,
+    fallbackGrandPaise: cart?.totals.grand_paise,
+  });
+  const payOnline = pricing.totalPaise / 100;
+  const payLabel = pricing.label;
   // AKT-H2UI: the wallet row's three states (New App ReviewScreen): restoring → the amount is protected;
   // applied/held → "Applied to this order" (never a bare "₹0 available" while money is held); else the
   // spendable balance. The row shows whenever there is a balance, an applied/held amount, or a restore
@@ -881,14 +891,14 @@ export default function CheckoutPage() {
                 </>
               )}
               {prices && t && t.discount_paise > 0 && <PriceRow label={summary?.coupon?.code ? `Coupon discount (${summary.coupon.code})` : 'Coupon discount'} value={`− ${inr(t.discount_paise / 100)}`} good />}
-              {prices && <PriceRow label="Delivery charge" value={t ? (t.shipping_paise === 0 ? 'Free' : inr(t.shipping_paise / 100)) : '—'} muted />}
-              {prices && useWallet && w && w.applied_paise > 0 && <PriceRow label="Paid from wallet" value={`− ${inr(w.applied_paise / 100)}`} good />}
+              {prices && <PriceRow label="Delivery charge" value={pricing.deliveryChargePaise === null ? '—' : pricing.deliveryChargePaise === 0 ? 'Free' : inr(pricing.deliveryChargePaise / 100)} muted />}
+              {prices && pricing.showWalletApplied && w && <PriceRow label="Paid from wallet" value={`− ${inr(w.applied_paise / 100)}`} good />}
             </dl>
             {prices && <div className="my-3 h-px bg-surface-border" />}
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-sm font-bold text-ink">{payLabel === 'Pay online' ? 'Pay online now' : 'Total amount'}</div>
-                <div className="text-[11.5px] text-ink-muted">Confirmed by AKT before payment</div>
+                <div className="text-[11.5px] text-ink-muted">{!deliveryChosen ? 'Delivery charge is added once you choose a courier' : 'Confirmed by AKT before payment'}</div>
               </div>
               <div className="text-lg font-bold tabular-nums text-ink">{inr(payOnline)}</div>
             </div>
@@ -955,8 +965,8 @@ export default function CheckoutPage() {
             <PriceRow label="Taxable value" value={inr(Math.max(0, t.subtotal_paise - t.tax_paise) / 100)} muted />
             <PriceRow label={`GST${t.subtotal_paise - t.tax_paise > 0 ? ` (${Math.round((t.tax_paise / (t.subtotal_paise - t.tax_paise)) * 100)}%)` : ''}`} value={inr((t.tax_paise ?? 0) / 100)} muted />
             {t.discount_paise > 0 && <PriceRow label={summary?.coupon?.code ? `Coupon discount (${summary.coupon.code})` : 'Coupon discount'} value={`− ${inr(t.discount_paise / 100)}`} good />}
-            <PriceRow label="Delivery charges" value={t.shipping_paise === 0 ? 'Free' : inr(t.shipping_paise / 100)} muted />
-            {useWallet && w && w.applied_paise > 0 && <PriceRow label="Paid from wallet" value={`− ${inr(w.applied_paise / 100)}`} good />}
+            <PriceRow label="Delivery charges" value={pricing.deliveryChargePaise === null ? '—' : pricing.deliveryChargePaise === 0 ? 'Free' : inr(pricing.deliveryChargePaise / 100)} muted />
+            {pricing.showWalletApplied && w && <PriceRow label="Paid from wallet" value={`− ${inr(w.applied_paise / 100)}`} good />}
           </>
         )}
         {cart && cart.total_weight > 0 && <PriceRow label="Total weight" value={`${cart.total_weight.toFixed(2)} kg`} muted />}
@@ -965,7 +975,7 @@ export default function CheckoutPage() {
       <div className="mb-3 flex items-center justify-between rounded-xl bg-brand/[0.06] px-3 py-3">
         <div>
           <div className="text-sm font-bold text-ink">{payLabel === 'Pay online' ? 'Pay online now' : 'Total amount'}</div>
-          <div className="text-[11.5px] text-ink-muted">Confirmed by AKT before payment</div>
+          <div className="text-[11.5px] text-ink-muted">{!deliveryChosen ? 'Delivery charge is added once you choose a courier' : 'Confirmed by AKT before payment'}</div>
         </div>
         <div className="text-xl font-bold tabular-nums text-ink">{inr(payOnline)}</div>
       </div>
