@@ -247,6 +247,24 @@ describe('GET /api/checkout/summary', () => {
     expect(s.wallet.enabled).toBe(true);
   });
 
+  it('AKT-H2UI: an outstanding same-basket order surfaces held_paise + outstanding (the wallet hold)', async () => {
+    await placePOST(postReq('/api/checkout/place', { ...base, use_wallet: true })); // committed = 599
+    const s = (await (await summaryGET(getReq('/api/checkout/summary?address_id=5&use_wallet=0'))).json()).data;
+    // The money is HELD against the in-progress order — surfaced distinctly so the UI never shows a
+    // bare, misleading "₹0 available".
+    expect(s.wallet.outstanding).toBe(true);
+    expect(s.wallet.held_paise).toBe(59900);
+    expect(s.wallet.held_paise).toBe(s.wallet.applied_paise); // held == what is applied to that order
+  });
+
+  it('AKT-H2UI: with no outstanding order the wallet is not held (held_paise 0, outstanding false)', async () => {
+    const s = (await (await summaryGET(getReq('/api/checkout/summary?address_id=5&use_wallet=1'))).json()).data;
+    expect(s.wallet.outstanding).toBe(false);
+    expect(s.wallet.held_paise).toBe(0);
+    // a live (not held) wallet selection still applies normally against the balance
+    expect(s.wallet.applied_paise).toBe(20000); // min(walletBalance 200, grand)
+  });
+
   it('empty cart / missing address / out-of-stock / below-MOV each gate readiness', async () => {
     m.cartGet.mockResolvedValue({ items: [], unavailable: [], cart_hash: 'H1' });
     let s = (await (await summaryGET(getReq('/api/checkout/summary?address_id=5'))).json()).data;

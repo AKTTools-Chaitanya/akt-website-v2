@@ -98,6 +98,12 @@ export function ProcessingScreen({ ctx, onRecheck, rechecking, onContinue }: { c
           </>
         )}
       </div>
+      {/* AKT-H2UI wallet-safe assurance (New App StatusScreen verbatim): the hold is backend-owned and
+          is released only on a confirmed terminal/expiry — never merely because the customer left. */}
+      <div className="mt-3 flex w-full items-start gap-2 rounded-xl border border-success/25 bg-success/[0.06] p-3 text-left text-[12.5px] text-ink-soft">
+        <svg className="mt-0.5 h-4 w-4 shrink-0 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V6l7-3Z" /><path d="M9 12l2 2 4-4" /></svg>
+        <span><span className="font-medium text-ink">Your wallet money is safe.</span> Any wallet amount reserved for this order will be released if the payment doesn’t complete.</span>
+      </div>
       {resumable && (
         <button onClick={onContinue} className="mt-5 w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98]">Continue payment {inr(ctx.amount)}</button>
       )}

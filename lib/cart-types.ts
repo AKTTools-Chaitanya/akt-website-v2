@@ -76,7 +76,11 @@ export interface CheckoutSummary {
    *  re-prices server-side. Empty when there is no address yet or the pincode is unserviceable. */
   shipping_options: ShippingOption[];
   gst: { company: string; number: string; valid: boolean };
-  wallet: { available_paise: number; enabled: boolean; applied_paise: number; online_paise: number; combined_enabled: boolean };
+  /** `held_paise` is wallet money reserved against an in-progress (outstanding, non-terminal) order —
+   *  it is NOT spendable now but is safe and is released if that payment never completes. `outstanding`
+   *  is true when such an order exists for this basket. These let the UI distinguish "available" from
+   *  "held", so it never shows a bare, misleading "₹0 available" while money is held (New App AKT-H2UI). */
+  wallet: { available_paise: number; enabled: boolean; applied_paise: number; online_paise: number; combined_enabled: boolean; held_paise: number; outstanding: boolean };
   mov: { required_paise: number; met: boolean; shortfall_paise: number };
   totals: { subtotal_paise: number; discount_paise: number; shipping_paise: number; tax_paise: number; grand_paise: number };
   display: { subtotal: number; discount: number; shipping: number; tax: number; grand: number };

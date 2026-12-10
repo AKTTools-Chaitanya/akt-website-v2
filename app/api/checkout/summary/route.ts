@@ -80,6 +80,13 @@ export async function GET(req: NextRequest) {
       : null;
     const walletApplied = committed ?? (useWallet ? Math.min(totals.walletBalance, grand) : 0);
     const payable = Math.max(0, grand - walletApplied);
+    // AKT-H2UI (New-App wallet-hold UX): `committed` is wallet money HELD against an outstanding,
+    // non-terminal order (a resumed same-basket checkout). Surfaced distinctly as `held_paise` so the
+    // UI can say "held, safe" instead of a bare "₹0 available" when the live balance reads 0 BECAUSE it
+    // is held. The backend remains the sole authority on the HOLD/SETTLED/RELEASED lifecycle; this only
+    // describes the current hold, it never creates or releases one.
+    const outstanding = committed !== null;
+    const held = committed ?? 0;
 
     const reasons: string[] = [];
     if (!address) reasons.push('no_address');
@@ -110,6 +117,8 @@ export async function GET(req: NextRequest) {
         applied_paise: toPaise(walletApplied),
         online_paise: toPaise(payable),
         combined_enabled: walletApplied > 0 && walletApplied < grand,
+        held_paise: toPaise(held),
+        outstanding,
       },
       mov: totals.minimumOrder
         ? { required_paise: toPaise(totals.minimumOrder.value), met: totals.minimumOrder.met, shortfall_paise: toPaise(totals.minimumOrder.shortfall) }

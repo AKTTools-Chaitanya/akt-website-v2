@@ -95,6 +95,10 @@ export default function CheckoutPage() {
   const [placeErr, setPlaceErr] = useState('');
   const [pay, setPay] = useState<PayState | null>(null);
   const [rechecking, setRechecking] = useState(false);
+  // AKT-H2UI: true while a drop/reconcile is resolving a wallet hold — mirrors the New App's
+  // `walletRestoring`. It drives the "Checking your payment — your amount is protected" wallet caption
+  // and disables the wallet toggle, so the customer never sees a raw ₹0 or toggles mid-reconcile.
+  const [walletRestoring, setWalletRestoring] = useState(false);
   const aliveRef = useRef(true);
   const payAbortRef = useRef<AbortController | null>(null);
   const recheckBusyRef = useRef(false);
@@ -342,12 +346,14 @@ export default function CheckoutPage() {
     const guard = dropGuardRef.current;
     if (!guard.shouldFire(orderId)) return;
     guard.begin(orderId);
+    setWalletRestoring(true); // New App parity: the wallet shows "protected / being checked" meanwhile
     try {
       const r = await postDropped(orderId, status);
       guard.settle(orderId, r);
       if (r.released) await loadSummary(); // restored wallet money becomes visible immediately
     } finally {
       guard.end(orderId);
+      if (aliveRef.current) setWalletRestoring(false);
     }
   }, [loadSummary]);
 
@@ -564,14 +570,33 @@ export default function CheckoutPage() {
   const savingsPaise = cart?.totals.savings_paise ?? 0;
   // Pay bar amount: when the wallet covers part of the order, the customer pays the online remainder;
   // otherwise the full grand total. Every figure here is the server's (summary.wallet / totals).
-  const payOnline = useWallet && w && w.online_paise > 0 ? w.online_paise / 100 : grand;
-  const payLabel = useWallet && w && w.applied_paise > 0 && w.online_paise > 0 ? 'Pay online' : 'To pay';
+  // `walletOn` keys off the SERVER's applied amount too, so a RESUMED order whose wallet was committed
+  // (committed > 0) reads as "on" even if the live toggle is off — the money is already allocated.
+  const walletOn = useWallet || (w?.applied_paise ?? 0) > 0;
+  const payOnline = walletOn && w && w.online_paise > 0 ? w.online_paise / 100 : grand;
+  const payLabel = walletOn && w && w.applied_paise > 0 && w.online_paise > 0 ? 'Pay online' : 'To pay';
+  // AKT-H2UI: the wallet row's three states (New App ReviewScreen): restoring → the amount is protected;
+  // applied/held → "Applied to this order" (never a bare "₹0 available" while money is held); else the
+  // spendable balance. The row shows whenever there is a balance, an applied/held amount, or a restore
+  // in flight — otherwise it is hidden (New App: a zero balance with no allocation hides the option).
+  const walletApplied = w ? w.applied_paise / 100 : 0;
+  const walletHeld = w ? w.held_paise / 100 : 0;
+  const showWalletRow = !!w && (w.available_paise > 0 || w.applied_paise > 0 || w.held_paise > 0 || walletRestoring);
+  const walletCaption = walletRestoring
+    ? 'Checking your payment — your amount is protected'
+    : walletApplied > 0
+      ? (w!.outstanding ? 'Applied to this order · safe, released if the payment doesn’t complete' : 'Applied to this order')
+      : walletHeld > 0
+        ? `${inr(walletHeld)} held for this order — safe, released if the payment doesn’t complete`
+        : `${inr((w?.available_paise ?? 0) / 100)} available${walletOn && walletApplied === 0 && w && !w.combined_enabled ? ' · usable only when it covers the full order' : ''}`;
   const canPay = !!summary?.ready && !placing && deliveryChosen;
   // The pay affordance names the one missing step, the way the New App's pay button reads
   // "Select delivery option" until a courier is chosen.
   const needsDelivery = !!summary?.ready && !deliveryChosen;
   const blockerNote = needsDelivery ? 'Select a delivery option' : summary && !summary.ready ? (REASON[summary.reasons[0]] ?? '') : '';
-  const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : 'Place order';
+  // New App parity: an outstanding same-basket order resumes rather than places anew, so the button
+  // reads "Continue payment" (the backend answers the re-used ref with the existing order + session).
+  const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : (w?.outstanding ? 'Continue payment' : 'Place order');
   // AKT-CKDELIVCTA: "Select delivery option" is enabled and OPENS the list — choosing a courier spends
   // no money, places no order and cannot fail, so the control never refuses the tap. Gated on there
   // being options to open (needsDelivery already implies deliveryOptions.length > 0). Once a courier is
@@ -584,19 +609,16 @@ export default function CheckoutPage() {
   // the desktop inline pay card (New App AKT-WALLETBAR: the last money decision, beside the amount).
   const payExtras = (
     <>
-      {w && (w.available_paise > 0 || w.applied_paise > 0) && (
-        <label className="mb-2 flex cursor-pointer items-center gap-3 rounded-xl border border-surface-border bg-surface px-3 py-2.5">
-          <span className={`flex h-7 w-7 items-center justify-center rounded-full ${useWallet ? 'bg-success/15 text-success' : 'bg-surface-strong text-ink-muted'}`}><WalletIcon /></span>
+      {showWalletRow && (
+        <label className={`mb-2 flex items-center gap-3 rounded-xl border border-surface-border bg-surface px-3 py-2.5 ${walletRestoring ? 'cursor-default opacity-90' : 'cursor-pointer'}`}>
+          <span className={`flex h-7 w-7 items-center justify-center rounded-full ${walletOn || walletHeld > 0 ? 'bg-success/15 text-success' : 'bg-surface-strong text-ink-muted'}`}><WalletIcon /></span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-semibold text-ink">{useWallet && w.applied_paise > 0 ? `${inr(w.applied_paise / 100)} from wallet` : 'Use wallet balance'}</span>
-            <span className={`block text-[11.5px] ${useWallet ? 'text-success' : 'text-ink-muted'}`}>
-              {useWallet && w.applied_paise > 0
-                ? (w.online_paise > 0 ? `${inr(w.online_paise / 100)} to pay online` : 'Covers the full order')
-                : `${inr(w.available_paise / 100)} available`}
-              {useWallet && w.applied_paise === 0 && !w.combined_enabled ? ' · usable only when it covers the full order' : ''}
-            </span>
+            <span className="block text-[13px] font-semibold text-ink">{walletOn && walletApplied > 0 ? `${inr(walletApplied)} from wallet` : 'Use wallet balance'}</span>
+            <span className={`block text-[11.5px] ${walletRestoring ? 'text-ink-muted' : walletOn || walletHeld > 0 ? 'text-success' : 'text-ink-muted'}`}>{walletCaption}</span>
           </span>
-          <input type="checkbox" role="switch" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} aria-label="Use wallet balance" className="h-5 w-5 accent-brand" />
+          {/* The toggle is disabled while a hold is being resolved (New App: disabled={walletRestoring}),
+              so the customer can't flip the wallet mid-reconcile. The money stays safe either way. */}
+          <input type="checkbox" role="switch" checked={walletOn} disabled={walletRestoring} onChange={(e) => setUseWallet(e.target.checked)} aria-label="Use wallet balance" className="h-5 w-5 accent-brand disabled:opacity-50" />
         </label>
       )}
       <div className="mb-2 flex items-center gap-2 text-[11.5px] text-ink-muted">
