@@ -24,3 +24,9 @@ coverage/
 * 2.tsx
 * 2.md
 * 2.mjs
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/

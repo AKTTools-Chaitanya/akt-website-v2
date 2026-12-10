@@ -158,7 +158,45 @@ authenticated (cart/orders/checkout-sandbox) contract tests are in `test/e2e/REA
 **Status:** offline BFF contract ✅ covered; live-staging harness ✅ written + gated, ⏳ not yet executed
 against staging (needs a staging host + the read-only token command).
 
-## 6. Phase C (Playwright) — PENDING
+## 6. Phase C — Playwright browser regression (DONE, hermetic + gated staging)
+
+A Playwright project drives a real Chromium (bundled, no system-Chrome channel) against `next dev`, in
+**desktop (1280×800)** and **mobile (375×812)** projects. Two modes:
+
+**Hermetic (default — runs anywhere, no backend/credentials).** The dev server's `API_BASE_URL` points
+at a dead port, so backend fetches fail fast and the app degrades to an empty catalogue by design; the
+browser-only dimensions are therefore deterministic:
+
+| Spec | Dimension asserted |
+|---|---|
+| `smoke.spec.ts` | homepage SSRs a titled shell; no horizontal overflow |
+| `regression.spec.ts` → SSR+SEO | branded title, `<meta description>`, `html lang=en`, JSON-LD present, `main` landmark |
+| → Hydration | no hydration-mismatch console error and no uncaught exception after hydrate |
+| → Responsive | **no horizontal overflow** at `/`, `/cart`, `/categories` (run under *both* viewports) |
+| → Consent | the cookie dialog appears on a first visit; **Decline persists across reload** (privacy-preserving) |
+| → Navigation | cart↔home via the router; **Back** restores the previous URL |
+| → Not found | an unknown route returns a real **404** shell, not a crash |
+
+**Result (hermetic):** **22 passed + 4 skipped** across desktop + mobile [RUN] (after fixing the hydration
+test to wait on `load`+settle rather than `networkidle`, which never idles under Next dev's HMR socket).
+
+**Staging (data-dependent — gated).** `staging-flows.spec.ts` is **skipped** unless
+`AKT_PW_STAGING=1` + `API_BASE_URL` point at staging: cart persistence across reload, and the
+payment-return / visibility-return behaviour (checkout steps Cashfree-sandbox only). **Not executed in
+this environment** (no staging backend). Run doc in `test/browser/README.md`.
+
+**Status:** hermetic browser regression ✅ passing; data-dependent flows ✅ written + gated, ⏳ not yet
+run against staging.
+
+## 7bis. Phase status summary
+
+| Phase | State |
+|---|---|
+| A — reusable contract ports | ✅ complete (3 ported incl. a defect fix; rest A-covered/N/A/reclassified) |
+| B — component tests | ✅ complete (9/9 priority areas, 51 jsdom tests) |
+| C — Playwright browser | ✅ hermetic passing; staging flows gated/not-run |
+| D — payment parity | 🟡 inventory + invariant map done; logic strong in V2; originals not executed here |
+| E — HTTP contract | ✅ offline covered; live-staging harness gated/not-run |
 - **C:** Playwright for the browser-adapt payment rows + SSR/hydration, refresh/restore, back/forward, multi-tab, visibility-return, responsive 320–1920.
 - **E:** node-HTTP contract suite (env-gated) mirroring New App `test/e2e/*`, hitting the AKT staging backend **and** V2's `app/api/**` BFF (form-encoded body, raw token, cookie identity, server-authoritative totals, idempotency).
 
