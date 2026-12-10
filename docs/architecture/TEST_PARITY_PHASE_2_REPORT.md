@@ -130,7 +130,35 @@ behaviour to assert yet.
 **Phase B is complete** for the 9 priority component areas (51 dom tests). Deeper flows that need a live
 DOM across navigations (SSR/hydration, refresh/restore, visibility-return) are Phase C (Playwright).
 
-## 5–6. Phases C (Playwright), E (HTTP contract) — PENDING
+## 5. Phase E — HTTP/API BFF contract (DONE, two layers)
+
+**Layer 1 — offline wire contract (already A-covered).** V2's BFF request shaping is thoroughly
+asserted by the existing node suite: every `*-api.test.ts` captures the fetch call and checks the exact
+contract — **POST + `application/x-www-form-urlencoded`** body (via `URLSearchParams`), the **RAW token
+in `Authorization` with NO `Bearer`** (`auth-api`, `addresses-api`, `checkout-api`, `account-deletion-api`),
+auth-false endpoints carry no token, and `routes.test.ts` covers the handler contracts (place/status/
+summary/coupon incl. the F1–F4 money invariants, identity gating, 401/403). Nothing to add here — adding
+more would duplicate.
+
+**Layer 2 — live-staging contract (the gap, now built).** V2 had no equivalent of the New App's
+`test/e2e/*.staging.e2e.test.ts`. Added a gated `e2e` vitest project + `test/e2e/`:
+
+| File | Adapter under test | Contract asserted |
+|---|---|---|
+| `home.staging.e2e.test.ts` | `lib/home.ts getHomeView` | normalized sections; product rails are server-priced + linkable; **no personalised leak**; hero links internally |
+| `catalog.staging.e2e.test.ts` | `lib/api.ts getProducts`/`getProductBySlug` | listing returns server-priced linkable items; slug **round-trips** to the same product |
+
+These drive the **same adapters the SSR/route layer uses** against the shared staging react-api, so
+they prove V2 and the New App read the shared contract identically. They **self-gate on `AKT_E2E=1`**
+(`describe.skip` otherwise) — in a normal run they are discovered but **skipped** (4 skipped), exactly
+as the New App's own e2e are skipped in CI. **Not executed in this environment** (no staging creds and
+the default host is not confirmed-safe to hit from here); run doc + the token-command pattern for future
+authenticated (cart/orders/checkout-sandbox) contract tests are in `test/e2e/README.md`.
+
+**Status:** offline BFF contract ✅ covered; live-staging harness ✅ written + gated, ⏳ not yet executed
+against staging (needs a staging host + the read-only token command).
+
+## 6. Phase C (Playwright) — PENDING
 - **C:** Playwright for the browser-adapt payment rows + SSR/hydration, refresh/restore, back/forward, multi-tab, visibility-return, responsive 320–1920.
 - **E:** node-HTTP contract suite (env-gated) mirroring New App `test/e2e/*`, hitting the AKT staging backend **and** V2's `app/api/**` BFF (form-encoded body, raw token, cookie identity, server-authoritative totals, idempotency).
 
@@ -141,7 +169,8 @@ DOM across navigations (SSR/hydration, refresh/restore, visibility-return) are P
 | `vitest run` (post Phase-A step 1) | 571 pass / 54 files [RUN] |
 | `vitest run` (reusable contracts complete) | 577 pass / 55 files [RUN] |
 | `vitest run` (Phase B in progress) | 610 pass / 61 files (577 node + 33 dom) [RUN] |
-| `vitest run` (Phase B complete — 9 areas) | **628 pass / 64 files** (577 node + 51 dom) [RUN] |
+| `vitest run` (Phase B complete — 9 areas) | 628 pass / 64 files (577 node + 51 dom) [RUN] |
+| `vitest run` (Phase E e2e harness added) | **628 pass + 4 skipped / 66 files** (gated e2e skip without AKT_E2E) [RUN] |
 | `tsc --noEmit` | clean [RUN] |
 | `next build` | ✓ (from baseline; re-run before final) |
 

@@ -28,4 +28,17 @@ export default defineWorkspace([
       setupFiles: ['./test/vitest.setup.dom.ts'],
     },
   },
+  {
+    // Live-staging HTTP contract suite (Phase E). Every file self-gates on AKT_E2E=1 via describe.skip,
+    // so in a normal run these are DISCOVERED but SKIPPED (no network). Run them against staging with:
+    //   API_BASE_URL=https://<staging-host> AKT_E2E=1 npx vitest run --project e2e
+    extends: './vitest.config.ts',
+    test: {
+      name: 'e2e',
+      environment: 'node',
+      include: ['test/e2e/**/*.e2e.test.ts'],
+      exclude: ['**/node_modules/**', '**/.next/**'],
+      testTimeout: 60_000,
+    },
+  },
 ]);
