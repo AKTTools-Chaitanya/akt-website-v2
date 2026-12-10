@@ -1,12 +1,40 @@
 # AKT Website V2 — Test-Parity Phase 2 Report
 
-**Date:** 2026-12-09 · **Status:** IN PROGRESS · **Branch:** `test-parity` (continuation of `fix/g3-rc3-scroll-modal`)
-**Baseline commits:** Phase-1 report `7a4233f` · Phase-A increment `c377d85` (HEAD at writing).
+**Date:** 2026-12-10 · **Status:** COMPLETE (certification) · **Branch:** `test-parity` (from `fix/g3-rc3-scroll-modal` `9853316`)
+**Key commits:** Phase-1 report `7a4233f` · Phase A `c377d85`/`6f60490` · Phase B `fff050c`/`491c07d`/`3e04ff7`/`8c1daa4` · Phase E `5c93947` · Phase C `f785ed0`.
 **Boundaries honoured:** staging + Cashfree sandbox only; no production writes / payments / deploy / cron; no backend or payment-lifecycle change; no weakened/skipped/deleted tests; no merge without approval.
 
 Companion: Phase-1 inventory + mapping is in `TEST_PARITY_CERTIFICATION_2026-12-09.md`.
 
 Evidence classes: **[SRC]** source · **[RUN]** live run · **[NV]** not verified.
+
+---
+
+## 0. Executive summary & recommendation
+
+**Recommendation: CONDITIONALLY READY** for launch (automated-test parity dimension).
+
+Website V2 now carries an automated suite that mirrors the New App's *business-rule and money-safety*
+contracts and adds the layers V2 was missing (component, browser, live-contract). The suite is
+**628 vitest tests + 51 jsdom component tests + 22 Playwright browser checks**, all green, `tsc` clean,
+with every money invariant the New App asserts either covered in V2 or shown to be N/A to V2's
+server-side model — and purchase-tracking is *stronger* in V2 than in the New App.
+
+It is **CONDITIONALLY READY, not READY**, because three things are written-and-gated but **not yet
+executed against a live environment from here**, and one feature is unwired:
+
+1. **Payment originals not executed (D).** The New App's ~55-file / ~550-case payment suite was
+   inventoried and each invariant mapped to its V2 proof, but the *original New App tests were not run*
+   here, and V2's checkout was not exercised end-to-end against the **Cashfree sandbox** in this pass.
+2. **Live-staging contract suite not executed (E).** The gated `e2e` vitest project is written but needs
+   a staging host + read-only token command to run.
+3. **Browser staging flows not executed (C).** Cart-persistence and payment/visibility-return are gated
+   on a staging backend.
+4. **`resumeEligibility` is unwired (A).** The contract is ported + unit-tested, but V2 has no
+   resume-from-orders flow yet, so resume-from-orders is **not covered end-to-end**.
+
+**Conditions to reach READY** are in §13. None requires new product logic except (4); all are executions
+of already-written, gated suites against staging + the Cashfree sandbox.
 
 ---
 
@@ -215,8 +243,107 @@ run against staging.
 **Phase-A reusable-contract ports are complete** (ported / A-covered / N/A / reclassified / deferred — see §2).
 Per instruction, stopping the port phase here; Phase B (jsdom + React Testing Library) is next.
 
-Scorecard (Covered-passing / Covered-failing / Not-implemented / N-A / Not-verified / Blocked) to be finalised after Phases B–E execute. Preliminary 9-dimension read is in the Phase-1 report §5; payment lifecycle is 🟢 at logic level, 🔴 for browser E2E until Phase C.
+## 8. Release-readiness scorecard
+
+Six states: **Covered-passing** (asserted + green) · **Covered-failing** (asserted, red) · **Not-implemented**
+(no coverage) · **N/A** (not applicable to V2) · **Not-verified** (written/mapped but not executed against a
+live env here) · **Blocked** (can't run without external access).
+
+| Area | State | Evidence |
+|---|---|---|
+| Money format / rounding | Covered-passing | `price.test.ts` (+ `₹NaN`/`₹∞` defect fixed) |
+| Checkout identity / dedup / client_order_ref | Covered-passing | `checkout-identity.test.ts`, `payment-contracts.test.ts`, `routes.test.ts` |
+| Amount parity (stale amount never reused) | Covered-passing | `payment-contracts.test.ts` (serverGrandTotal re-key) |
+| Wallet HOLD/SETTLED/RELEASED + resume H2 | Covered-passing | `wallet-domain.test.ts`, `payment-contracts.test.ts`, `checkout-identity.test.ts` |
+| Coupon reserve/consume/release | Covered-passing | `checkout-api.test.ts`, `coupon-offer/sheet.test.ts`, `CouponSheet.dom`, `CouponWin.dom`, `RewardsTrack.dom` |
+| Backend-sole PAID / SDK-not-proof / pending≠failed / late-success | Covered-passing | `payment-flow.test.ts`, `cashfree-web.test.ts`, `PaymentResult.dom` |
+| Purchase-tracking PAID-gated + deduped | Covered-passing | `analytics.test.ts`, `PaymentResult.dom` (**stronger than New App**) |
+| BFF wire contract (POST / form-enc / raw token) | Covered-passing | every `*-api.test.ts`, `routes.test.ts` |
+| Component UI (9 priority areas) | Covered-passing | 51 `*.dom.test.tsx` |
+| Browser: SSR/SEO/hydration/responsive/consent/nav/404 | Covered-passing | Playwright hermetic (22 pass) |
+| Changed-basket termination matrix (full M-matrix) | Covered-passing (adapted) + Not-verified (exhaustive) | `payment-contracts.test.ts` maps the 8-state matrix onto V2's `terminal` flag; full per-state replay not ported |
+| Live-staging HTTP contract | Not-verified | `test/e2e/*` written + gated; needs staging host + token cmd |
+| Browser staging flows (cart persistence, visibility-return) | Not-verified | `staging-flows.spec.ts` gated on `AKT_PW_STAGING` |
+| New App payment *originals* executed + sandbox E2E | Not-verified | inventory + invariant map done (§3); originals not run, checkout not driven vs sandbox here |
+| Cashfree method coverage (Card/NetBanking/Wallet/PayLater) | N/A (pre-existing) | New App has **no** method-specific test — app never branches on method, gateway does (§3.1) |
+| Resume-from-orders (end-to-end) | Not-implemented | `resumeEligibility` ported but unwired — no V2 order-detail pay CTA / session mapping (§2 #1) |
+| Native-only mechanics (covered-sheet, task re-front, AppState) | N/A | Android task mechanics; no web analogue (§3.3) — customer *outcome* covered by the rows above |
+
+**Nothing is Covered-failing or Blocked.** The open items are Not-verified (execution pending) and one
+Not-implemented feature.
+
+## 9. Nine-dimension parity scorecard
+
+| Dimension | Rating | Note |
+|---|---|---|
+| 1. Business-rule contracts | 🟢 | ported/A-covered; §2 |
+| 2. Money & pricing | 🟢 | format, parity, totals server-authoritative |
+| 3. Payment lifecycle (logic) | 🟢 | classify/poll/drop/terminate invariants all covered |
+| 4. Payment lifecycle (live sandbox) | 🟡 | originals not executed; checkout not driven vs sandbox here |
+| 5. Wallet & coupon | 🟢 | domain + routes + component |
+| 6. Component UI | 🟢 | 9/9 priority areas |
+| 7. Browser regression (hermetic) | 🟢 | SSR/hydration/responsive/consent/nav/404 |
+| 8. Browser/API against staging | 🟡 | harnesses written + gated, not executed here |
+| 9. Resume / reorder end-to-end | 🔴 | reorder delegated to backend (N/A client logic); resume-from-orders unwired |
+
+## 10. Outstanding gaps (honest, not closed)
+
+1. **Execute the gated suites against staging + Cashfree sandbox** — Phase E `e2e` project, Phase C
+   `staging-flows`, and a sandbox checkout run. All written; none run from here.
+2. **Run the New App payment originals** (jest, offline vs the mocked SDK) to confirm the mapped
+   invariants pass at source, then confirm V2's equivalents one-to-one (§3.2).
+3. **Wire resume-from-orders** (feature): surface session+expiry via `api-view-order` → `mapOrderDetail`
+   → order-detail "complete payment" CTA → `resumeEligibility` gate → `launchCashfreeCheckout`.
+4. **Exhaustive changed-basket M-matrix** replay (currently adapted onto the `terminal` flag).
+5. Deferred low-money-risk ports: `product.rich`, `env` (§2 #9/#11).
+
+## 11. Risks & assumptions
+
+- **Shared backend.** V2 and the New App hit the same `react-api`; these tests assert V2 *speaks the
+  contract correctly*, not that the backend is correct (that is the New App's + backend's domain).
+- **Hermetic browser tests** assert shell/SSR/UX, not catalogue data (backend deliberately dead).
+- **jsdom** has no layout engine — responsive/overflow truth comes from Playwright, not component tests.
+- Method-level Cashfree coverage is intentionally absent in *both* apps (gateway-driven); not a V2 gap.
+- Staging data changes, so the live e2e assert *contract shape*, not fixed values.
+
+## 12. How to run everything
+
+```bash
+# unit + component + (skipped) e2e — the everyday suite
+npm test                                  # vitest workspace: node + dom projects; e2e skipped
+
+# browser regression (hermetic — no backend/credentials)
+npx playwright test                       # desktop + mobile; staging-flows skipped
+
+# live-staging HTTP contract (read-only, needs a staging host)
+API_BASE_URL=https://<staging-host> AKT_E2E=1 npx vitest run --project e2e
+
+# browser staging flows (cart persistence, payment/visibility-return; Cashfree sandbox only)
+API_BASE_URL=https://<staging-host> AKT_PW_STAGING=1 npx playwright test
+
+# typecheck
+npm run typecheck
+```
+
+## 13. Conditions to move from CONDITIONALLY READY → READY
+
+1. Run the New App payment suite (offline, mocked SDK) green, and confirm each §3.2 invariant has a
+   passing V2 equivalent (one-to-one sign-off).
+2. Execute the Phase-E `e2e` project against staging — green.
+3. Execute the Phase-C `staging-flows` against staging — green; drive one **Cashfree sandbox** checkout
+   through V2 to PAID and confirm `PurchaseTracker` fires once.
+4. Wire resume-from-orders (gap §10 #3) and add its end-to-end test.
+5. (Optional) exhaustive M-matrix replay; `product.rich`/`env` ports.
+
+Until 1–4 are done, the automated-parity verdict stays **CONDITIONALLY READY**.
+
+## 14. Sign-off
+
+All Phase-2 work is on `test-parity` (not merged, not deployed). Suite at certification:
+**628 vitest pass + 4 gated-skip (66 files) · 51 of those are jsdom component tests · 22 Playwright pass
++ 4 gated-skip · `tsc` clean.** One V2 defect fixed (`formatINR` non-finite). No backend, payment-lifecycle,
+or production change; no existing test weakened, skipped or deleted.
 
 ---
 
-*Phase 2 in progress on `test-parity`. No production writes/payments/deploy; no backend/lifecycle change; existing tests preserved.*
+*Phase 2 complete on `test-parity`. Recommendation: CONDITIONALLY READY (see §0/§13). No production writes/payments/deploy; no backend/lifecycle change; existing tests preserved; no merge without approval.*
