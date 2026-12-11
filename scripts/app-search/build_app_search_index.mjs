@@ -103,7 +103,7 @@ const toDoc = (p) => {
   return {
     id: String(p.pro_id), name: clean(p.pro_name), slug: clean(p.pro_url), sku: clean(p.sku), tags: clean(p.tags).slice(0, 2000),
     brand_id: num(p.brand_id), brand: clean(p.brand_name), cat_id: num(p.cat_id), cat: clean(p.cat_name),
-    scat_id: num(p.scat_id), scat: clean(p.scat_name), sscat: clean(p.sscat_name),
+    scat_id: num(p.scat_id), scat: clean(p.scat_name), sscat_id: num(p.sscat_id), sscat: clean(p.sscat_name),
     stock_note: clean(p.stock_message) || '',
     image: clean(String(p.pro_image ?? '').split(',')[0]),
     price, mrp: mrp > price ? mrp : 0, discount_pct: mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0,
@@ -161,7 +161,7 @@ const terms = buildTerms(docs);
 console.log(`products ${docs.length} (out of stock ${docs.filter((d) => !d.in_stock).length}) · terms ${terms.length}`);
 if (ONLY === '' || ONLY === 'products') await replaceIndex(PRODUCTS_INDEX, 'id', {
   searchableAttributes: ['name', 'tags', 'sku', 'brand', 'scat', 'cat', 'sscat'],
-  filterableAttributes: ['brand', 'brand_id', 'cat', 'cat_id', 'scat', 'scat_id', 'in_stock', 'price', 'discount_pct'],
+  filterableAttributes: ['brand', 'brand_id', 'cat', 'cat_id', 'scat', 'scat_id', 'sscat_id', 'in_stock', 'price', 'discount_pct'],
   sortableAttributes: ['price', 'discount_pct', 'created_ts'],
   displayedAttributes: ['id', 'name', 'slug', 'image', 'price', 'mrp', 'discount_pct', 'in_stock', 'qty', 'min_order', 'jump', 'brand', 'cat', 'scat'],
   /* AKT-APPSEARCH 2026-10-04: the six Meilisearch defaults, then in-stock first and best-sellers
