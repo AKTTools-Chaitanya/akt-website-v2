@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { SetMobileTitle } from '@/lib/mobile-header';
 import type { Address } from '@/lib/addresses-api';
 import { addressErrors, isAddressReady, effectiveDefaultId, type AddressFields } from '@/lib/address-validation';
@@ -24,6 +25,7 @@ export default function AddressesPage() {
   const { openLogin } = useAuthModal();
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false); // a non-401 failure (5xx / offline) — must NOT read as "no addresses"
   const [guest, setGuest] = useState(false); // set from the authed endpoint's 401, never the stale cart mode
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY);
@@ -51,11 +53,23 @@ export default function AddressesPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const r = await fetch('/api/addresses', { cache: 'no-store' });
-    if (r.status === 401) { setGuest(true); setLoading(false); return; } // backend-authoritative guest signal
-    setGuest(false);
-    if (r.ok) { const j = await r.json(); setAddresses(j.data?.addresses ?? []); }
-    setLoading(false);
+    setLoadError(false);
+    // AKT-V2-P1-08: a 5xx or a network failure must NOT fall through to the empty state ("No saved
+    // addresses") — that tells a customer whose addresses merely failed to load that they have none, and
+    // invites them to re-enter addresses they already have. Only a 401 means guest; everything else is an
+    // error with a retry (New App AddressesScreen: error/offline branch before empty).
+    try {
+      const r = await fetch('/api/addresses', { cache: 'no-store' });
+      if (r.status === 401) { setGuest(true); setLoading(false); return; } // backend-authoritative guest signal
+      setGuest(false);
+      if (!r.ok) { setLoadError(true); setLoading(false); return; }
+      const j = await r.json();
+      setAddresses(j.data?.addresses ?? []);
+    } catch {
+      setLoadError(true); // offline / network error — absence of a result is a stall, not "no addresses"
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   // Trust the authed endpoint (401 → guest), not the cart's `mode`, which can freeze at 'guest' after a
@@ -64,6 +78,10 @@ export default function AddressesPage() {
     if (!ready) return;
     void load();
   }, [ready, mode, load]);
+
+  // A cross-document Back/Forward restores this page (addresses are PII) from bfcache without re-running
+  // mount effects; re-check the session on restore so a signed-out viewer can't be shown restored data.
+  useRevalidateOnRestore(() => { void load(); });
 
   function startAdd() {
     setForm(EMPTY); setErr(''); setShowErrors(false); setPin({ status: 'idle', state: '', cityLocked: false }); setEditing('new');
@@ -127,7 +145,8 @@ export default function AddressesPage() {
   }
 
   const showForm = editing !== null;
-  const showEmpty = !loading && !showForm && addresses.length === 0;
+  const showEmpty = !loading && !loadError && !showForm && addresses.length === 0;
+  const showError = !loading && loadError && !showForm && addresses.length === 0; // keep any already-loaded list visible
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-6 sm:py-8">
@@ -143,6 +162,16 @@ export default function AddressesPage() {
 
       {loading && (
         <div className="space-y-4">{[0, 1].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-surface-alt" />)}</div>
+      )}
+
+      {showError && (
+        <div className="rounded-2xl border border-surface-border bg-surface px-6 py-12 text-center">
+          <h2 className="text-lg font-semibold text-ink">Couldn’t load your addresses</h2>
+          <p className="mx-auto mt-1 max-w-xs text-sm text-ink-soft">Check your connection and try again — your saved addresses are safe.</p>
+          <button onClick={() => void load()} className="mt-6 inline-flex items-center gap-2 rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white hover:bg-brand-700">
+            Retry
+          </button>
+        </div>
       )}
 
       {showEmpty && (

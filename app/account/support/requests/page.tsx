@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { formatOrderDate } from '@/lib/order-format';
 import { statusTone, SUPPORT_TONE_CLASS, type SupportRequest } from '@/lib/support-domain';
 
@@ -41,6 +42,10 @@ export default function SupportRequestsPage() {
     if (!ready) return;
     void load();
   }, [ready, mode, load]);
+
+  // Re-check the session on a bfcache Back/Forward restore so a signed-out viewer can't be shown
+  // restored support tickets (AKT-V2-P1-09).
+  useRevalidateOnRestore(() => { void load(); });
 
   return (
     <div className="container-x py-8">

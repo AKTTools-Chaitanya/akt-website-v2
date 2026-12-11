@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useAuthModal } from '@/lib/auth-modal';
 import { useCart } from '@/lib/cart';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { formatINR } from '@/lib/price';
 import { launchCashfreeCheckout } from '@/lib/cashfree-web';
 import {
@@ -124,6 +125,11 @@ export function WalletScreen() {
     void loadFirstPage();
     return () => abortRef.current?.abort();
   }, [ready, mode, loadBalance, loadFirstPage]);
+
+  // The wallet balance + transaction history are financial data. A cross-document Back/Forward restores
+  // this screen from bfcache WITHOUT re-running the mount effect, so after a logout the frozen balance
+  // would stay on screen. Re-check on restore (AKT-V2-P1-09) — loadBalance/loadFirstPage re-gate on 401.
+  useRevalidateOnRestore(() => { setGuest(false); void loadBalance(); void loadFirstPage(); });
 
   /* --------------------------------- top-up --------------------------------- */
   const refreshAfterSettle = useCallback(() => {

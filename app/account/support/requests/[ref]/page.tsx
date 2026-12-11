@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { formatOrderDate } from '@/lib/order-format';
 import {
   statusTone, SUPPORT_TONE_CLASS, supportComposerMode, validateComposerMessage,
@@ -69,6 +70,10 @@ export default function SupportRequestDetailPage() {
     if (!ready) return;
     void load();
   }, [ready, cartMode, load]);
+
+  // Re-check the session on a bfcache Back/Forward restore so a signed-out viewer can't be shown a
+  // restored support conversation (AKT-V2-P1-09).
+  useRevalidateOnRestore(() => { void load(); });
 
   const send = useCallback(async () => {
     if (!req) return;

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuthModal } from '@/lib/auth-modal';
 import { useCart } from '@/lib/cart';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { ProductGrid } from '@/components/ProductGrid';
 import type { Product } from '@/lib/types';
 
@@ -42,6 +43,10 @@ export default function BuyAgainAllPage() {
     if (!ready) return;
     void load();
   }, [ready, mode, load]);
+
+  // Purchase history is authed data; re-check on a bfcache Back/Forward restore so a signed-out viewer
+  // can't be shown it (AKT-V2-P1-09, matching orders/account/delete).
+  useRevalidateOnRestore(() => { void load(); });
 
   return (
     <div className="container-x py-8">

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuthModal } from '@/lib/auth-modal';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { SetMobileTitle } from '@/lib/mobile-header';
 import { OrderDetailView } from '@/components/account/OrderDetailView';
 import type { OrderDetail } from '@/lib/orders-api';
@@ -37,6 +38,9 @@ export default function OrderDetailPage({ params }: { params: { id: string } }) 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Order detail is authed data; re-check on a bfcache Back/Forward restore (AKT-V2-P1-09).
+  useRevalidateOnRestore(() => { void load(); });
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">

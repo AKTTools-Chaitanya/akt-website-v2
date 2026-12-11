@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
+import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { formatINR } from '@/lib/price';
 import type { OrderSummary } from '@/lib/orders-api';
 import {
@@ -70,6 +71,10 @@ export default function NewSupportPage() {
     if (!ready) return;
     void loadData();
   }, [ready, mode, loadData]);
+
+  // Re-check the session on a bfcache Back/Forward restore (this page shows the user's orders for the
+  // complaint picker) so a signed-out viewer can't be shown restored authed data (AKT-V2-P1-09).
+  useRevalidateOnRestore(() => { void loadData(); });
 
   const chosen = useMemo(() => categories.find((c) => c.code === code) ?? null, [categories, code]);
   const { ready: formReady, messageError, orderError } = validateSupportForm(chosen, { message, orderId }, touched);

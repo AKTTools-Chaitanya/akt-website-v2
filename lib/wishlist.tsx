@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Product } from './types';
 import { useAuthModal } from './auth-modal';
 import { useCart } from './cart';
+import { useRevalidateOnRestore } from './useRevalidateOnRestore';
 
 /**
  * Website wishlist — on the shared New-App wishlist APIs (api-get-wishlist / api-add-wishlist /
@@ -90,6 +91,10 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     // leave the wishlist showing the signed-out prompt. cartMode stays a dep to re-sync on login/logout.
     void init();
   }, [cartMode, init]);
+
+  // Re-check the session on a bfcache Back/Forward restore so a signed-out viewer can't be shown a
+  // restored wishlist (AKT-V2-P1-09); init() reports a 401 as 'guest'.
+  useRevalidateOnRestore(() => { void init(); });
 
   const flash = useCallback((text: string, tone: Notice['tone']) => {
     setNotice({ text, tone });
