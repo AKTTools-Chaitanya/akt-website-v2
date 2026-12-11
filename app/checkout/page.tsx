@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing } from '@/lib/checkout-gate';
+import { effectiveDefaultId } from '@/lib/address-validation';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
 import { gstinError, orgNameError, gstPairReady, gstinTail, sameGst, normaliseGstin, gstSaveMarker, shouldAttemptGstSave, type GstDetails } from '@/lib/gst-domain';
@@ -551,6 +552,9 @@ export default function CheckoutPage() {
 
   const t = summary?.totals;
   const selected = addresses.find((a) => a.id === addressId);
+  // AKT-V2-P1-12: exactly ONE "Default" badge, like the account book (effectiveDefaultId), since the
+  // backend does not enforce a single default — two is_default rows otherwise badge two addresses here.
+  const effDefaultId = effectiveDefaultId(addresses);
   const items = summary?.items ?? [];
   const w = summary?.wallet;
   const deliveryOptions = summary?.shipping_options ?? [];
@@ -581,6 +585,7 @@ export default function CheckoutPage() {
     wallet: w ?? null,
     walletOn,
     useWalletToggle: useWallet,
+    walletOutstanding: w?.outstanding, // resumed same-basket order: show "Paid from wallet" even if the live toggle is off (AKT-V2-P1-11)
     fallbackGrandPaise: cart?.totals.grand_paise,
   });
   const payOnline = pricing.totalPaise / 100;
@@ -598,7 +603,12 @@ export default function CheckoutPage() {
       ? (w!.outstanding ? 'Applied to this order · safe, released if the payment doesn’t complete' : 'Applied to this order')
       : walletHeld > 0
         ? `${inr(walletHeld)} held for this order — safe, released if the payment doesn’t complete`
-        : `${inr((w?.available_paise ?? 0) / 100)} available${walletOn && walletApplied === 0 && w && !w.combined_enabled ? ' · usable only when it covers the full order' : ''}`;
+        // AKT-V2-P1-10: just "₹X available", like the New App. The old "· usable only when it covers the
+        // full order" clause was false — V2 applies a PARTIAL wallet (min(balance, grand), summary route)
+        // exactly like the New App, so the wallet is usable below the order total. The clause only flashed
+        // transiently while the summary refetched after the toggle flipped on, wrongly telling the customer
+        // their wallet could not be used. combined_enabled is a derived display label, never a payment gate.
+        : `${inr((w?.available_paise ?? 0) / 100)} available`;
   const canPay = !!summary?.ready && !placing && deliveryChosen;
   // The pay affordance names the one missing step, the way the New App's pay button reads
   // "Select delivery option" until a courier is chosen.
@@ -651,7 +661,7 @@ export default function CheckoutPage() {
                   <div className="min-w-0 text-[13px] leading-relaxed">
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">{(selected.kind || 'Address')}</span>
-                      {selected.is_default && <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10.5px] font-bold text-success">Default</span>}
+                      {selected.id === effDefaultId && <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10.5px] font-bold text-success">Default</span>}
                     </div>
                     <div className="mt-0.5 font-semibold text-ink">{selected.name}</div>
                     <div className="text-ink-soft">{selected.address1}{selected.address2 ? `, ${selected.address2}` : ''}, {selected.city}, {selected.state} — {selected.pincode}</div>
@@ -666,7 +676,7 @@ export default function CheckoutPage() {
                     <label key={a.id} className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${addressId === a.id ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
                       <input type="radio" name="addr" checked={addressId === a.id} onChange={() => { setAddressId(a.id); setChangingAddr(false); }} className="mt-1 accent-brand" />
                       <div className="text-[13px] leading-relaxed">
-                        <div className="font-semibold text-ink">{a.name}{a.is_default && <span className="ml-1 text-[11px] text-brand">Default</span>}</div>
+                        <div className="font-semibold text-ink">{a.name}{a.id === effDefaultId && <span className="ml-1 text-[11px] text-brand">Default</span>}</div>
                         <div className="text-ink-soft">{a.address1}, {a.city}, {a.state} — {a.pincode}</div>
                       </div>
                     </label>
