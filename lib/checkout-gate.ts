@@ -66,6 +66,12 @@ export interface CheckoutDisplayPricing {
  *
  * `deliveryChosen` is true when the customer picked a courier OR there are no options to pick (an
  * unserviceable address is gated elsewhere by the summary's own reason, not here).
+ *
+ * The WALLET is NOT gated on the courier: it applies to the goods total, which is known before a courier
+ * is chosen, so a "Paid from wallet" deduction reflects as soon as the toggle is on — matching the New
+ * App (`ReviewScreen` shows the wallet line on `showWalletRow && c.walletOn`, never on `c.option`). Only
+ * the DELIVERY charge is deferred. (A regression from the first P1-05 cut suppressed the wallet until a
+ * courier was chosen, so the toggle read "Applied to this order" while the total ignored it — AKT-V2-P1-06.)
  */
 export function checkoutDisplayPricing(args: {
   totals: CheckoutDisplayTotals | null | undefined;
@@ -80,8 +86,20 @@ export function checkoutDisplayPricing(args: {
   const shippingPaise = totals?.shipping_paise ?? 0;
 
   if (!deliveryChosen) {
-    // No courier chosen: strip the server's default-courier charge from both the row and the total.
-    return { deliveryChargePaise: null, totalPaise: grandPaise - shippingPaise, label: 'To pay', showWalletApplied: false };
+    // Only the DELIVERY charge is unknown: strip the server's default-courier charge from the row ("—")
+    // and the total. The wallet still applies to the goods total (reflects now, like the New App).
+    const goodsPaise = grandPaise - shippingPaise;
+    const walletReduces = Boolean(walletOn && wallet && wallet.applied_paise > 0);
+    // Cap at the goods total so a wallet larger than the goods can never drive the displayed total
+    // negative before the delivery charge is added.
+    const appliedPaise = walletReduces ? Math.min(wallet!.applied_paise, goodsPaise) : 0;
+    const payablePaise = goodsPaise - appliedPaise;
+    return {
+      deliveryChargePaise: null,
+      totalPaise: payablePaise,
+      label: appliedPaise > 0 && payablePaise > 0 ? 'Pay online' : 'To pay',
+      showWalletApplied: Boolean(useWalletToggle && wallet && wallet.applied_paise > 0),
+    };
   }
   const walletSplit = Boolean(walletOn && wallet && wallet.online_paise > 0);
   return {

@@ -168,3 +168,29 @@ server (this branch) against the staging backend with a dev-login test account. 
 
 No change to backend contracts, the courier/shipping API, order placement, or wallet/coupon lifecycle; both
 fixes are client presentation + the auth-signal source. New-App business rules preserved. Not merged, not deployed.
+
+---
+
+## Field-reported follow-up (2026-12-11, same branch `audit/v2-p1-findings`)
+
+### AKT-V2-P1-06 — Wallet not reflected in the total before a courier is chosen (P1, regression of P1-05) — latest commit on `main`
+
+- **Reported (staging video, `2.mrtechnobaba.co.in`):** with the wallet toggled on, the row read
+  "₹1,000 from wallet · Applied to this order" but the Price details showed **no "Paid from wallet" line**
+  and the Total stayed **₹16,985** — the ₹1,000 only appeared **after** a courier was chosen (then
+  "Paid from wallet −₹1,000 / Pay online ₹16,084"). "Wallet amount is not reflecting."
+- **Root cause:** the first P1-05 cut of `checkoutDisplayPricing` suppressed the wallet entirely while
+  `!deliveryChosen` (`showWalletApplied: false`, total = goods with no wallet deduction). That over-reached:
+  only the DELIVERY charge is unknown before a courier is picked — the wallet applies to the **goods total**,
+  which is known. So the toggle said "Applied" while the panel ignored it.
+- **New-App source:** `ReviewScreen.tsx` renders the wallet line on `showWalletRow && c.walletOn` — **not**
+  gated on `c.option` (the chosen courier). Only the delivery line is `c.option ? money(charge) : '—'`.
+- **Fix:** the `!deliveryChosen` branch of `checkoutDisplayPricing` now reflects the wallet: delivery stays
+  "—", but it shows "Paid from wallet −₹X" and subtracts the applied wallet from the goods total (capped at
+  the goods total so a wallet larger than the goods can't drive it negative). The chosen-state branch is
+  unchanged. Verified live on the dev server (staging backend): unchosen + wallet → delivery "—", −₹1,000,
+  **₹15,985**; chosen Borzo + wallet → ₹99, −₹1,000, **₹16,084**.
+- **Regression evidence:** `lib/__tests__/checkout-gate.test.ts` — the prior "no premature wallet math" case
+  is replaced by "UNCHOSEN reflects the wallet" (delivery null, total = goods − wallet, row shown, label
+  "Pay online"), plus a wallet-OFF case and a wallet-larger-than-goods cap case. Vitest 660 pass / 4 skip,
+  tsc clean, production build clean.

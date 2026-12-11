@@ -70,14 +70,35 @@ describe('checkoutDisplayPricing (AKT-V2-P1-05 delivery parity)', () => {
     expect(p.showWalletApplied).toBe(false);
   });
 
-  it('UNCHOSEN stays shipping-excluded even when the wallet toggle is on (no premature wallet math)', () => {
+  // AKT-V2-P1-06 — the wallet must reflect BEFORE a courier is chosen (only the delivery charge waits).
+  // The first P1-05 cut wrongly suppressed it, so the toggle read "Applied to this order" while the
+  // total ignored the ₹1,000 until a courier was picked (reported from staging video).
+  it('UNCHOSEN reflects the wallet: delivery "—" but "Paid from wallet" shows and the total drops', () => {
     const p = checkoutDisplayPricing({
       totals, deliveryChosen: false,
       wallet: { applied_paise: 100000, online_paise: 3808400 }, walletOn: true, useWalletToggle: true,
     });
+    expect(p.deliveryChargePaise).toBeNull();        // delivery still waits for a courier
+    expect(p.totalPaise).toBe(3898500 - 100000);     // ₹37,985 — goods minus the ₹1,000 wallet
+    expect(p.showWalletApplied).toBe(true);          // the "Paid from wallet" row shows
+    expect(p.label).toBe('Pay online');
+  });
+
+  it('UNCHOSEN, wallet OFF: no wallet line, total is the plain goods figure', () => {
+    const p = checkoutDisplayPricing({ totals, deliveryChosen: false, wallet: null, walletOn: false, useWalletToggle: false });
     expect(p.deliveryChargePaise).toBeNull();
     expect(p.totalPaise).toBe(3898500);
     expect(p.showWalletApplied).toBe(false);
+  });
+
+  it('UNCHOSEN, wallet larger than the goods: the deduction is capped so the total never goes negative', () => {
+    const p = checkoutDisplayPricing({
+      totals, deliveryChosen: false,
+      wallet: { applied_paise: 9_999_999, online_paise: 0 }, walletOn: true, useWalletToggle: true,
+    });
+    expect(p.totalPaise).toBe(0);                    // goods fully covered, never below zero
+    expect(p.showWalletApplied).toBe(true);
+    expect(p.label).toBe('To pay');                  // nothing left to pay online
   });
 
   it('CHOSEN, no wallet: delivery charge and total are the server summary verbatim', () => {
