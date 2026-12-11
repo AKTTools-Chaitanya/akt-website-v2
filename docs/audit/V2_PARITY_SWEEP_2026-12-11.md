@@ -142,3 +142,42 @@ New App.
   Cache-Control). The 3 fixed pages prove the team treats the restore path as real.
 - Live idle server-side session expiry: no account page re-checks the session until an action, and the
   action's 401 surfaces as a generic inline error rather than re-gating to guest.
+
+---
+
+## Deep-dive outcomes (2026-12-11 follow-up — C-5, C-4, C-3, final P3 sweep)
+
+Investigation order and result for the open findings. Commits are local on `main` (not pushed/
+deployed — awaiting approval). Validated on the local dev server against the **staging** backend
+(Cashfree sandbox), signed in as satendra (207484).
+
+### C-5 — Wallet part-payment when `combined_enabled=false` → **NOT A DEFECT** (suspected P1 refuted)
+- **New App:** no "combined" concept; always `applied = min(walletBalance, orderTotal)` (CheckoutContext).
+- **V2:** `app/api/checkout/summary/route.ts:81` computes `walletApplied = useWallet ? Math.min(walletBalance, grand) : 0` — the **same formula**. The place route (`:96`) does the same and sends `useWallet`/`walletAmount` to the backend (HOLD/SETTLED/RELEASED unchanged). `combined_enabled` (`:119`) is **derived** (`applied>0 && applied<grand`) — a label meaning "a partial split is active", used in exactly ONE place (a caption). It gates nothing: `canPay` (`page.tsx:607`) ignores wallet state.
+- So "combined_enabled=false blocks partial" is self-contradictory (it's false precisely when there's no partial). Partial wallet already works — demonstrated in P1-06 (₹1,000 applied to a ₹17,084 order → ₹16,084 online).
+- **One real artifact (P3, fixed):** the caption "· usable only when it covers the full order" was **false** and flashed transiently during the post-toggle refetch. Removed → "₹X available" (New-App parity). **AKT-V2-P1-10**, commit `becda41`.
+
+### C-4 — Unserviceable address shows a charge instead of "—" → **CODE-CONFIRMED, NOT LIVE-REPRODUCIBLE (blocker reported)**
+- **Code path confirmed:** `deliveryChosen = deliveryOptions.length === 0 || !!shippingMethod` (`page.tsx:561`), so empty options take the CHOSEN branch and render shipping (0 → "Free") instead of "—". New App shows "—".
+- **Blocker (tested, not invented):** no unserviceable pincode exists on this backend. Every resolvable pincode — incl. **Lakshadweep (682555)**, an island — returns **Borzo ₹99** (`/api/delivery/options` → `serviceable:true`). The only way to get empty `options` in the summary is a `courierCharges` **failure**, which throws into the outer `try` and errors the WHOLE summary (not empty options). So the "Free on unserviceable" state is **unreachable** in practice.
+- **Decision: not fixed** (unreachable dead path; respecting "fix only confirmed divergences"). A one-line defensive guard (show "—" when `options.length === 0`) is available if you want the latent path hardened. Test address created for this probe was deleted (book restored to 3).
+
+### C-3 — Resumed wallet order hides "Paid from wallet" in Price details → **CONFIRMED, FIXED**
+- **New App:** shows the line via `committedWallet` (true when a resumed order holds wallet money, toggle off).
+- **V2:** `showWalletApplied` keyed on the live toggle only → the line was dropped on a resumed order (total still correct; the toggle row still named it, so the reduction wasn't fully "unexplained" — hence P2).
+- **Fix:** added a `walletOutstanding` arm to `checkoutDisplayPricing` (row shows on live toggle OR committed/held allocation). Display-only; backend wallet lifecycle untouched. **AKT-V2-P1-11**, commit `5d8ebc6` (helper+tests) + `becda41` (wiring). +1 net test. **Live-repro blocker:** a resumed outstanding wallet order is hard to stage safely; proven by unit test on the pure helper instead.
+
+### Final P3 sweep — classification vs actual New App
+- **C-1 (two "Default" badges) — CONFIRMED defect, FIXED.** Backend returns two `is_default` rows (data issue), and the checkout address drawer badged both, unlike the account book (which uses `effectiveDefaultId`). Now badges exactly one. **AKT-V2-P1-12**, commit `becda41`. **Verified live: one badge.** (The underlying two-default **data** is a backend/admin issue — flag to that team.)
+- **C-6 "Pay online now" vs "Total amount" label — COSMETIC, not fixed** (intentional V2 wording; amount is correct).
+- **C-7 pay-button verb / amount placement — COSMETIC, not fixed** (intentional V2 layout).
+- **C-8 "Free" vs "₹0" for a zero courier — COSMETIC, not fixed** ("Free" is at least as clear; changing it only to match would violate "don't change to look different").
+- **C-9 extra wallet captions ("held … safe, released…") — INTENTIONAL V2 UX (AKT-H2UI), not a defect, not fixed.**
+- **A-5 orders list has no offline-specific state — minor confirmed gap** (list maps offline→generic error; order detail distinguishes it). Low value; left as optional follow-up.
+- **A-6 orders list missing search/date filters — ENHANCEMENT, not a defect.** Left as optional.
+- **A-7 wallet history offline inconsistency + silent loadMore — minor confirmed gap.** Left as optional.
+
+### Verification (this follow-up)
+tsc clean; **full Vitest 666 pass / 4 skip**; production build clean. Live checks on staging backend:
+C-1 one Default badge (screenshot), C-5 caption now "₹1,000 available", wallet toggle on/off and
+partial split all correct. **Not deployed** — commits `5d8ebc6`, `becda41` are local on `main`.
