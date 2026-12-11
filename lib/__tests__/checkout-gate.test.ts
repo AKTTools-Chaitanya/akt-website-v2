@@ -124,6 +124,20 @@ describe('checkoutDisplayPricing (AKT-V2-P1-05 delivery parity)', () => {
     expect(p.showWalletApplied).toBe(true);
   });
 
+  // AKT-V2-P1-07 — a wallet that FULLY covers a chosen-courier order must read ₹0, not the pre-wallet
+  // grand. The earlier split keyed on online_paise > 0, which is false on full cover, so it fell back to
+  // the full grand while still showing the "Paid from wallet" row — off by the entire wallet.
+  it('CHOSEN, wallet FULLY covers the order: headline is ₹0, not the pre-wallet grand', () => {
+    const p = checkoutDisplayPricing({
+      totals, deliveryChosen: true,
+      wallet: { applied_paise: 3908400, online_paise: 0 }, walletOn: true, useWalletToggle: true,
+    });
+    expect(p.deliveryChargePaise).toBe(9900);          // the courier charge still shows
+    expect(p.totalPaise).toBe(0);                      // ₹0 — fully covered by the wallet
+    expect(p.label).toBe('To pay');                    // nothing left to pay online
+    expect(p.showWalletApplied).toBe(true);            // and the "Paid from wallet" row shows
+  });
+
   it('CHOSEN, wallet committed server-side but the live toggle is off (resumed order): still splits, but hides the toggle-driven row', () => {
     const p = checkoutDisplayPricing({
       totals, deliveryChosen: true,

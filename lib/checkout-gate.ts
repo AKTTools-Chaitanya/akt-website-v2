@@ -101,11 +101,17 @@ export function checkoutDisplayPricing(args: {
       showWalletApplied: Boolean(useWalletToggle && wallet && wallet.applied_paise > 0),
     };
   }
-  const walletSplit = Boolean(walletOn && wallet && wallet.online_paise > 0);
+  // The wallet applies whenever the server committed an allocation (applied_paise > 0) — INCLUDING a
+  // full cover, where online_paise === 0 and the headline must read ₹0. Keying the split on
+  // online_paise > 0 (the earlier test) fell back to the full pre-wallet grand on full cover, so the
+  // panel showed "Paid from wallet −₹X" against a "Total ₹X" headline, off by the entire wallet
+  // (AKT-V2-P1-07). online_paise = grand − applied, so it is the correct payable in every case.
+  const walletApplied = Boolean(walletOn && wallet && wallet.applied_paise > 0);
+  const onlinePaise = wallet?.online_paise ?? 0;
   return {
     deliveryChargePaise: shippingPaise,
-    totalPaise: walletSplit ? wallet!.online_paise : grandPaise,
-    label: walletSplit && wallet!.applied_paise > 0 ? 'Pay online' : 'To pay',
+    totalPaise: walletApplied ? onlinePaise : grandPaise,
+    label: walletApplied && onlinePaise > 0 ? 'Pay online' : 'To pay',
     showWalletApplied: Boolean(useWalletToggle && wallet && wallet.applied_paise > 0),
   };
 }
