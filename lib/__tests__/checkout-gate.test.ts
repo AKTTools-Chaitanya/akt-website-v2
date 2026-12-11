@@ -138,14 +138,28 @@ describe('checkoutDisplayPricing (AKT-V2-P1-05 delivery parity)', () => {
     expect(p.showWalletApplied).toBe(true);            // and the "Paid from wallet" row shows
   });
 
-  it('CHOSEN, wallet committed server-side but the live toggle is off (resumed order): still splits, but hides the toggle-driven row', () => {
+  // AKT-V2-P1-11 — a RESUMED wallet order (committed/held allocation, live toggle off) must still show the
+  // "Paid from wallet" line in Price details, matching the New App's committedWallet. Earlier it split the
+  // total but dropped the line, leaving the reduction unexplained there.
+  it('CHOSEN, resumed order (toggle off but walletOutstanding): splits AND shows the "Paid from wallet" row', () => {
     const p = checkoutDisplayPricing({
       totals, deliveryChosen: true,
       wallet: { applied_paise: 100000, online_paise: 3808400 }, walletOn: true, useWalletToggle: false,
+      walletOutstanding: true,
     });
     expect(p.totalPaise).toBe(3808400);
     expect(p.label).toBe('Pay online');
-    expect(p.showWalletApplied).toBe(false);           // the "Paid from wallet" row follows the live toggle, as before
+    expect(p.showWalletApplied).toBe(true);            // the committed/held allocation surfaces the row
+  });
+
+  it('CHOSEN, live toggle off and NOT outstanding (transient after toggling off): hides the "Paid from wallet" row', () => {
+    const p = checkoutDisplayPricing({
+      totals, deliveryChosen: true,
+      wallet: { applied_paise: 100000, online_paise: 3808400 }, walletOn: true, useWalletToggle: false,
+      walletOutstanding: false,
+    });
+    expect(p.totalPaise).toBe(3808400);                // total still correct from the (stale) applied split
+    expect(p.showWalletApplied).toBe(false);           // but no committed allocation → row follows the live toggle
   });
 
   it('no courier options (deliveryChosen true by absence): shows the server shipping as-is', () => {

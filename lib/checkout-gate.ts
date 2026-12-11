@@ -78,12 +78,19 @@ export function checkoutDisplayPricing(args: {
   deliveryChosen: boolean;
   wallet: CheckoutDisplayWallet | null | undefined;
   walletOn: boolean;        // live wallet toggle, or a committed server allocation
-  useWalletToggle: boolean; // the live toggle alone (drives the "Paid from wallet" row, as before)
+  useWalletToggle: boolean; // the live toggle alone
+  walletOutstanding?: boolean; // a committed, held wallet allocation on a resumed same-basket order
   fallbackGrandPaise?: number; // cart grand when the summary has not loaded yet
 }): CheckoutDisplayPricing {
-  const { totals, deliveryChosen, wallet, walletOn, useWalletToggle } = args;
+  const { totals, deliveryChosen, wallet, walletOn, useWalletToggle, walletOutstanding } = args;
   const grandPaise = totals ? totals.grand_paise : (args.fallbackGrandPaise ?? 0);
   const shippingPaise = totals?.shipping_paise ?? 0;
+  // AKT-V2-P1-11: the "Paid from wallet" row follows the live toggle OR a committed/held allocation on a
+  // resumed order (New App gates it on `c.walletOn` = committedWallet, true when the resumed order holds
+  // wallet money even though the live toggle reads off). Without the `walletOutstanding` arm, a resumed
+  // wallet order split the total but DROPPED the "Paid from wallet" line from Price details, leaving the
+  // reduction unexplained there (the deliberate New-App AKT-H2UI fix).
+  const walletRowVisible = Boolean((useWalletToggle || walletOutstanding) && wallet && wallet.applied_paise > 0);
 
   if (!deliveryChosen) {
     // Only the DELIVERY charge is unknown: strip the server's default-courier charge from the row ("—")
@@ -98,7 +105,7 @@ export function checkoutDisplayPricing(args: {
       deliveryChargePaise: null,
       totalPaise: payablePaise,
       label: appliedPaise > 0 && payablePaise > 0 ? 'Pay online' : 'To pay',
-      showWalletApplied: Boolean(useWalletToggle && wallet && wallet.applied_paise > 0),
+      showWalletApplied: walletRowVisible,
     };
   }
   // The wallet applies whenever the server committed an allocation (applied_paise > 0) — INCLUDING a
@@ -112,6 +119,6 @@ export function checkoutDisplayPricing(args: {
     deliveryChargePaise: shippingPaise,
     totalPaise: walletApplied ? onlinePaise : grandPaise,
     label: walletApplied && onlinePaise > 0 ? 'Pay online' : 'To pay',
-    showWalletApplied: Boolean(useWalletToggle && wallet && wallet.applied_paise > 0),
+    showWalletApplied: walletRowVisible,
   };
 }
