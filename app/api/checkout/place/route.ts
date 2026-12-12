@@ -3,8 +3,8 @@ import { validatedSession } from '@/lib/session';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { sharedCart } from '@/lib/shared-cart';
 import { listAddresses } from '@/lib/addresses-api';
-import { viewCheckout, courierCharges, submitCheckout, shippingRateParam, toPaise, type CourierOption, type SubmitResult, CheckoutUnavailableError } from '@/lib/checkout-api';
-import { resolveIdentity, writeIdentity, clearIdentity, secretMisconfigured } from '@/lib/checkout-identity';
+import { viewCheckout, courierCharges, submitCheckout, dropTransaction, shippingRateParam, toPaise, type CourierOption, type SubmitResult, CheckoutUnavailableError } from '@/lib/checkout-api';
+import { resolveIdentity, readIdentity, writeIdentity, clearIdentity, secretMisconfigured } from '@/lib/checkout-identity';
 import { parse, placeOrderBody } from '@/lib/validate';
 import type { PlaceResult } from '@/lib/cart-types';
 
@@ -90,7 +90,25 @@ export async function POST(req: NextRequest) {
       addressId, shippingId: option.id, useWallet, couponId: totals.coupon?.id ?? null, serverGrandTotal: totals.grandTotal,
     };
     // F5 / AKT-WRESUME: match on the stored wallet selection (bound to this user); mint with the live toggle.
+    // Capture the OUTGOING identity BEFORE resolve (resolveIdentity does not overwrite the cookie — only
+    // writeIdentity below does), so a mint can retire the order it is leaving behind (AKT-BASKETTERM).
+    const outgoing = readIdentity(uid);
     const { identity, sameBasket } = resolveIdentity(input, uid);
+
+    // D2 / AKT-BASKETTERM (New-App parity: features/checkout/CheckoutContext.tsx). A fresh ref was minted
+    // (the basket changed — items, coupon, delivery or the server total drifted), so this submit creates
+    // a NEW order the backend's per-ref idempotency (AKT-APPIDEM) cannot collapse onto the old one. If the
+    // OUTGOING order is still non-terminal it may hold wallet money + a coupon reservation that would
+    // otherwise be orphaned until the ≤15-min sweeper — a stacked second hold. Ask the backend to
+    // reconcile it FIRST. RECONCILE asserts nothing: the backend releases the hold ONLY on its own
+    // independent re-read that no attempt could still settle, so a still-settleable order stays ACTIVE and
+    // a late SUCCESS is never lost. Best-effort and non-blocking — dropTransaction swallows every fault
+    // into a safe `unreachable` result, matching the New App's safe default (preserve the old order when
+    // the backend will not confirm it terminal). A terminal outgoing order was already reconciled when it
+    // was flagged (payment/status or dropped route), so it is skipped here.
+    if (!sameBasket && outgoing?.orderId && outgoing.terminal !== true) {
+      await dropTransaction(session.token, outgoing.orderId, 'RECONCILE');
+    }
     // Pre-submit ESTIMATE — used only as a fallback if the backend returns no authoritative amount.
     const committed = sameBasket && typeof identity.walletAmount === 'number' && identity.walletAmount > 0 ? Math.min(identity.walletAmount, grand) : null;
     const estApplied = committed ?? (useWallet ? Math.min(totals.walletBalance, grand) : 0);

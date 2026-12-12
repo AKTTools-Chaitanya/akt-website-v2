@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
-import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
+import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
@@ -109,6 +109,7 @@ export default function CheckoutPage() {
   // The shared endpoint has no server guard of its own; this guard (settled-set + in-flight latch)
   // guarantees we never double-ask a settled order, while a transient answer leaves it askable again.
   const dropGuardRef = useRef(makeDropGuard());
+  const latePaidGuardRef = useRef(makeLatePaidGuard());
 
   // GA4 begin_checkout — once per checkout entry, when the server summary first resolves with items.
   // value = Σ item price×qty (in track.beginCheckout); shipping/tax/coupon travel separately.
@@ -379,7 +380,15 @@ export default function CheckoutPage() {
     // re-read so a just-applied termination shows now. A definitive cancel asserts USERDROPPED (release
     // the hold now); otherwise RECONCILE asserts nothing. Neither can terminate a settleable order or
     // override a late PAID, so the authoritative re-read remains the only verdict.
-    if (shouldReconcile(outcome)) {
+    //
+    // AKT-EXPNOTTERM (New-App parity): EXPIRED is reconciled too. The New App's EXPIRED branch
+    // (services/checkout.ts) returns outcome 'failed' and fires `resolveDropped`, because the gateway
+    // order being expired does NOT release a wallet HOLD that may still sit on it — only the backend's
+    // own independent re-read does, and that release would otherwise wait for the ≤15-min sweeper.
+    // RECONCILE is backend-gated (released ONLY when no attempt could still settle), so a pre-expiry
+    // attempt that is still live stays ACTIVE and a late EXPIRED → PAID is never lost — the resting
+    // EXPIRED screen keeps watching for exactly that (checkLatePaid below).
+    if (shouldReconcile(outcome) || outcome === 'EXPIRED') {
       await resolveDropped(ctx.orderId, dropStatus);
       if (!aliveRef.current || controller.signal.aborted) return;
       const after = await fetchOrderOutcome(ctx.orderId);
@@ -421,6 +430,40 @@ export default function CheckoutPage() {
     setPay((p) => (p ? { ...p, phase: 'result', outcome } : p));
   }, [resolveDropped]);
 
+  /**
+   * AKT-LATEPAID (New-App parity: features/checkout/CheckoutContext.tsx `checkOutstandingPaid`). While
+   * the customer RESTS on the EXPIRED screen, keep asking the backend — but ONLY to upgrade to PAID.
+   *
+   * WHY. An EXPIRED order is not permanently dead: Cashfree honours a payment attempt that began before
+   * expiry and completes within its TTL (up to ~24h), flipping the order EXPIRED → PAID. If we never
+   * re-read, the customer sees a dead-end and places a SECOND order for a basket whose first order then
+   * settles — the exact duplicate-order / double-charge the owner has been hitting.
+   *
+   * This is READ-ONLY and backend-authoritative: it never opens a sheet, never declares a verdict, and
+   * can ONLY move EXPIRED → PAID (never downgrade, never re-open as resumable). Deduped at most once per
+   * 10 s + single-flight (`latePaidGuardRef`), mirroring the New App's latePaidAsked/latePaidBusy. The
+   * committed amount shown on success is `pay.ctx.amount` — the payable captured when the order was
+   * placed — never the live basket, so the receipt quotes what was actually charged.
+   */
+  const checkLatePaid = useCallback(async () => {
+    const current = payRef.current;
+    if (!current || current.outcome !== 'EXPIRED') return; // only a resting EXPIRED order is watched
+    const guard = latePaidGuardRef.current;
+    const now = Date.now();
+    if (!guard.shouldAsk(current.ctx.orderId, now)) return;
+    guard.begin(current.ctx.orderId, now);
+    try {
+      const outcome = await fetchOrderOutcome(current.ctx.orderId);
+      if (!aliveRef.current || outcome !== 'PAID') return; // nothing but a real PAID moves the screen
+      const latest = payRef.current; // guard against a stale reply after the screen already moved on
+      if (!latest || latest.ctx.orderId !== current.ctx.orderId || latest.outcome !== 'EXPIRED') return;
+      void refresh(); // the backend empties the cart on a paid order — clear the client badge/drawer now
+      setPay({ ctx: current.ctx, phase: 'result', outcome: 'PAID' }); // confirmedPaid unset → PurchaseTracker re-verifies via /api/payment/status
+    } finally {
+      guard.end();
+    }
+  }, [refresh]);
+
   // Re-verify when the customer returns to the tab. This is the web analogue of the New-App
   // foreground/AppState re-check: a return from an EXTERNAL payment surface (Net Banking / bank 3DS
   // in a new tab or popup, or an external UPI app) is the reliable "they came back" signal when the
@@ -447,6 +490,19 @@ export default function CheckoutPage() {
     document.addEventListener('visibilitychange', onVisible);
     return () => { window.removeEventListener('focus', onVisible); document.removeEventListener('visibilitychange', onVisible); };
   }, [pay, recheck]);
+
+  // AKT-LATEPAID (D1): the EXPIRED screen is the one "final" result that must keep watching — on entry
+  // and on every tab-return — for a late EXPIRED → PAID. The recheck effect above deliberately excludes
+  // EXPIRED (it must not re-open an expired order as resumable); this one owns it, and can ONLY upgrade
+  // to PAID. The 10 s dedupe makes the per-`pay`-change re-subscribe + entry read cheap and idempotent.
+  useEffect(() => {
+    if (pay?.outcome !== 'EXPIRED') return;
+    void checkLatePaid(); // screen entry (New App's idle-entry trigger)
+    const onReturn = () => { if (document.visibilityState === 'visible') void checkLatePaid(); };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => { window.removeEventListener('focus', onReturn); document.removeEventListener('visibilitychange', onReturn); };
+  }, [pay, checkLatePaid]);
 
   // Entry re-read (Phase A): landing on Checkout re-syncs the SHARED cart once, so the header/drawer
   // and the `cart_hash` freshness signal reflect the live basket even if they were read on an earlier

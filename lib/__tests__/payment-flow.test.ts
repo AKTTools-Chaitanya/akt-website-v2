@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, dropIsSettled, makeDropGuard, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome } from '../payment-flow';
+import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, dropIsSettled, makeDropGuard, makeLatePaidGuard, LATE_PAID_DEDUPE_MS, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome } from '../payment-flow';
 import type { PaymentStatusResp } from '../analytics';
 import type { DropResult } from '../checkout-api';
 
@@ -259,5 +259,35 @@ describe('D1 lifecycle scenarios', () => {
     g.settle('o1', r); g.end('o1');
     expect(r.released).toBe(false);              // money never touched on a paid order
     expect(g.shouldFire('o1')).toBe(false);      // the success safeguard: never asked again
+  });
+});
+
+describe('makeLatePaidGuard — AKT-LATEPAID: ask about a resting EXPIRED order, at most once / 10s, single-flight', () => {
+  it('asks the first time, then is deduped within the 10s window for the SAME order', () => {
+    const g = makeLatePaidGuard();
+    const t0 = 1_000_000;
+    expect(g.shouldAsk('o1', t0)).toBe(true);
+    g.begin('o1', t0); g.end();
+    expect(g.shouldAsk('o1', t0 + 1)).toBe(false);                       // just asked
+    expect(g.shouldAsk('o1', t0 + LATE_PAID_DEDUPE_MS - 1)).toBe(false); // still inside the window
+    expect(g.shouldAsk('o1', t0 + LATE_PAID_DEDUPE_MS)).toBe(true);      // window elapsed → may ask again
+  });
+
+  it('single-flight: never asks again while a read is in flight (begin without end)', () => {
+    const g = makeLatePaidGuard();
+    const t0 = 1_000_000;
+    g.begin('o1', t0); // in flight, no end() yet
+    expect(g.shouldAsk('o1', t0 + 1)).toBe(false);
+    expect(g.shouldAsk('o2', t0 + 1)).toBe(false); // busy latch blocks every order, not just o1
+    g.end();
+    expect(g.shouldAsk('o2', t0 + 1)).toBe(true);  // a different order is outside o1's dedupe window
+  });
+
+  it('the dedupe is per-order: a different order may be asked immediately', () => {
+    const g = makeLatePaidGuard();
+    const t0 = 1_000_000;
+    g.begin('o1', t0); g.end();
+    expect(g.shouldAsk('o1', t0 + 1)).toBe(false);
+    expect(g.shouldAsk('o2', t0 + 1)).toBe(true); // a newer outstanding order is not gated by o1's ask
   });
 });

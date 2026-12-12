@@ -28,6 +28,7 @@ const m = {
   applyCoupon: vi.fn(),
   removeCoupon: vi.fn(),
   paymentStatus: vi.fn(),
+  dropTransaction: vi.fn(),
   logoutApi: vi.fn(),
 };
 // Hoisted so the (hoisted) vi.mock factory below can reference it at setup time.
@@ -40,6 +41,7 @@ vi.mock('@/lib/checkout-api', () => ({
   viewCheckout: (...a: unknown[]) => m.viewCheckout(...a),
   courierCharges: (...a: unknown[]) => m.courierCharges(...a),
   submitCheckout: (...a: unknown[]) => m.submitCheckout(...a),
+  dropTransaction: (...a: unknown[]) => m.dropTransaction(...a),
   applyCoupon: (...a: unknown[]) => m.applyCoupon(...a),
   removeCoupon: (...a: unknown[]) => m.removeCoupon(...a),
   paymentStatus: (...a: unknown[]) => m.paymentStatus(...a),
@@ -67,6 +69,7 @@ function defaults() {
   m.courierCharges.mockResolvedValue([{ id: 'standard:Delhivery', courier: 'Delhivery', charge: 99, kind: 'standard', eta: '' }]);
   m.listAddresses.mockResolvedValue([{ id: 5, pincode: '110001', address1: 'x' }]);
   m.submitCheckout.mockResolvedValue({ orderId: 'ORD1', paymentSessionId: 'sess', cfOrderId: 'cf', orderAmount: 400, alreadyPaid: false, recovery: null, message: '' });
+  m.dropTransaction.mockResolvedValue({ released: false, reason: 'unreachable', terminal: false, terminalReason: '' });
 }
 
 beforeEach(() => { jar.clear(); vi.clearAllMocks(); sessionRef.current = { token: 'TKN', user: { id: 227263, email: 'a@b.com', phone: '900' } }; defaults(); config.authCookieSecret = 'x'.repeat(32); });
@@ -88,6 +91,37 @@ describe('POST /api/checkout/place', () => {
     m.cartGet.mockResolvedValue({ items: [{ pid: 11, qty: 5, in_stock: true }], unavailable: [], cart_hash: 'H1' }); // qty changed
     await placePOST(postReq('/api/checkout/place', base));
     expect(m.submitCheckout.mock.calls[0][1].clientOrderRef).not.toBe(m.submitCheckout.mock.calls[1][1].clientOrderRef);
+  });
+
+  it('D2/AKT-BASKETTERM: a changed basket RETIRES the outgoing non-terminal order before minting a new one', async () => {
+    // First place creates ORD1 and stores it in the identity.
+    await placePOST(postReq('/api/checkout/place', base));
+    expect(readIdentity(UID)?.orderId).toBe('ORD1');
+    expect(m.dropTransaction).not.toHaveBeenCalled(); // same-basket path never retires
+    // Basket changes (qty) → a fresh ref is minted → the outgoing ORD1 must be reconciled FIRST.
+    m.cartGet.mockResolvedValue({ items: [{ pid: 11, qty: 5, in_stock: true }], unavailable: [], cart_hash: 'H1' });
+    m.submitCheckout.mockResolvedValue({ orderId: 'ORD2', paymentSessionId: 'sess2', cfOrderId: 'cf2', orderAmount: 400, alreadyPaid: false, recovery: null, message: '' });
+    await placePOST(postReq('/api/checkout/place', base));
+    expect(m.dropTransaction).toHaveBeenCalledTimes(1);
+    expect(m.dropTransaction.mock.calls[0][1]).toBe('ORD1');   // the OUTGOING order
+    expect(m.dropTransaction.mock.calls[0][2]).toBe('RECONCILE'); // asserts nothing — backend-gated release
+  });
+
+  it('D2/AKT-BASKETTERM: a same-basket retry NEVER retires (the backend collapses it by idempotency)', async () => {
+    await placePOST(postReq('/api/checkout/place', base));
+    await placePOST(postReq('/api/checkout/place', base)); // identical basket → same ref
+    expect(m.dropTransaction).not.toHaveBeenCalled();
+  });
+
+  it('D2/AKT-BASKETTERM: retiring the outgoing order never blocks the new order (drop is best-effort)', async () => {
+    await placePOST(postReq('/api/checkout/place', base));
+    m.dropTransaction.mockResolvedValue({ released: false, reason: 'unreachable', terminal: false, terminalReason: '' });
+    m.cartGet.mockResolvedValue({ items: [{ pid: 11, qty: 5, in_stock: true }], unavailable: [], cart_hash: 'H1' });
+    m.submitCheckout.mockResolvedValue({ orderId: 'ORD2', paymentSessionId: 'sess2', cfOrderId: 'cf2', orderAmount: 400, alreadyPaid: false, recovery: null, message: '' });
+    const res = await placePOST(postReq('/api/checkout/place', base));
+    const j = await res.json();
+    expect(j.ok).toBe(true);
+    expect(j.data.order_id).toBe('ORD2'); // the new order was placed despite an unreachable reconcile
   });
 
   it('reconcile-required → 409 reconcile_required, NO second order, identity not written', async () => {

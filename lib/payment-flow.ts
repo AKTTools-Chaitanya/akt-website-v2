@@ -107,6 +107,42 @@ export function makeDropGuard(): DropGuard {
   };
 }
 
+/* ------------------------------------------------- AKT-LATEPAID — the late-payment re-read (D1) */
+
+/**
+ * The New App's `LATE_PAID_DEDUPE_MS` (features/checkout/CheckoutContext.tsx): the minimum gap between
+ * two late-payment reads about the SAME order, so walking between checkout sub-screens or a quick
+ * app-switch asks the backend at most once.
+ */
+export const LATE_PAID_DEDUPE_MS = 10_000;
+
+/**
+ * Per-session client guard for the LATE-PAYMENT re-read (AKT-LATEPAID). An EXPIRED order is NOT
+ * permanently dead — Cashfree honours a pre-expiry attempt that completes within its TTL (up to ~24h),
+ * flipping EXPIRED → PAID — so while the customer rests on the EXPIRED screen the app keeps asking the
+ * backend, but ONLY to UPGRADE to PAID, never to re-open or downgrade the order. This guard is the
+ * at-most-once-per-10s + single-flight latch, mirroring the New App's `latePaidAsked` /
+ * `LATE_PAID_DEDUPE_MS` / `latePaidBusy`. Pure and unit-testable (no React, no DOM).
+ */
+export interface LatePaidGuard {
+  /** True iff a late-paid read may be sent for this order right now (not in flight, outside the dedupe window). */
+  shouldAsk(orderId: string, now: number): boolean;
+  /** Mark a read in flight and record the ask time (call immediately before sending). */
+  begin(orderId: string, now: number): void;
+  /** Release the concurrency latch (call in `finally`). The dedupe record persists. */
+  end(): void;
+}
+
+export function makeLatePaidGuard(): LatePaidGuard {
+  let busy = false;
+  let asked: { orderId: string; at: number } | null = null;
+  return {
+    shouldAsk: (id, now) => !busy && !(asked !== null && asked.orderId === id && now - asked.at < LATE_PAID_DEDUPE_MS),
+    begin: (id, now) => { busy = true; asked = { orderId: id, at: now }; },
+    end: () => { busy = false; },
+  };
+}
+
 /** The unreachable default — a dropped attempt must never throw into the UI. NOT released, NOT terminal. */
 const DROP_UNREACHABLE: DropResult = { released: false, reason: 'unreachable', terminal: false, terminalReason: '' };
 
