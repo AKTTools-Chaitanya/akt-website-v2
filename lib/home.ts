@@ -64,6 +64,9 @@ export type HomeSectionKind =
   | 'brands'
   | 'products'
   | 'banner'
+  /** A positional placeholder for the admin-placed "Order again" (buy_again) rail. Carries no products
+   *  (it is filled client-side, per-customer); it exists only to honour the admin's enable + position. */
+  | 'order_again'
   | 'other';
 
 export interface BannerView {
@@ -85,6 +88,8 @@ export interface NormalizedSection {
   variant?: string;
   /** buy_again / recently_viewed — must NOT be baked into the shared ISR cache. */
   personalised: boolean;
+  /** Admin's `max_items` for the section (currently only the `order_again` placeholder reads it). */
+  max?: number;
   seeAllHref?: string;
   products?: Product[];
   categories?: HomeCategory[];
@@ -280,6 +285,23 @@ export async function getHomeView(): Promise<HomeView> {
 
   sections.forEach((s, index) => {
     const personalised = PERSONALISED_KEYS.has(s.key);
+
+    // buy_again: keep ONLY the admin's positional placeholder — no products, so nothing personalised
+    // enters the shared ISR cache. The admin section row is the on/off switch AND the position (as in
+    // the New App); the rail itself is filled client-side (/api/buy-again, no-store) and self-hides for
+    // guests / empty history. `recently_viewed` (and any other personalised key) is still dropped here.
+    if (s.key === 'buy_again') {
+      const max = Math.max(1, Number(s.max_items) || 10);
+      out.push({
+        renderKey: `${s.key}:${index}`,
+        key: s.key,
+        kind: 'order_again',
+        title: s.title ?? undefined,
+        personalised: true,
+        max,
+      });
+      return;
+    }
     // Defence-in-depth: never render personalised sections from the shared (anonymous) ISR fetch.
     if (personalised) return;
 

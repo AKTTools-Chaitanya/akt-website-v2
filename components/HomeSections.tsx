@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import type { NormalizedSection } from '@/lib/home';
 import { firstImage } from '@/lib/price';
 import { ProductRail } from './ProductRail';
@@ -7,6 +6,7 @@ import { BrandRibbon } from './BrandRibbon';
 import { PromoBanner } from './PromoBanner';
 import { HotSellingRail, BackInStockTabs, type ProductTab } from './TabbedProducts';
 import { CategoryMosaic, type MosaicCard } from './CategoryMosaic';
+import { BuyAgain } from './BuyAgain';
 
 /**
  * Renders the shared homepage sections in API order, using the New App's presentation — and, like
@@ -15,7 +15,9 @@ import { CategoryMosaic, type MosaicCard } from './CategoryMosaic';
  *   • back_in_stock_* → one tabbed "Back in Stock" (Tools / Spare Parts)
  *   • products_by_category (Tools, Spare parts) → the "Browse the catalogue" editorial mosaic
  * Each collapsed group renders once, at the position of its first member; server order is otherwise
- * untouched. The hero is handled upstream; personalised sections are stripped in lib/home.
+ * untouched. The hero is handled upstream. The admin-placed "Order again" (buy_again) section arrives
+ * as an `order_again` placeholder (lib/home) and renders the client-filled `<BuyAgain>` rail IN PLACE,
+ * honouring the admin's enable + position; `recently_viewed` is stripped in lib/home.
  */
 const EYEBROW: Record<string, string> = { deals: 'Deals', latest_products: 'New', best_sellers: 'Popular' };
 const HOT_LABEL: Record<string, string> = { hot_selling_tools: 'Tools', hot_selling_spare: 'Spare Parts', hot_selling_stencil: 'Stencil & IC' };
@@ -29,16 +31,13 @@ const isHot = (s: NormalizedSection) => s.key.startsWith('hot_selling');
 const isBis = (s: NormalizedSection) => s.key.startsWith('back_in_stock');
 const isMosaic = (s: NormalizedSection) => s.key === 'products_by_category';
 
-export function HomeSections({ sections, orderAgain }: { sections: NormalizedSection[]; orderAgain?: React.ReactNode }) {
+export function HomeSections({ sections }: { sections: NormalizedSection[] }) {
   const hot = sections.filter(isHot);
   const bis = sections.filter(isBis);
   const mosaic = sections.filter(isMosaic);
   const hotAt = sections.findIndex(isHot);
   const bisAt = sections.findIndex(isBis);
   const mosaicAt = sections.findIndex(isMosaic);
-  // "Order again" is placed right AFTER New Arrivals (latest_products). If the home config has no
-  // New Arrivals section, it falls to the end of the shelves instead of disappearing.
-  const newArrivalsAt = sections.findIndex((s) => s.kind === 'products' && s.key === 'latest_products');
 
   // Always the three fixed Hot Selling categories (New App HOT_CATEGORIES), filled from whichever
   // the API sent — so Tools / Spare Parts / Stencil & IC tabs are present even where a group is empty.
@@ -70,20 +69,18 @@ export function HomeSections({ sections, orderAgain }: { sections: NormalizedSec
           case 'brands':
             return <BrandRibbon key={s.renderKey} title={s.title} brands={s.brands} seeAllHref={s.seeAllHref ?? '/categories#brands'} />;
           case 'products':
-            return (
-              <Fragment key={s.renderKey}>
-                <ProductRail title={s.title ?? 'Featured'} eyebrow={EYEBROW[s.key]} products={s.products} viewAllHref={s.seeAllHref} />
-                {s.key === 'latest_products' ? orderAgain : null}
-              </Fragment>
-            );
+            return <ProductRail key={s.renderKey} title={s.title ?? 'Featured'} eyebrow={EYEBROW[s.key]} products={s.products} viewAllHref={s.seeAllHref} />;
+          // The admin-placed buy_again rail, rendered in its server-chosen position. Client-filled and
+          // self-hiding (guests / empty history), so it stays absent unless the signed-in customer has
+          // paid history — matching the New App, where the admin's section row is the switch.
+          case 'order_again':
+            return <BuyAgain key={s.renderKey} max={s.max} />;
           case 'banner':
             return <PromoBanner key={s.renderKey} banners={s.banners} />;
           default:
             return null;
         }
       })}
-      {/* Fallback: if there is no New Arrivals section, "Order again" still appears — after the shelves. */}
-      {newArrivalsAt === -1 ? orderAgain : null}
     </>
   );
 }
