@@ -15,7 +15,6 @@ export const metadata: Metadata = buildMetadata({
 });
 import { HomeSearch } from '@/components/HomeSearch';
 import { HomeSections } from '@/components/HomeSections';
-import { BuyAgain } from '@/components/BuyAgain';
 import { RecentlyViewed } from '@/components/RecentlyViewed';
 import { LearnGrow } from '@/components/LearnGrow';
 import { Newsletter } from '@/components/Newsletter';
@@ -48,9 +47,10 @@ export default async function Home() {
           carries no search on Home (lib/chrome), so this is the single, prominent Home search control. */}
       <HomeSearch />
       <HeroBanner hero={view.hero} />
-      {/* "Order again" (the New App's Buy-again section: the customer's paid history + View-all) renders
-          right AFTER New Arrivals, inside the shelves. Signed-in only; nothing for guests/empty. */}
-      <HomeSections sections={view.sections} orderAgain={<BuyAgain />} />
+      {/* "Order again" (the New App's buy_again section: the customer's paid history + View-all) is an
+          admin-placed section — it renders inside HomeSections at its server-chosen position. Signed-in
+          only; nothing for guests/empty. */}
+      <HomeSections sections={view.sections} />
       {/* Recently viewed sits after the shelves, before Learn & Grow (the New App's admin placement). */}
       <RecentlyViewed />
       <LearnGrow />

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { ProductCard } from './ProductCard';
 import type { Product } from '@/lib/types';
 
-const RAIL_MAX = 10;
+const DEFAULT_MAX = 10;
 
 /**
  * "Order again" home rail — the products this customer has already paid for, newest first
@@ -13,9 +13,13 @@ const RAIL_MAX = 10;
  * the New App's BuyAgainSection. Renders nothing for guests / empty history / on failure, so it never
  * touches the shared ISR cache or the guest home, and never leaves a gap. "View all" opens the full
  * purchase history when there is more than the rail shows.
+ *
+ * `max` is the admin's `max_items` (from the server section placeholder, via HomeSections) — how many
+ * cards the rail shows and the threshold for "View all", matching the New App's `section.max`.
  */
-export function BuyAgain() {
+export function BuyAgain({ max = DEFAULT_MAX }: { max?: number }) {
   const [products, setProducts] = useState<Product[]>([]);
+  const [meta, setMeta] = useState<Record<string, string>>({});
   const [total, setTotal] = useState(0);
 
   useEffect(() => {
@@ -27,6 +31,7 @@ export function BuyAgain() {
         const j = await r.json().catch(() => ({}));
         if (alive && j?.data?.products?.length) {
           setProducts(j.data.products);
+          setMeta(j.data.meta ?? {});
           setTotal(Number(j.data.total) || j.data.products.length);
         }
       } catch {
@@ -47,7 +52,7 @@ export function BuyAgain() {
           <svg className="h-5 w-5 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></svg>
           Order again
         </h2>
-        {total > RAIL_MAX && (
+        {total > max && (
           <Link href="/account/buy-again" className="inline-flex shrink-0 items-center gap-1 pb-1 text-[13px] font-bold text-ink transition hover:text-brand">
             View all
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>
@@ -55,11 +60,14 @@ export function BuyAgain() {
         )}
       </div>
       <div className="scrollbar-hide container-x mt-4 flex snap-x gap-3 overflow-x-auto pb-1 sm:gap-4">
-        {products.slice(0, RAIL_MAX).map((p) => (
-          <div key={String(p.pro_id ?? (p as { id?: string }).id)} className="w-[150px] shrink-0 snap-start sm:w-[180px]">
-            <ProductCard p={p} listName="Order again" />
-          </div>
-        ))}
+        {products.slice(0, max).map((p) => {
+          const id = String(p.pro_id ?? (p as { id?: string }).id);
+          return (
+            <div key={id} className="w-[150px] shrink-0 snap-start sm:w-[180px]">
+              <ProductCard p={p} listName="Order again" meta={meta[id]} />
+            </div>
+          );
+        })}
       </div>
     </section>
   );

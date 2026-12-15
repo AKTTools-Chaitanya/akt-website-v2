@@ -16,7 +16,7 @@ export type Badge = { label: string; tone?: 'brand' | 'green' | 'amber' | 'ink' 
  *
  * The optional `badge` (e.g. a "New" tag) maps to the plate's tag slot when the card is not on sale.
  */
-export function ProductCard({ p, badge, listName }: { p: Product; badge?: Badge; listName?: string }) {
+export function ProductCard({ p, badge, listName, meta }: { p: Product; badge?: Badge; listName?: string; meta?: string }) {
   const pv = priceView(p);
   const img = firstImage(p.pro_image);
   const available = inStock(p);
@@ -62,6 +62,10 @@ export function ProductCard({ p, badge, listName }: { p: Product; badge?: Badge;
         {Number((p as { min_order?: number }).min_order) > 1 && (
           <p className="px-0.5 text-[12px] leading-[16px] text-ink-muted">Pack of {(p as { min_order?: number }).min_order}</p>
         )}
+        {/* "Order again" history line ("4 orders · Mar 2026") — rendered only when provided, so every
+            other card call site (where meta is undefined) is visually unchanged. Mirrors the New App's
+            per-card buy-again meta. */}
+        {meta && <p className="truncate px-0.5 text-[12px] leading-[16px] text-ink-muted">{meta}</p>}
 
         {/* Price — 14 bold now-price + struck 14 muted MRP, baseline aligned. */}
         <div className="mt-1 flex items-baseline gap-1.5 px-0.5">

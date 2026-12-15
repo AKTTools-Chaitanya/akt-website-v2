@@ -102,23 +102,42 @@ export async function reorder(token: string, orderId: string): Promise<{ ok: boo
 }
 
 /**
- * Order Again — the product ids this customer has already PAID for, newest purchase first (api-app-buy-again).
- * IDS ONLY by design: names/prices/stock come from the catalogue (getProductsByIds), so a remembered
- * price is never shown stale. `user_id` is posted for symmetry but ignored (owner derived from token).
- * `data.pids` is a list of bare numbers today, or `{pid,...}` objects once the backend patch lands —
- * both are accepted. Endpoint caps at 20; an empty list means "nothing purchased yet" (not an error).
+ * One product this customer has paid for before, with whatever the server knows about how often
+ * (`buys`) and how recently (`lastBought`). Both are nullable because the pre-patch endpoint sends
+ * neither (bare-number wire shape). Mirrors the New App's `BuyAgainItem`.
  */
-export async function buyAgainIds(token: string, userId: number | string): Promise<number[]> {
-  const json = await post<{ status?: boolean; data?: { pids?: unknown } }>('api-app-buy-again', { user_id: userId }, token);
+export interface BuyAgainEntry { id: number; buys: number | null; lastBought: string | null }
+
+/**
+ * Order Again — the products this customer has already PAID for, newest purchase first (api-app-buy-again).
+ * IDS + optional history meta: names/prices/stock come from the catalogue (getProductsByIds), so a
+ * remembered price is never shown stale; `buys`/`lastBought` drive the per-card "4 orders · Mar 2026"
+ * line. `user_id` is posted for symmetry but ignored (owner derived from token). `data.pids` is a list
+ * of bare numbers (pre-patch) OR `{pid,buys,last_bought}` objects (post-patch) — both accepted, and a
+ * count the server did not send stays null (never guessed at 1). `page`/`limit` are forwarded only when
+ * asked (the staging endpoint supports paging; a backend that ignores them answers the first page). An
+ * empty list means "nothing purchased yet" (not an error).
+ */
+export async function buyAgainHistory(
+  token: string,
+  userId: number | string,
+  opts?: { page?: number; limit?: number },
+): Promise<BuyAgainEntry[]> {
+  const body: Record<string, unknown> = { user_id: userId };
+  if (opts?.page != null) body.page = opts.page;
+  if (opts?.limit != null) body.limit = opts.limit;
+  const json = await post<{ status?: boolean; data?: { pids?: unknown } }>('api-app-buy-again', body, token);
   const list = json?.status && Array.isArray(json.data?.pids) ? (json.data!.pids as unknown[]) : [];
-  const out: number[] = [];
+  const out: BuyAgainEntry[] = [];
   const seen = new Set<number>();
   for (const v of list) {
-    const n = Number(v && typeof v === 'object' ? (v as { pid?: unknown }).pid : v);
-    if (Number.isInteger(n) && n > 0 && !seen.has(n)) {
-      seen.add(n);
-      out.push(n);
-    }
+    const obj = v && typeof v === 'object' ? (v as { pid?: unknown; buys?: unknown; last_bought?: unknown }) : null;
+    const n = Number(obj ? obj.pid : v);
+    if (!Number.isInteger(n) || n <= 0 || seen.has(n)) continue;
+    seen.add(n);
+    const buys = obj ? Number(obj.buys) : NaN;
+    const last = obj && typeof obj.last_bought === 'string' ? obj.last_bought : null;
+    out.push({ id: n, buys: Number.isInteger(buys) && buys > 0 ? buys : null, lastBought: last });
   }
   return out;
 }
