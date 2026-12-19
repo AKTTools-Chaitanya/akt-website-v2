@@ -15,6 +15,7 @@ import { RecentlyViewedTracker } from '@/components/RecentlyViewedTracker';
 import { SetMobileTitle } from '@/lib/mobile-header';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductBuyBox } from '@/components/ProductBuyBox';
+import { ProductStickyBuy } from '@/components/ProductStickyBuy';
 import { ProductInfoTabs } from '@/components/ProductInfoTabs';
 import { SpecTable, FeatureList, Prose, BlockList, AttrTable, BuyBoxHighlights } from '@/components/ProductContent';
 import { ProductCard } from '@/components/ProductCard';
@@ -205,7 +206,10 @@ export default async function ProductPage({ params }: Params) {
             </details>
           )}
 
-          <ProductBuyBox item={cartItem} pack={view.pack} available={available} priceUnavailable={view.priceUnavailable} />
+          {/* Desktop: inline buy box. Mobile/tablet: the fixed sticky bar below is the primary CTA. */}
+          <div className="hidden lg:block">
+            <ProductBuyBox item={cartItem} pack={view.pack} available={available} priceUnavailable={view.priceUnavailable} />
+          </div>
 
           {/* Stock */}
           <div className="mt-4">
@@ -249,6 +253,10 @@ export default async function ProductPage({ params }: Params) {
           </div>
         </section>
       )}
+
+      {/* Mobile/tablet: spacer so the last content clears the fixed bar, then the sticky add bar itself. */}
+      <div aria-hidden className="h-20 lg:hidden" />
+      <ProductStickyBuy item={cartItem} pack={view.pack} available={available} priceUnavailable={view.priceUnavailable} />
     </div>
   );
 }
