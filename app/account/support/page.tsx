@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AccountPageHeader } from '@/components/account/AccountPageHeader';
 
 export const metadata: Metadata = {
   title: 'Help & Support',
@@ -24,14 +25,8 @@ const D = {
 
 export default function SupportLandingPage() {
   return (
-    <div className="container-x py-8">
-      <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
-        <Link href="/account" className="hover:text-brand-700">My Account</Link>
-        <span>/</span>
-        <span className="text-ink-soft">Help &amp; Support</span>
-      </nav>
-      <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">Help &amp; Support</h1>
-      <p className="mt-1.5 text-sm text-ink-muted">Track an order or raise a support request about a product, order or payment.</p>
+    <div className="container-x pb-8 pt-4 sm:pt-8">
+      <AccountPageHeader title="Help & Support" subtitle="Track an order or raise a support request about a product, order or payment." />
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {/* Track an order — reuses the existing orders + tracking */}

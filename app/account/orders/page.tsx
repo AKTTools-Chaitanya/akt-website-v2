@@ -9,6 +9,7 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { formatINR } from '@/lib/price';
 import type { OrderSummary } from '@/lib/orders-api';
 import { StatusBadge } from '@/components/account/StatusBadge';
+import { AccountPageHeader } from '@/components/account/AccountPageHeader';
 import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 
 /**
@@ -92,13 +93,8 @@ export default function OrdersPage() {
   };
 
   return (
-    <div className="container-x py-8">
-      <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
-        <Link href="/account" className="hover:text-brand-700">My Account</Link>
-        <span>/</span>
-        <span className="text-ink-soft">My Orders</span>
-      </nav>
-      <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">My Orders</h1>
+    <div className="container-x pb-8 pt-4 sm:pt-8">
+      <AccountPageHeader title="My Orders" />
 
       {state === 'loading' && (
         <div className="mt-6 space-y-4">

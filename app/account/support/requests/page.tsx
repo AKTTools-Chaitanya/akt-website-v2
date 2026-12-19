@@ -7,6 +7,7 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { formatOrderDate } from '@/lib/order-format';
 import { statusTone, SUPPORT_TONE_CLASS, type SupportRequest } from '@/lib/support-domain';
+import { SetMobileTitle } from '@/lib/mobile-header';
 
 /**
  * My Support Requests (Phase 1, read-only) — the customer's tickets from /api/support
@@ -48,15 +49,18 @@ export default function SupportRequestsPage() {
   useRevalidateOnRestore(() => { void load(); });
 
   return (
-    <div className="container-x py-8">
-      <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
-        <Link href="/account" className="hover:text-brand-700">My Account</Link>
-        <span>/</span>
-        <Link href="/account/support" className="hover:text-brand-700">Help &amp; Support</Link>
-        <span>/</span>
-        <span className="text-ink-soft">My requests</span>
-      </nav>
-      <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">My support requests</h1>
+    <div className="container-x pb-8 pt-4 sm:pt-8">
+      <SetMobileTitle title="My support requests" />
+      <div className="hidden sm:block">
+        <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
+          <Link href="/account" className="hover:text-brand-700">My Account</Link>
+          <span>/</span>
+          <Link href="/account/support" className="hover:text-brand-700">Help &amp; Support</Link>
+          <span>/</span>
+          <span className="text-ink-soft">My requests</span>
+        </nav>
+        <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">My support requests</h1>
+      </div>
 
       {state === 'loading' && (
         <div className="mt-6 space-y-3">

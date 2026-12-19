@@ -44,7 +44,7 @@ export default async function InvoicePage({ params }: { params: { id: string } }
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
       <SetMobileTitle title="Invoice" />
-      <nav className="mb-4 flex items-center gap-1.5 text-xs font-semibold text-ink-muted" aria-label="Breadcrumb">
+      <nav className="mb-4 hidden items-center gap-1.5 text-xs font-semibold text-ink-muted sm:flex" aria-label="Breadcrumb">
         <Link href="/account/orders" className="hover:text-brand-700">My Orders</Link>
         <span>/</span>
         <Link href={back} className="hover:text-brand-700">#{id}</Link>

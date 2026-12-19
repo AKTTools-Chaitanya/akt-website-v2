@@ -149,7 +149,7 @@ export default function AddressesPage() {
   const showError = !loading && loadError && !showForm && addresses.length === 0; // keep any already-loaded list visible
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-6 sm:py-8">
+    <main className="mx-auto w-full max-w-2xl px-4 pb-6 pt-4 sm:py-8">
       <SetMobileTitle title="My Addresses" />
       <div className="mb-5 flex items-center justify-between gap-3">
         <h1 className="hidden text-2xl font-black tracking-tight text-ink sm:block">My Addresses</h1>

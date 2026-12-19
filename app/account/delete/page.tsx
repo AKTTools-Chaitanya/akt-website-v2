@@ -7,6 +7,7 @@ import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { formatINR } from '@/lib/price';
 import { makeSingleFlight } from '@/lib/support-domain';
+import { SetMobileTitle } from '@/lib/mobile-header';
 import {
   deletionBlockedTitle, isTypedConfirmationValid, DELETE_WORD,
   type DeletionRequestResult, type DeletionConfirmResult,
@@ -172,8 +173,9 @@ export default function DeleteAccountPage() {
   const confirmReady = otp.length === 6 && isTypedConfirmationValid(typed) && !confirming;
 
   return (
-    <div className="container-x py-8">
-      <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
+    <div className="container-x pb-8 pt-4 sm:pt-8">
+      <SetMobileTitle title="Delete account" />
+      <nav className="mb-3 hidden items-center gap-1.5 text-xs text-ink-muted sm:flex" aria-label="Breadcrumb">
         <Link href="/account" className="hover:text-brand-700">My Account</Link>
         <span>/</span>
         <span className="text-ink-soft">Delete account</span>
@@ -190,7 +192,7 @@ export default function DeleteAccountPage() {
 
       {load === 'ready' && (
         <div className="max-w-xl">
-          <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">Delete account</h1>
+          <h1 className="hidden font-display text-2xl font-bold tracking-[-0.01em] text-ink sm:block">Delete account</h1>
 
           {/* explain */}
           {view === 'explain' && (
