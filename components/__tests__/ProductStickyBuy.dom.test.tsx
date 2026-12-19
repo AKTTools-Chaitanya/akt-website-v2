@@ -38,11 +38,12 @@ beforeEach(() => {
 });
 
 describe('ProductStickyBuy (PDP mobile sticky add bar)', () => {
-  it('empty cart, in stock → shows price + "Add to cart"; clicking adds the MOQ minimum and tracks', async () => {
+  it('empty cart, in stock → shows price + a pack-named CTA ("Add pack of 5"); clicking adds the MOQ minimum and tracks', async () => {
     setup({ pack: { min: 5, jump: 5, max: 50 } });
     expect(screen.getByText('₹498')).toBeInTheDocument();
     expect(screen.getByText(/Min 5/)).toBeInTheDocument(); // MOQ summary when min > 1
-    await userEvent.click(screen.getByRole('button', { name: /Add to cart/i }));
+    // A wholesale pack names the pack on the CTA, as in the New App (min === 1 keeps "Add to cart").
+    await userEvent.click(screen.getByRole('button', { name: /Add pack of 5/i }));
     expect(h.add).toHaveBeenCalledWith(ITEM, 5); // first add = min_order, not 1
     expect(h.track.addToCart).toHaveBeenCalledTimes(1);
   });

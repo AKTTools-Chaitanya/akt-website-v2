@@ -1,12 +1,11 @@
 import { notFound } from 'next/navigation';
-import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getProductBySlug } from '@/lib/api';
 import { getBrands, getCategoriesMeta } from '@/lib/catalog';
 import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-detail';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
-import { productUrl } from '@/lib/config';
+import { productUrl, bench } from '@/lib/config';
 import { buildMetadata, productSchema, breadcrumbSchema } from '@/lib/seo';
 import { seoOverride } from '@/lib/seo-overrides';
 import { JsonLd } from '@/components/JsonLd';
@@ -16,8 +15,9 @@ import { SetMobileTitle } from '@/lib/mobile-header';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductBuyBox } from '@/components/ProductBuyBox';
 import { ProductStickyBuy } from '@/components/ProductStickyBuy';
-import { ProductInfoTabs } from '@/components/ProductInfoTabs';
-import { SpecTable, FeatureList, Prose, BlockList, AttrTable, BuyBoxHighlights } from '@/components/ProductContent';
+import { ProductSections } from '@/components/ProductSections';
+import { ProductPackNote } from '@/components/ProductPackNote';
+import { SpecTable, FeatureList, BuyBoxHighlights } from '@/components/ProductContent';
 import { ProductCard } from '@/components/ProductCard';
 
 type Params = { params: { slug: string } };
@@ -106,31 +106,15 @@ export default async function ProductPage({ params }: Params) {
   const dims = ['length', 'width', 'height'].map((k) => Number((p as Record<string, unknown>)[k]) || 0);
   if (dims.every((n) => n > 0)) attrs.push({ label: 'Dimensions (L×W×H)', value: `${dims[0]} × ${dims[1]} × ${dims[2]} cm` });
 
-  // Tabs — only sections that actually have content.
-  const hasDescription = !!view.description || view.features.length > 0 || view.sections.length > 0;
-  const tabs = [
-    hasDescription && {
-      id: 'description',
-      label: 'Description',
-      content: (
-        <div className="space-y-6">
-          <Prose text={view.description} />
-          {view.features.length > 0 && (
-            <div>
-              <h3 className="mb-2 text-sm font-semibold text-ink">Key features</h3>
-              <FeatureList items={view.features} />
-            </div>
-          )}
-          <BlockList blocks={view.sections} />
-        </div>
-      ),
-    },
-    view.specs.length > 0 && { id: 'specifications', label: 'Specifications', content: <SpecTable specs={view.specs} /> },
-    attrs.length > 0 && { id: 'additional', label: 'Additional information', content: <AttrTable rows={attrs} /> },
-  ].filter(Boolean) as { id: string; label: string; content: ReactNode }[];
-
+  // Buy-box quick peek — a short spec/feature preview behind "More product details", so a desktop
+  // customer can glance at the essentials without scrolling to the full stacked sections below.
   const morePreview = view.specs.length > 0 ? <SpecTable specs={view.specs.slice(0, 6)} /> : <FeatureList items={view.features.slice(0, 6)} />;
   const hasMore = view.specs.length > 0 || view.features.length > 0;
+
+  // Low-stock ("Only N left"): the New App shows the live count at/below its threshold (qty <= 5).
+  // `bench.lowStockThreshold` mirrors that exact number; `available` already covers qty <= 0.
+  const stockQty = Number((p as { qty?: unknown }).qty) || 0;
+  const lowStock = available && stockQty > 0 && stockQty <= bench.lowStockThreshold;
 
   return (
     <div className="container-x py-6 lg:py-10">
@@ -195,6 +179,9 @@ export default async function ProductPage({ params }: Params) {
             </>
           )}
 
+          {/* MOQ / pack — "Sold in packs of N", mirroring the New App's ProductPack block. */}
+          <ProductPackNote pack={view.pack} unitPrice={pv.price} />
+
           {/* Up to three concise highlights (verbatim from product data) */}
           <BuyBoxHighlights items={view.highlights} />
 
@@ -216,15 +203,19 @@ export default async function ProductPage({ params }: Params) {
             <ProductBuyBox item={cartItem} pack={view.pack} available={available} priceUnavailable={view.priceUnavailable} />
           </div>
 
-          {/* Stock */}
+          {/* Stock — In stock / Out of stock, plus the New App's low-stock "Only N left" urgency. */}
           <div className="mt-4">
-            {available ? (
-              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
-                <span className="h-2 w-2 rounded-full bg-success" /> In stock
-              </span>
-            ) : (
+            {!available ? (
               <span className="inline-flex items-center gap-1.5 text-sm font-medium text-danger">
                 <span className="h-2 w-2 rounded-full bg-danger" /> Out of stock
+              </span>
+            ) : lowStock ? (
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand">
+                <span className="h-2 w-2 rounded-full bg-brand" /> Only {stockQty} left
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
+                <span className="h-2 w-2 rounded-full bg-success" /> In stock
               </span>
             )}
           </div>
@@ -244,8 +235,14 @@ export default async function ProductPage({ params }: Params) {
         </div>
       </div>
 
-      {/* Full-width product information — tabs on desktop, accordions on mobile */}
-      <ProductInfoTabs tabs={tabs} />
+      {/* Full-width product information — stacked sections, as the New App presents them. */}
+      <ProductSections
+        description={view.description}
+        specs={view.specs}
+        features={view.features}
+        sections={view.sections}
+        attrs={attrs}
+      />
 
       {/* Related — shared ProductCard */}
       {data.related_products?.length > 0 && (
