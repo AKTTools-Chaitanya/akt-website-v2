@@ -72,6 +72,25 @@ export function MobileTopBar() {
       )}
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {/* Home keeps the brand logo on the left; its action slot carries two quick links beside it —
+            Wishlist (saved products) and Support (help & order assistance). */}
+        {isHome && (
+          <>
+            <WishlistCount />
+            <Link
+              href="/account/support"
+              aria-label="Support"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-ink transition hover:bg-surface-strong"
+            >
+              <svg className="h-[21px] w-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M5 13v-2a7 7 0 0 1 14 0v2" />
+                <rect x="3" y="12.5" width="4" height="6.5" rx="1.6" />
+                <rect x="17" y="12.5" width="4" height="6.5" rx="1.6" />
+                <path d="M19 19v.4a3 3 0 0 1-3 3h-2.5" />
+              </svg>
+            </Link>
+          </>
+        )}
         {/* PDP: a search icon (keeps the gallery high), mirroring the New App's Product header. Opens
             the keyboard-aware search sheet (a bare /search link would redirect to /categories). */}
         {chrome.search === 'icon' && <SearchSheet variant="icon" />}
