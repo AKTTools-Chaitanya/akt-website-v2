@@ -121,7 +121,9 @@ export function CatalogView({
             {/* Product count + sort — one row, like the app. */}
             <div className="mb-4 flex items-center justify-between gap-3 sm:mb-0">
               <span className="text-sm text-ink-muted">
-                {result.total.toLocaleString('en-IN')} {result.total === 1 ? 'product' : 'products'}
+                {/* The shared Meili index caps totals at 1,000 (maxTotalHits), so a larger catalogue
+                    reads as "1,000+" rather than a wrong exact number — exactly as the New App does. */}
+                {result.total >= 1000 ? '1,000+' : result.total.toLocaleString('en-IN')} {result.total === 1 ? 'product' : 'products'}
               </span>
               <SortSelect basePath={basePath} params={params} />
             </div>
