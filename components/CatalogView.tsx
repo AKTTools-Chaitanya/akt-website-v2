@@ -132,11 +132,14 @@ export function CatalogView({
               <ProductGrid products={result.hits} listName={heading} />
             ) : (
               <div className="rounded-card border border-surface-border bg-surface py-20 text-center">
-                <p className="text-ink-soft">No products found.</p>
+                {/* New App ListingScreen empty state — a warmer, contextual message, not a flat
+                    "No products found." so the web doesn't read as a colder, different product. */}
+                <p className="text-[15px] font-semibold text-ink">Nothing here right now</p>
+                <p className="mt-1 text-sm text-ink-soft">{filtersActive ? 'Try removing a filter.' : 'This selection has no products at the moment.'}</p>
                 {filtersActive && (
                   <Link
                     href={catalogHref(basePath, params, CLEARED_FILTERS)}
-                    className="mt-2 inline-block text-sm font-medium text-brand-700 hover:underline"
+                    className="mt-3 inline-block text-sm font-medium text-brand-700 hover:underline"
                   >
                     Clear filters
                   </Link>
