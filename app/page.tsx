@@ -21,7 +21,6 @@ import { WhyShop } from '@/components/WhyShop';
 import { AkInfoCta } from '@/components/AkInfoCta';
 import { Newsletter } from '@/components/Newsletter';
 import { SeoLinks } from '@/components/SeoLinks';
-import { WhatsAppBar } from '@/components/WhatsAppBar';
 
 /**
  * Homepage — driven by the SHARED New App homepage API (api-app-home?v=1). Content sections and
@@ -64,7 +63,6 @@ export default async function Home() {
       <Newsletter />
       {/* All descriptive / SEO link text stays at the very bottom. */}
       <SeoLinks />
-      <WhatsAppBar />
     </>
   );
 }
