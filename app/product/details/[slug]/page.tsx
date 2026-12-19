@@ -186,6 +186,11 @@ export default async function ProductPage({ params }: Params) {
                   </>
                 )}
               </div>
+              {/* Rupee savings, in brand red — mirrors the New App PDP (ProductInfo "Save ₹X") and the
+                  product card the customer arrived from, so the card and the PDP never disagree. */}
+              {pv.onSale && pv.mrp > pv.price && (
+                <p className="mt-1.5 text-[13px] font-bold text-brand">Save {formatINR(pv.mrp - pv.price)}</p>
+              )}
               <p className="mt-1 text-xs text-ink-muted">Inclusive of all taxes</p>
             </>
           )}
