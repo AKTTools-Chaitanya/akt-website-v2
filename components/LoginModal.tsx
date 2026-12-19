@@ -310,7 +310,7 @@ export function LoginModal() {
 
           {step === 'phone' && (
             <form onSubmit={sendOtp} className="mt-5 space-y-3">
-              <div className="flex items-center rounded-lg border border-surface-border focus-within:border-brand">
+              <div className="flex items-center rounded-lg border border-surface-border transition focus-within:border-ink focus-within:ring-2 focus-within:ring-ink/10">
                 <span className="pl-3 pr-2 text-sm text-ink-muted" aria-hidden>+91</span>
                 <input
                   autoFocus inputMode="numeric" type="tel" value={phone}
