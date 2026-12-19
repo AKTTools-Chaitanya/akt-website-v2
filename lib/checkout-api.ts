@@ -456,12 +456,14 @@ export async function paymentStatus(aktOrderId: string): Promise<PaymentStatusVi
  * SAFETY — it does NOT change the payment lifecycle:
  *   - the backend owns the verdict. This call cannot mark anything PAID/FAILED; it asks the backend to
  *     re-read Cashfree and act only if the parent order is terminal with no attempt that could settle.
- *   - V2 sends RECONCILE (the "returned with no verdict" path, see lib/payment-flow.ts `shouldReconcile`),
- *     which ASSERTS NOTHING — a still-settleable attempt is answered transient and the order stays
- *     ACTIVE/resumable. On a DEFINITIVE cancel (the Web SDK's `payment_aborted`) it sends USERDROPPED,
- *     the New App's `verdict === 'cancelled'` path, which asserts the sheet was abandoned so the hold is
- *     released now. Both run AFTER the authoritative backend poll, and a late SUCCESS always wins
- *     (`refuse:backend-paid`). FAILED stays in the contract for parity/tests; V2 never asserts it.
+ *   - V2 ALWAYS sends RECONCILE (the "returned with no verdict" path, see lib/payment-flow.ts
+ *     `shouldReconcile`), which ASSERTS NOTHING — a still-settleable attempt is answered transient and
+ *     the order stays ACTIVE/resumable. AKT-UPIBACK 2026-12-19: V2 no longer asserts USERDROPPED on a
+ *     `payment_aborted`, because the Web SDK cannot distinguish a definitive sheet dismissal from a mere
+ *     UPI-app round-trip (both resolve `payment_aborted`); asserting the drop wrongly terminated a still-
+ *     payable UPI-back order and dropped its restored wallet. The call runs AFTER the authoritative
+ *     backend poll, and a late SUCCESS always wins (`refuse:backend-paid`). FAILED/USERDROPPED stay in
+ *     the contract for parity/tests; V2 never asserts either.
  *   - idempotency is the CLIENT's responsibility (the endpoint has no server guard of its own): the
  *     caller fires it at most once per order while unsettled — see `makeDropGuard` / `dropIsSettled`.
  */
