@@ -1166,7 +1166,16 @@ export default function CheckoutPage() {
           <div className="min-w-0">
             <div className="truncate text-[11px] font-medium uppercase tracking-wide text-ink-muted">{payLabel}</div>
             <div className="text-lg font-bold leading-tight tabular-nums text-ink">{inr(payOnline)}</div>
-            {(blockerNote || placeErr) && <div className="truncate text-[11px] text-ink-muted">{placeErr || blockerNote}</div>}
+            {/* When an invalid coupon is what's blocking Pay, the REMOVE lives in the Coupons card far up
+                the scroll — out of reach from this fixed bar. Surface the action here so the customer can
+                clear it at the exact spot they're tapping, instead of a dead-end truncated hint. */}
+            {summary?.coupon?.invalidated && !placeErr ? (
+              <button type="button" onClick={() => void removeCode()} disabled={couponBusy} className="text-left text-[11px] font-semibold text-brand underline underline-offset-2 disabled:opacity-50">
+                {couponBusy ? 'Removing…' : 'Remove coupon to continue'}
+              </button>
+            ) : (blockerNote || placeErr) ? (
+              <div className="truncate text-[11px] text-ink-muted">{placeErr || blockerNote}</div>
+            ) : null}
           </div>
           <button type="button" onClick={payAction} disabled={payDisabled} className="flex h-12 min-w-[9.5rem] items-center justify-center rounded-xl bg-brand px-6 text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-40">
             {payPrimary}
