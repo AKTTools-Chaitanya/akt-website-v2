@@ -7,6 +7,7 @@ import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { formatOrderDate } from '@/lib/order-format';
+import { SetMobileTitle } from '@/lib/mobile-header';
 import {
   statusTone, SUPPORT_TONE_CLASS, supportComposerMode, validateComposerMessage,
   makeSingleFlight, MAX_SUPPORT_MESSAGE, type SupportRequest,
@@ -113,8 +114,9 @@ export default function SupportRequestDetailPage() {
   const canSend = validateComposerMessage(draft).ready && !sending;
 
   return (
-    <div className="container-x py-8">
-      {Breadcrumb}
+    <div className="container-x pb-8 pt-4 sm:pt-8">
+      <SetMobileTitle title="Support request" />
+      <div className="hidden sm:block">{Breadcrumb}</div>
 
       {state === 'loading' && <div className="mt-2 space-y-4">{[0, 1].map((i) => <div key={i} className="h-28 animate-pulse rounded-card border border-surface-border bg-surface-alt" />)}</div>}
 

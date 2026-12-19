@@ -7,6 +7,7 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { formatINR } from '@/lib/price';
 import type { OrderSummary } from '@/lib/orders-api';
+import { SetMobileTitle } from '@/lib/mobile-header';
 import {
   visibleGroups, validateSupportForm, validatePhoto, MAX_PHOTOS, makeSingleFlight,
   type SupportCategory, type SupportGroup,
@@ -138,9 +139,12 @@ export default function NewSupportPage() {
   );
 
   return (
-    <div className="container-x py-8">
-      {Breadcrumb}
-      <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">Get support</h1>
+    <div className="container-x pb-8 pt-4 sm:pt-8">
+      <SetMobileTitle title="Get support" />
+      <div className="hidden sm:block">
+        {Breadcrumb}
+        <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">Get support</h1>
+      </div>
 
       {load === 'loading' && <div className="mt-6 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-card border border-surface-border bg-surface-alt" />)}</div>}
 

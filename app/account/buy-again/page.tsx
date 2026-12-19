@@ -6,6 +6,7 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { useCart } from '@/lib/cart';
 import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { ProductGrid } from '@/components/ProductGrid';
+import { AccountPageHeader } from '@/components/account/AccountPageHeader';
 import type { Product } from '@/lib/types';
 
 /**
@@ -95,14 +96,8 @@ export default function BuyAgainAllPage() {
   useRevalidateOnRestore(() => { void load(); });
 
   return (
-    <div className="container-x py-8">
-      <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
-        <Link href="/account" className="hover:text-brand-700">My Account</Link>
-        <span>/</span>
-        <span className="text-ink-soft">Order again</span>
-      </nav>
-      <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">Order again</h1>
-      <p className="mt-1.5 text-sm text-ink-muted">Everything you&apos;ve bought before — add it back in a tap.</p>
+    <div className="container-x pb-8 pt-4 sm:pt-8">
+      <AccountPageHeader title="Order again" subtitle="Everything you've bought before — add it back in a tap." />
 
       {state === 'loading' && (
         <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">

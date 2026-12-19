@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useAuthModal } from '@/lib/auth-modal';
 import { useCart } from '@/lib/cart';
 import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
 import { formatINR } from '@/lib/price';
 import { launchCashfreeCheckout } from '@/lib/cashfree-web';
+import { AccountPageHeader } from '@/components/account/AccountPageHeader';
 import {
   validateTopupAmount, makeSingleFlight, amountSign,
   WALLET_TONE_CLASS, type WalletTxn, type TopupOutcome,
@@ -185,9 +185,8 @@ export function WalletScreen() {
   /* --------------------------------- render --------------------------------- */
   if (guest) {
     return (
-      <div className="container-x py-8">
-        <Breadcrumb />
-        <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">Wallet</h1>
+      <div className="container-x pb-8 pt-4 sm:pt-8">
+        <AccountPageHeader title="Wallet" />
         <div className="mt-6 rounded-card border border-surface-border bg-surface p-8 text-center">
           <p className="text-ink-soft">Sign in to see your wallet balance and add money.</p>
           <button onClick={openLogin} className="mt-4 inline-flex rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700">Sign in</button>
@@ -199,9 +198,8 @@ export function WalletScreen() {
   const busy = phase.kind === 'working' || phase.kind === 'verifying';
 
   return (
-    <div className="container-x py-8">
-      <Breadcrumb />
-      <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">Wallet</h1>
+    <div className="container-x pb-8 pt-4 sm:pt-8">
+      <AccountPageHeader title="Wallet" />
 
       {/* Balance card */}
       <div className="mt-6 overflow-hidden rounded-card border border-surface-border bg-surface">
@@ -357,16 +355,6 @@ function TxnRow({ t }: { t: WalletTxn }) {
         <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${WALLET_TONE_CLASS[t.status]}`} data-testid={`txn-status-${t.id}`}>{t.label}</span>
       </div>
     </li>
-  );
-}
-
-function Breadcrumb() {
-  return (
-    <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
-      <Link href="/account" className="hover:text-brand-700">My Account</Link>
-      <span>/</span>
-      <span className="text-ink-soft">Wallet</span>
-    </nav>
   );
 }
 

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useWishlist } from '@/lib/wishlist';
 import { useAuthModal } from '@/lib/auth-modal';
 import { ProductGrid } from '@/components/ProductGrid';
+import { AccountPageHeader } from '@/components/account/AccountPageHeader';
 
 /**
  * Wishlist (G3.5) — Option A. The customer's saved products as standard V2 product cards (each card's
@@ -17,13 +18,8 @@ export function WishlistScreen() {
   const loading = !ready || mode === 'loading';
 
   return (
-    <div className="container-x py-8">
-      <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
-        <Link href="/account" className="hover:text-brand-700">My Account</Link>
-        <span>/</span>
-        <span className="text-ink-soft">Wishlist</span>
-      </nav>
-      <h1 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink">My Wishlist</h1>
+    <div className="container-x pb-8 pt-4 sm:pt-8">
+      <AccountPageHeader title="My Wishlist" crumb="Wishlist" />
 
       {loading && (
         <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
