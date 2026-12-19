@@ -25,7 +25,7 @@ export function HeroSearch() {
           autoComplete="off"
           placeholder="Search part, model or brand…"
           aria-label="Search products"
-          className="w-full rounded-2xl border border-surface-border bg-surface py-4 pl-12 pr-4 text-base text-ink shadow-card outline-none transition placeholder:text-ink-muted focus:border-brand focus:ring-4 focus:ring-brand/10"
+          className="w-full rounded-2xl border border-surface-border bg-surface py-4 pl-12 pr-4 text-base text-ink shadow-card outline-none transition placeholder:text-ink-muted focus:border-ink focus:ring-4 focus:ring-ink/10"
         />
       </form>
       <div className="mt-3 flex flex-wrap gap-2">

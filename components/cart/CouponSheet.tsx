@@ -141,7 +141,7 @@ export function CouponSheet({
           spellCheck={false}
           disabled={writing}
           aria-label="Coupon code"
-          className={`h-12 flex-1 rounded-xl border px-3 text-[14px] tracking-wide text-ink outline-none placeholder:text-ink-muted focus:border-brand ${error ? 'border-danger' : 'border-surface-border'}`}
+          className={`h-12 flex-1 rounded-xl border px-3 text-[14px] tracking-wide text-ink outline-none transition placeholder:text-ink-muted ${error ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/15' : 'border-surface-border focus:border-ink focus:ring-2 focus:ring-ink/10'}`}
         />
         <button
           onClick={() => void tryCode(code)}

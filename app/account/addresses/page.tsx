@@ -322,7 +322,7 @@ function Field({
         inputMode={inputMode}
         readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
-        className={`w-full rounded-lg border px-3 py-2.5 text-sm text-ink outline-none transition focus:border-brand ${error ? 'border-danger' : 'border-surface-border'} ${readOnly ? 'bg-surface-strong/40 text-ink-soft' : 'bg-surface'}`}
+        className={`w-full rounded-lg border px-3 py-2.5 text-sm text-ink outline-none transition ${error ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/15' : 'border-surface-border focus:border-ink focus:ring-2 focus:ring-ink/10'} ${readOnly ? 'bg-surface-strong/40 text-ink-soft' : 'bg-surface'}`}
       />
       {error ? <span className="mt-1 block text-[12px] text-danger">{error}</span> : hint ? <span className="mt-1 block text-[12px] text-ink-muted">{hint}</span> : null}
     </label>

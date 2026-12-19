@@ -13,7 +13,7 @@ export function SortSelect({ basePath, params }: { basePath: string; params: Cat
       <select
         value={params.sort}
         onChange={(e) => router.push(catalogHref(basePath, params, { sort: e.target.value, page: 1 }))}
-        className="rounded-lg border border-surface-border bg-surface py-2 pl-3 pr-8 text-sm text-ink outline-none transition focus:border-brand"
+        className="rounded-lg border border-surface-border bg-surface py-2 pl-3 pr-8 text-sm text-ink outline-none transition focus:border-ink focus:ring-2 focus:ring-ink/10"
       >
         {SORT_OPTIONS.map((o) => (
           <option key={o.key} value={o.key}>

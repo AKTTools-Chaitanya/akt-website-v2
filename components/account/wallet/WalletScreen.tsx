@@ -251,7 +251,7 @@ export function WalletScreen() {
                       id="topup-amount" inputMode="numeric" value={amount} disabled={busy}
                       onChange={(e) => { setAmount(e.target.value.replace(/[^\d]/g, '')); setAmountErr(null); }}
                       placeholder="Enter amount"
-                      className="w-44 rounded-xl border border-surface-border bg-surface py-3 pl-7 pr-3 text-sm font-semibold text-ink outline-none focus:border-brand"
+                      className="w-44 rounded-xl border border-surface-border bg-surface py-3 pl-7 pr-3 text-sm font-semibold text-ink outline-none transition focus:border-ink focus:ring-2 focus:ring-ink/10"
                     />
                   </div>
                   <button onClick={start} disabled={busy}

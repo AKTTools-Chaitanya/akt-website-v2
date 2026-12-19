@@ -100,7 +100,7 @@ export function OtpInput({ value, onChange, onComplete, disabled, error, autoFoc
             maxLength={1}
             aria-label={`Digit ${i + 1} of ${OTP_LENGTH}`}
             aria-invalid={error ? true : undefined}
-            className="h-12 w-full min-w-0 rounded-lg border border-surface-border bg-transparent text-center text-lg font-semibold tracking-normal text-ink outline-none focus:border-brand disabled:opacity-60"
+            className="h-12 w-full min-w-0 rounded-lg border border-surface-border bg-transparent text-center text-lg font-semibold tracking-normal text-ink outline-none transition focus:border-ink focus:ring-2 focus:ring-ink/10 disabled:opacity-60"
           />
         ))}
       </div>

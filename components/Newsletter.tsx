@@ -16,7 +16,7 @@ export function Newsletter() {
             required
             placeholder="Enter your email address"
             aria-label="Email address"
-            className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-3 text-sm text-white outline-none placeholder:text-white/40 focus:border-brand-400"
+            className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/40 focus:border-white/70 focus:ring-2 focus:ring-white/10"
           />
           <button type="submit" className="shrink-0 rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700">
             Subscribe

@@ -211,7 +211,7 @@ export default function NewSupportPage() {
           <div>
             <label htmlFor="support-order" className="mb-1.5 block text-sm font-semibold text-ink">{chosen.orderRequired ? 'Which order is this about?' : 'Order (optional)'}</label>
             <select id="support-order" value={orderId ?? ''} onChange={(e) => setOrderId(e.target.value || null)}
-              className={`w-full rounded-xl border bg-surface px-3 py-3 text-sm text-ink outline-none focus:border-brand ${orderError ? 'border-danger' : 'border-surface-border'}`}>
+              className={`w-full rounded-xl border bg-surface px-3 py-3 text-sm text-ink outline-none transition ${orderError ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/15' : 'border-surface-border focus:border-ink focus:ring-2 focus:ring-ink/10'}`}>
               <option value="">{orders.length ? 'Select an order' : 'No orders found'}</option>
               {orders.map((o) => <option key={o.id} value={o.id}>#{o.id} · {o.leadItem} · {formatINR(o.total)}</option>)}
             </select>
@@ -223,7 +223,7 @@ export default function NewSupportPage() {
             <label htmlFor="support-message" className="mb-1.5 block text-sm font-semibold text-ink">Tell us more</label>
             <textarea id="support-message" rows={5} value={message} onChange={(e) => setMessage(e.target.value)}
               placeholder="Describe the issue…"
-              className={`w-full rounded-xl border bg-surface px-3 py-3 text-sm text-ink outline-none focus:border-brand ${messageError ? 'border-danger' : 'border-surface-border'}`} />
+              className={`w-full rounded-xl border bg-surface px-3 py-3 text-sm text-ink outline-none transition ${messageError ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/15' : 'border-surface-border focus:border-ink focus:ring-2 focus:ring-ink/10'}`} />
             {messageError && <p className="mt-1 text-sm text-danger">{messageError}</p>}
           </div>
 

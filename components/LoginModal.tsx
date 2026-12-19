@@ -372,7 +372,7 @@ export function LoginModal() {
                 onChange={(e) => setEmail(e.target.value)}
                 aria-label="Email address"
                 placeholder="you@example.com"
-                className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-sm text-ink outline-none focus:border-brand"
+                className="w-full rounded-lg border border-surface-border bg-transparent py-3 px-3 text-sm text-ink outline-none transition focus:border-ink focus:ring-2 focus:ring-ink/10"
               />
               {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
               <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
