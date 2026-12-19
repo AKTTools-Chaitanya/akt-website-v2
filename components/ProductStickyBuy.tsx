@@ -75,7 +75,7 @@ export function ProductStickyBuy({
             onClick={onAdd}
             className="h-12 min-w-[9.5rem] rounded-xl bg-brand px-6 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-700"
           >
-            Add to cart
+            {pack.min > 1 ? `Add pack of ${pack.min}` : 'Add to cart'}
           </button>
         ) : (
           <div className="inline-flex h-12 items-center rounded-xl bg-brand text-white" aria-label="Quantity in cart">
