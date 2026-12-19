@@ -85,14 +85,14 @@ export function CatalogView({
         filtersActive={filtersActive}
       />
 
-      <div className={`mt-4 sm:mt-5 ${subNav ? 'grid grid-cols-[88px_minmax(0,1fr)] gap-2.5 sm:gap-3 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8' : ''}`}>
+      <div className={`mt-4 sm:mt-5 ${subNav ? '-mx-4 grid grid-cols-[88px_minmax(0,1fr)] gap-2 pr-4 sm:mx-0 sm:grid-cols-[88px_minmax(0,1fr)] sm:gap-3 sm:pr-0 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8' : ''}`}>
         {/* The left subcategory rail at EVERY width — the New App CategoryBrowseScreen model: an 88px
             image rail on phones (RAIL_WIDTH), a wider labelled list on desktop, with the product grid to
             its right. The rail is PINNED and INDEPENDENTLY SCROLLABLE — it stays beside the grid and
             scrolls on its own (max-height between the sticky filter row and the bottom tab bar) while the
             product grid scrolls with the page, exactly like the app's two separate lists. */}
         {subNav && (
-          <aside className="scrollbar-hide sticky self-start overflow-y-auto rounded-2xl bg-surface-alt/70 p-1 top-[calc(var(--app-header-h,116px)+2.75rem)] max-h-[calc(100dvh-var(--app-header-h,116px)-2.75rem-3.75rem)] lg:top-[128px] lg:max-h-[calc(100vh-9rem)] lg:rounded-none lg:bg-transparent lg:p-0">
+          <aside className="scrollbar-hide sticky self-start overflow-y-auto bg-surface-alt px-0.5 py-1 top-[calc(var(--app-header-h,116px)+2.75rem)] max-h-[calc(100dvh-var(--app-header-h,116px)-2.75rem-3.75rem)] lg:top-[128px] lg:max-h-[calc(100vh-9rem)] lg:bg-transparent lg:px-0 lg:py-0">
             <SubcategoryRail subNav={subNav} />
           </aside>
         )}

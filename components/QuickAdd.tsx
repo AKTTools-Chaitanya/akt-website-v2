@@ -46,7 +46,7 @@ export function QuickAdd({ item, disabled }: { item: Omit<CartItem, 'qty'>; disa
         className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-brand/50 px-2.5 text-[13px] font-semibold text-brand transition hover:bg-brand hover:text-white"
       >
         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
-        <span className="hidden min-[400px]:inline">Add</span>
+        <span className="qa-add-label">Add</span>
       </button>
     );
   }

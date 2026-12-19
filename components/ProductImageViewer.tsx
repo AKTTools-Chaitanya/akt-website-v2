@@ -58,6 +58,25 @@ export function ProductImageViewer({
   const count = images.length;
   const zoomed = scale > MIN_SCALE + 0.01;
 
+  // Back button closes the viewer instead of leaving the PDP. When the viewer opens we push a history
+  // entry (same URL); a Back gesture pops it and we treat that as "close". Closing by X / Esc / backdrop
+  // runs the cleanup, which consumes our pushed entry so the forward stack stays clean and a later Back
+  // behaves normally. onClose is read through a ref so a parent passing a fresh closure each render
+  // can't retrigger this effect (which would spuriously push/pop history while the viewer is open).
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    window.history.pushState({ pdpImageViewer: true }, '');
+    const onPop = () => onCloseRef.current();
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      // Closed by something other than Back → our entry is still on top; pop it ourselves.
+      if (window.history.state?.pdpImageViewer) window.history.back();
+    };
+  }, [open]);
+
   const reset = useCallback(() => {
     setScale(MIN_SCALE);
     setPan({ x: 0, y: 0 });

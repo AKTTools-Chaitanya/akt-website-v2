@@ -27,7 +27,7 @@ export function ProductCard({ p, badge, listName, meta }: { p: Product; badge?: 
   const selItem = { item_id: String(p.pro_id), item_name: p.pro_name, price: pv.price };
 
   return (
-    <div className="group flex h-full flex-col rounded-card border border-surface-border bg-surface p-1.5">
+    <div className="group flex h-full flex-col rounded-card border border-surface-border bg-surface p-1.5 [container-type:inline-size] [container-name:qa-card]">
       <SelectItemLink href={productUrl(p.pro_url)} className="flex flex-1 flex-col" item={selItem} listName={listName}>
         {/* Photo plate — square, NO border of its own (the card's one border encloses it, like the
             New App: two nested outlines read as heavy). Keeps only its rounded corners. */}

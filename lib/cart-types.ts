@@ -26,9 +26,23 @@ export interface CartLine {
   status: number;
 }
 
+/**
+ * A line the server moved to `out_of_stock_items` — shown to the customer (by name) so they know
+ * WHICH item to remove, kept in the cart, but never charged. `name`/`image` come straight from the
+ * backend's own `product_name`/`product_image` (the same fields a normal cart line carries); the
+ * New App names these on both its cart and review screens and the website must match.
+ */
+export interface UnavailableLine {
+  pid: number;
+  qty: number;
+  name: string;
+  image: string;
+  reason: string;
+}
+
 export interface CartSummary {
   items: CartLine[];
-  unavailable: Array<{ pid: number; qty: number; reason: string }>;
+  unavailable: UnavailableLine[];
   notices: Array<{ pid: number; from: number; to: number; reason: string }>;
   totals: {
     subtotal_paise: number; promo_paise: number; coupon_paise: number; shipping_paise: number;
@@ -67,7 +81,7 @@ export interface CheckoutSummary {
   reasons: string[];
   cart_hash: string;
   items: CartLine[];
-  unavailable: Array<{ pid: number; qty: number; reason: string }>;
+  unavailable: UnavailableLine[];
   coupon?: { code: string | null; discount_paise: number; invalidated: boolean };
   address: Address | null;
   shipping: ShippingOption | null;

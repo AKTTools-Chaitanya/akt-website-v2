@@ -41,6 +41,13 @@ export function MobileTopBar() {
   const title = (entry && entry.path === pathname ? entry.title : TITLES[pathname]) ?? 'AKTTOOLS';
   const chrome = chromeFor(pathname); // central per-route config (search icon + cart visibility)
 
+  // Browse / search screens (a full-width search field sits right below) carry their back arrow and
+  // wishlist INSIDE that field's row — see MobileSearchSlot — so the page title no longer needs its own
+  // row. Dropping this bar there reclaims ~48px at the top of every category, brand and search page
+  // (the title was redundant with the subcategory rail + breadcrumb that already name where you are).
+  // Pages with no field below (cart, account, checkout, PDP, info) keep this bar: it is their only label.
+  if (!isHome && (chrome.search === 'pill' || chrome.search === 'input')) return null;
+
   return (
     <div className="container-x flex items-center gap-1.5 py-2.5">
       {!isHome && (

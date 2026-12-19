@@ -19,6 +19,7 @@ import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
 import { CouponWin } from '@/components/cart/CouponWin';
 import { DeliverySheet } from '@/components/checkout/DeliverySheet';
+import { AddressSheet } from '@/components/checkout/AddressSheet';
 import type { Address } from '@/lib/addresses-api';
 import type { CheckoutSummary, PlaceResult, EligibleCoupon } from '@/lib/cart-types';
 
@@ -44,7 +45,9 @@ export default function CheckoutPage() {
 
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressId, setAddressId] = useState<number | null>(null);
-  const [changingAddr, setChangingAddr] = useState(false);
+  // Which address picker is open, if any. Delivery and billing share one <AddressSheet> (New App parity
+  // — "Change" opens a focused address list, not an inline radio list expanding on the checkout page).
+  const [addressSheetMode, setAddressSheetMode] = useState<'delivery' | 'billing' | null>(null);
   const [itemsOpen, setItemsOpen] = useState(false);
   const [prices, setPrices] = useState(false);
   // GST invoice — a collapsible card (New App "GST invoice" Block). Opening it is the intent to add
@@ -73,7 +76,6 @@ export default function CheckoutPage() {
   // Billing address (New App BillingCard). `null` = same as delivery (invoice only; sends nothing).
   // A chosen SAVED-address id different from delivery is sent to the invoice, never the courier.
   const [billingAddressId, setBillingAddressId] = useState<number | null>(null);
-  const [billingPicker, setBillingPicker] = useState(false);
   // Agent Name (New App) — the caller the customer credits for this order. Optional, never preselected.
   const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
   const [agentId, setAgentId] = useState<string | null>(null);
@@ -131,7 +133,7 @@ export default function CheckoutPage() {
         setAddresses(list);
         const def = list.find((a) => a.is_default)?.id ?? list[0]?.id ?? null;
         setAddressId(def);
-        if (!def) setChangingAddr(true);
+        if (!def) setAddressSheetMode('delivery');
       }
       setLoading(false);
     })();
@@ -670,6 +672,12 @@ export default function CheckoutPage() {
   // "Select delivery option" until a courier is chosen.
   const needsDelivery = !!summary?.ready && !deliveryChosen;
   const blockerNote = needsDelivery ? 'Select a delivery option' : summary && !summary.ready ? (REASON[summary.reasons[0]] ?? '') : '';
+  // The pay-card reason bullets. When items are unavailable we name them in a dedicated banner (with a
+  // path to remove each), so the generic "Some items are no longer available — review your cart" bullet
+  // would just be a vaguer duplicate — drop it here and let the banner carry that reason.
+  const payReasons = summary && !summary.ready
+    ? summary.reasons.filter((r) => !(r === 'out_of_stock' && summary.unavailable.length > 0))
+    : [];
   // New App parity: an outstanding same-basket order resumes rather than places anew, so the button
   // reads "Continue payment" (the backend answers the re-used ref with the existing order + session).
   const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : (w?.outstanding ? 'Continue payment' : 'Place order');
@@ -710,8 +718,8 @@ export default function CheckoutPage() {
   // layout stays byte-identical while desktop only re-flows where each card sits. (New App mockup.)
   // ---------------------------------------------------------------------------------------------
   const addressBlock = (
-            <Block title="Delivery address" actionLabel={selected && !changingAddr ? 'Change' : undefined} onAction={() => setChangingAddr(true)} attention={ready && !selected}>
-              {selected && !changingAddr ? (
+            <Block title="Delivery address" actionLabel={addresses.length ? (selected ? 'Change' : 'Select') : undefined} onAction={() => setAddressSheetMode('delivery')} attention={ready && !selected}>
+              {selected ? (
                 <div className="flex items-start gap-3">
                   <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/[0.08] text-brand"><PinIcon /></span>
                   <div className="min-w-0 text-[13px] leading-relaxed">
@@ -727,42 +735,15 @@ export default function CheckoutPage() {
               ) : addresses.length === 0 ? (
                 <Link href="/account/addresses" className="flex items-center gap-2 text-[13px] font-semibold text-brand">+ Add a delivery address</Link>
               ) : (
-                <div className="space-y-2">
-                  {addresses.map((a) => (
-                    <label key={a.id} className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${addressId === a.id ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
-                      <input type="radio" name="addr" checked={addressId === a.id} onChange={() => { setAddressId(a.id); setChangingAddr(false); }} className="mt-1 accent-brand" />
-                      <div className="text-[13px] leading-relaxed">
-                        <div className="font-semibold text-ink">{a.name}{a.id === effDefaultId && <span className="ml-1 text-[11px] text-brand">Default</span>}</div>
-                        <div className="text-ink-soft">{a.address1}, {a.city}, {a.state} — {a.pincode}</div>
-                      </div>
-                    </label>
-                  ))}
-                  <Link href="/account/addresses" className="inline-block text-[12px] font-medium text-ink-muted underline active:text-brand">+ Add new address</Link>
-                </div>
+                <button type="button" onClick={() => setAddressSheetMode('delivery')} className="flex w-full items-center gap-2 text-left text-[13px] font-semibold text-brand">Select a delivery address</button>
               )}
             </Block>
   );
   // Billing address — invoice only. Defaults to the delivery address (sends nothing); a different
   // SAVED address can be chosen. It never affects the courier quote or charge.
   const billingBlock = (
-            <Block title="Billing address" actionLabel={billingPicker ? undefined : (billingSame ? 'Change' : 'Edit')} onAction={() => setBillingPicker(true)}>
-              {billingPicker ? (
-                <div className="space-y-2" role="radiogroup" aria-label="Billing address">
-                  <label className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${billingSame ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
-                    <input type="radio" name="billing" checked={billingSame} onChange={() => { setBillingAddressId(null); setBillingPicker(false); }} className="mt-0.5 accent-brand" />
-                    <div className="text-[13px]"><div className="font-semibold text-ink">Same as delivery address</div><div className="text-ink-muted">Used for your invoice only.</div></div>
-                  </label>
-                  {addresses.filter((a) => a.id !== addressId).map((a) => (
-                    <label key={a.id} className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${billingAddressId === a.id ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
-                      <input type="radio" name="billing" checked={billingAddressId === a.id} onChange={() => { setBillingAddressId(a.id); setBillingPicker(false); }} className="mt-1 accent-brand" />
-                      <div className="text-[13px] leading-relaxed">
-                        <div className="font-semibold text-ink">{a.name}</div>
-                        <div className="text-ink-soft">{a.address1}, {a.city}, {a.state} — {a.pincode}</div>
-                      </div>
-                    </label>
-                  ))}
-                </div>
-              ) : billingSame ? (
+            <Block title="Billing address" actionLabel={billingSame ? 'Change' : 'Edit'} onAction={() => setAddressSheetMode('billing')}>
+              {billingSame ? (
                 <div className="flex items-center gap-3 text-[13px]">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-strong text-ink-muted"><ReceiptIcon /></span>
                   <div><div className="text-ink">Same as delivery address</div><div className="text-ink-muted">Used for your invoice only.</div></div>
@@ -853,15 +834,25 @@ export default function CheckoutPage() {
                     )}
                   </div>
                 );
-              })() : (
-                <p className="text-[13px] text-ink-muted">{gstPairReady(gstCompany.trim(), normaliseGstin(gstNumber)) ? `GSTIN ending ${gstinTail(normaliseGstin(gstNumber))} will be on the invoice.` : 'Add a GST invoice for this order (optional).'}</p>
+              })() : gstPairReady(gstCompany.trim(), normaliseGstin(gstNumber)) ? (
+                // Applied state — an affirmative row (check + accent), like the Coupon and Wallet rows,
+                // so a set GST invoice no longer reads as an empty optional section. Tap "Edit" to change.
+                <div className="flex items-center gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success/15 text-success"><CheckIcon /></span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-semibold text-success">GST invoice added</div>
+                    <div className="truncate text-[11.5px] text-ink-muted">GSTIN •••{gstinTail(normaliseGstin(gstNumber))} will be on the invoice</div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[13px] text-ink-muted">Add a GST invoice for this order (optional).</p>
               )}
             </Block>
   );
   // Agent Name — the caller the customer credits for this order. Optional, never preselected;
   // the backend owns attribution (agent_id).
   const agentBlock = (
-            <Block title="Agent Name" actionLabel={agentPicker ? undefined : (selectedAgent ? 'Change' : 'Choose')} onAction={openAgentPicker}>
+            <Block title="Agent Name" actionLabel={agentPicker ? 'Done' : (selectedAgent ? 'Change' : 'Choose')} onAction={agentPicker ? () => setAgentPicker(false) : openAgentPicker}>
               {agentPicker ? (
                 <div className="space-y-2" role="radiogroup" aria-label="Agent name">
                   <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${!agentId ? 'border-brand bg-brand/[0.04]' : 'border-surface-border'}`}>
@@ -1000,12 +991,41 @@ export default function CheckoutPage() {
             )}
           </section>
   );
+  // Unavailable-items banner — shown at EVERY width (above both the stacked and the two-column trees),
+  // because the inline pay card is hidden below sm, so a phone would otherwise see no detail at all.
+  // Names each out-of-stock item (New App ReviewScreen parity) so the customer knows WHICH to remove,
+  // with a link straight to the cart where removal happens. Checkout itself can't edit the basket.
+  const unavailableBanner = summary && summary.unavailable.length > 0 ? (
+    <div className="mb-3 overflow-hidden rounded-2xl border border-signal/40 bg-signal-soft/40" data-testid="checkout-unavailable">
+      <div className="flex items-center gap-2 px-4 pt-3 text-[13px] font-semibold text-signal">
+        <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+        {summary.unavailable.length === 1 ? 'One item is no longer available' : `${summary.unavailable.length} items are no longer available`}
+      </div>
+      <ul className="space-y-1.5 px-4 py-2.5">
+        {summary.unavailable.map((u) => (
+          <li key={u.pid} className="flex items-center gap-2.5" data-testid={`checkout-unavailable-${u.pid}`}>
+            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-surface-border bg-white">
+              {u.image ? (/* eslint-disable-next-line @next/next/no-img-element */ <img src={mediaUrl('', u.image)} alt={u.name} className="h-full w-full object-contain opacity-70" />) : null}
+            </div>
+            <div className="min-w-0 flex-1 text-[12.5px]">
+              <div className="line-clamp-1 text-ink">{u.name || `Item #${u.pid}`}</div>
+              <div className="text-[11.5px] text-ink-muted">Qty {u.qty} · {u.reason}</div>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <Link href="/cart" className="flex items-center justify-between border-t border-signal/20 px-4 py-2.5 text-[12.5px] font-semibold text-brand">
+        Remove them in your cart to continue
+        <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
+      </Link>
+    </div>
+  ) : null;
   // Inline pay card — mobile (sm) through tablet (below xl) only; desktop uses the sticky summary.
   const inlinePayCard = (
           <div className="hidden rounded-2xl border border-surface-border bg-surface p-4 sm:block">
             {payExtras}
-            {summary && !summary.ready && summary.reasons.length > 0 && (
-              <ul className="mb-3 space-y-1">{summary.reasons.map((r) => <li key={r} className="text-[12px] text-signal">• {REASON[r] ?? r}</li>)}</ul>
+            {payReasons.length > 0 && (
+              <ul className="mb-3 space-y-1">{payReasons.map((r) => <li key={r} className="text-[12px] text-signal">• {REASON[r] ?? r}</li>)}</ul>
             )}
             {placeErr && <p className="mb-3 text-[12px] text-danger">{placeErr}</p>}
             <div className="mb-3 flex items-center justify-between">
@@ -1046,8 +1066,8 @@ export default function CheckoutPage() {
         <div className="text-xl font-bold tabular-nums text-ink">{inr(payOnline)}</div>
       </div>
       {payExtras}
-      {summary && !summary.ready && summary.reasons.length > 0 && (
-        <ul className="mb-3 space-y-1">{summary.reasons.map((r) => <li key={r} className="text-[12px] text-signal">• {REASON[r] ?? r}</li>)}</ul>
+      {payReasons.length > 0 && (
+        <ul className="mb-3 space-y-1">{payReasons.map((r) => <li key={r} className="text-[12px] text-signal">• {REASON[r] ?? r}</li>)}</ul>
       )}
       {placeErr && <p className="mb-3 text-[12px] text-danger">{placeErr}</p>}
       <button disabled={payDisabled} onClick={payAction} className="flex w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
@@ -1075,6 +1095,8 @@ export default function CheckoutPage() {
         {summary?.changed && (
           <div className="mb-3 rounded-xl border border-signal/30 bg-signal-soft/50 px-4 py-2.5 text-[12.5px] text-ink">Your cart changed — review the updated total before paying.</div>
         )}
+
+        {unavailableBanner}
 
         {/* Mobile & tablet (below lg): one stacked column, in the approved New-App order. Unchanged. */}
         <div className="space-y-3 lg:hidden">
@@ -1142,6 +1164,20 @@ export default function CheckoutPage() {
         selectedId={shippingMethod}
         onChoose={(id) => setShippingMethod(id)}
         busy={repricing}
+      />
+      {/* Delivery + billing address picker — one sheet, opened by either block's "Change", rendered
+          once at the root (the blocks appear in both the mobile and desktop trees). New App parity. */}
+      <AddressSheet
+        open={addressSheetMode !== null}
+        mode={addressSheetMode ?? 'delivery'}
+        onClose={() => setAddressSheetMode(null)}
+        addresses={addresses}
+        selectedId={addressSheetMode === 'billing' ? billingAddressId : addressId}
+        defaultId={effDefaultId}
+        deliveryAddressId={addressId}
+        sameAsDelivery={billingSame}
+        onChoose={(id) => { if (addressSheetMode === 'billing') setBillingAddressId(id); else setAddressId(id); }}
+        onChooseSame={() => setBillingAddressId(null)}
       />
     </div>
   );
