@@ -31,6 +31,7 @@ const REASON: Record<string, string> = {
   cart_empty: 'Your cart is empty',
   out_of_stock: 'Some items are no longer available — review your cart',
   below_mov: 'Your cart is below the minimum order value',
+  coupon_invalid: 'Remove the coupon — it no longer applies to this cart',
   no_delivery: 'We don’t deliver to this pincode yet',
   gst_invalid: 'Enter a valid GSTIN, or clear the GST fields',
 };
@@ -634,7 +635,7 @@ export default function CheckoutPage() {
   // The pre-coupon goods total (taxable + GST), which the backend tests coupon min_order against —
   // the website analogue of the New App's couponBasis.
   const couponBasis = t ? Math.round(t.subtotal_paise / 100) : 0;
-  const bestOffer = summary?.coupon?.code ? null : pickBestOffer(eligible, couponBasis);
+  const bestOffer = summary?.coupon?.code || summary?.coupon?.invalidated ? null : pickBestOffer(eligible, couponBasis);
   const savingsPaise = cart?.totals.savings_paise ?? 0;
   // Pay bar amount: when the wallet covers part of the order, the customer pays the online remainder;
   // otherwise the full grand total. Every figure here is the server's (summary.wallet / totals).
@@ -908,7 +909,21 @@ export default function CheckoutPage() {
   const couponsCard = (
           <section className="rounded-2xl border border-surface-border bg-surface p-4">
             <h2 className="mb-3 text-[13px] font-semibold text-ink">Coupons &amp; offers</h2>
-            {summary?.coupon?.code ? (
+            {summary?.coupon?.invalidated ? (
+              /* The backend dropped this coupon (expired, or the cart fell below its min order) but keeps
+                 it reserved, so Place order is blocked until it's removed. Surface that REMOVE here —
+                 without it the customer saw only the server's "Remove the coupon" error and no control. */
+              <div className="flex items-center gap-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-danger/10 text-danger" aria-hidden>
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-semibold text-danger">{summary.coupon.code ? `${summary.coupon.code} can’t be used for this order` : 'A coupon on your cart is no longer valid'}</div>
+                  <div className="text-[11.5px] text-ink-muted">Remove it to place your order</div>
+                </div>
+                <button onClick={() => void removeCode()} disabled={couponBusy} className="shrink-0 text-[12px] font-bold text-brand disabled:opacity-50">{couponBusy ? '…' : 'REMOVE'}</button>
+              </div>
+            ) : summary?.coupon?.code ? (
               <div className="flex items-center gap-3">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-success/15 text-success"><CheckIcon /></span>
                 <div className="min-w-0 flex-1">

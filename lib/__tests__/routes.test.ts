@@ -342,6 +342,21 @@ describe('GET /api/checkout/summary', () => {
     expect(s.gst.valid).toBe(false);
     expect(s.reasons).toContain('gst_invalid');
   });
+
+  it('AKT-CPNDROP: a backend-dropped coupon (fell below its min) gates readiness AND names a removable coupon chip', async () => {
+    // The reported bug: the coupon stays reserved on the cart, so the place route rejects with
+    // "Remove the coupon …" — but the summary set coupon.code=null, so the UI showed no REMOVE and
+    // the customer was stuck. Now it blocks Pay with coupon_invalid and names the coupon so the
+    // Coupons card can render a REMOVE (removeCode() deletes it by droppedCoupon.id).
+    m.viewCheckout.mockResolvedValue({
+      grandTotal: 775, weightKg: 1, walletBalance: 0, couponBasis: 775, coupon: null,
+      couponDropped: 'below_minimum', droppedCoupon: { code: 'D2MINHIGH', id: '77' }, minimumOrder: null,
+    });
+    const s = (await (await summaryGET(getReq('/api/checkout/summary?address_id=5'))).json()).data;
+    expect(s.ready).toBe(false);
+    expect(s.reasons).toContain('coupon_invalid');
+    expect(s.coupon).toMatchObject({ code: 'D2MINHIGH', discount_paise: 0, invalidated: true });
+  });
 });
 
 describe('GET /api/cart — AKT-RESVVIEW reservation flagging', () => {

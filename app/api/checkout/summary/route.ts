@@ -104,6 +104,10 @@ export async function GET(req: NextRequest) {
     if (cart.items.length === 0) reasons.push('cart_empty');
     if (unavailable.length > 0 || cart.items.some((l) => !l.in_stock)) reasons.push('out_of_stock');
     if (totals.minimumOrder && !totals.minimumOrder.met) reasons.push('below_mov');
+    // A coupon the backend dropped (expired / below its own min_order) stays reserved on the cart, so
+    // the place route rejects with "Remove the coupon …". Block Pay here with a reason the customer can
+    // act on, rather than letting them hit that dead-end — the Coupons card surfaces a REMOVE for it.
+    if (totals.couponDropped) reasons.push('coupon_invalid');
     if (address && options.length === 0) reasons.push('no_delivery');
     const gstValid = gstNumber.length === 0 || GSTIN.test(gstNumber);
     if (gstNumber.length > 0 && !gstValid) reasons.push('gst_invalid');
@@ -116,7 +120,7 @@ export async function GET(req: NextRequest) {
       items: cart.items,
       unavailable,
       coupon: totals.coupon || totals.couponDropped
-        ? { code: totals.coupon?.code ?? null, discount_paise: toPaise(totals.coupon?.amount ?? 0), invalidated: totals.couponDropped !== null }
+        ? { code: totals.coupon?.code ?? totals.droppedCoupon?.code ?? null, discount_paise: toPaise(totals.coupon?.amount ?? 0), invalidated: totals.couponDropped !== null }
         : undefined,
       address,
       shipping: option ? { id: option.id, name: option.courier, rate_paise: toPaise(option.charge), eta: option.eta } : null,
