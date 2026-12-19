@@ -3,6 +3,8 @@
 import { useState, useRef, useEffect, useCallback, type FormEvent, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { track } from '@/lib/gtm';
+import { getRecentSearches, pushRecentSearch, removeRecentSearch, clearRecentSearches } from '@/lib/recent-searches';
+import { POPULAR_SEARCHES } from '@/lib/popular-searches';
 
 interface Suggestion {
   label: string;
@@ -36,6 +38,11 @@ export function SearchAutocomplete({
   const [items, setItems] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  // Per-device recent-search history (panel empty state). Loaded on mount and refreshed whenever the
+  // field regains focus, so a term searched since (the sheet closes on navigation) shows on re-open.
+  const [recents, setRecents] = useState<string[]>([]);
+  const refreshRecents = useCallback(() => setRecents(getRecentSearches()), []);
+  useEffect(() => { refreshRecents(); }, [refreshRecents]);
   const boxRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -88,6 +95,7 @@ export function SearchAutocomplete({
     const term = q.trim();
     if (term) {
       track.search(term); // GA4 search — once per real submission (term only, no PII)
+      pushRecentSearch(term); // remember the typed query for the "Recent" chips (local only)
       go(`/search?q=${encodeURIComponent(term)}`);
     }
   };
@@ -109,8 +117,12 @@ export function SearchAutocomplete({
     const t = term.trim();
     if (!t) return;
     track.search(t);
+    pushRecentSearch(t); // chip tap / "Search for X" also promotes the term in history
     go(`/search?q=${encodeURIComponent(t)}`);
   };
+
+  const onRemoveRecent = (term: string) => setRecents(removeRecentSearch(term));
+  const onClearRecents = () => { clearRecentSearches(); setRecents([]); };
 
   // PANEL layout — one full-screen surface (the mobile search sheet): a back button + field header, then
   // the results in-flow directly below, like the New App. No floating second card, no gap.
@@ -141,7 +153,7 @@ export function SearchAutocomplete({
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={onKeyDown}
-                onFocus={() => items.length > 0 && setOpen(true)}
+                onFocus={() => { refreshRecents(); if (items.length > 0) setOpen(true); }}
                 placeholder="Search tools, parts or brands…"
                 aria-label="Search products"
                 role="combobox"
@@ -160,6 +172,51 @@ export function SearchAutocomplete({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {/* Empty state (New-App parity): the search screen is not blank — recent history (per-device)
+              then popular seeds, so there is always something to tap. Shown until a real term is typed. */}
+          {term.length < 2 && (
+            <div className="px-4 py-5">
+              {recents.length > 0 && (
+                <section className="mb-7">
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-ink-muted">Recent</span>
+                    <button type="button" onClick={onClearRecents} className="text-[13px] font-bold text-brand transition active:opacity-70">
+                      Clear
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {recents.map((t) => (
+                      <span key={t} className="inline-flex items-center rounded-full border border-surface-border bg-surface-alt py-1.5 pl-3 pr-1.5 text-[13px] text-ink-soft">
+                        <button type="button" onClick={() => runTerm(t)} className="inline-flex items-center gap-1.5">
+                          <svg className="h-3.5 w-3.5 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+                          <span className="max-w-[60vw] truncate">{t}</span>
+                        </button>
+                        <button type="button" onClick={() => onRemoveRecent(t)} aria-label={`Remove ${t} from recent searches`} className="ml-1 grid h-5 w-5 shrink-0 place-items-center rounded-full text-ink-muted transition hover:bg-surface-strong hover:text-ink">
+                          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <section>
+                <div className="mb-3 text-[11px] font-bold uppercase tracking-[0.14em] text-ink-muted">Popular right now</div>
+                <div className="flex flex-wrap gap-2">
+                  {POPULAR_SEARCHES.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => runTerm(t)}
+                      className="inline-flex items-center gap-2 rounded-full border border-surface-border bg-surface px-3.5 py-2 text-[13px] font-medium text-ink-soft transition hover:border-brand hover:text-brand active:border-brand"
+                    >
+                      <svg className="h-3.5 w-3.5 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 17l6-6 4 4 7-7" /><path d="M14 8h6v6" /></svg>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
           {open && items.length > 0 && (
             <ul id="search-suggestions" role="listbox">
               {items.map((s, i) => (

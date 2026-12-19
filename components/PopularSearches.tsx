@@ -1,8 +1,7 @@
 import Link from 'next/link';
+import { POPULAR_SEARCHES as TERMS } from '@/lib/popular-searches';
 
-/** Popular searches — seeds intent and teaches the search-first habit. */
-const TERMS = ['iPhone 15 Screen', 'Qianli Tools', 'Hot Air Station', 'Microscope', 'PCB Holder', 'Charging IC', 'Solder Wire', 'BGA Rework'];
-
+/** Popular searches — seeds intent and teaches the search-first habit (shared term list). */
 export function PopularSearches() {
   return (
     <section className="container-x mt-8">
