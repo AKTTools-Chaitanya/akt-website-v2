@@ -56,10 +56,18 @@ describe('sharedCart.get — mapping', () => {
     expect(s.mov.met).toBe(true);
   });
 
-  it('maps out_of_stock_items to unavailable[]', async () => {
-    fetchMock.mockResolvedValueOnce(okCart({ ...CART, cart_items: [], out_of_stock_items: [{ product_id: '99', cart_qty: 1, stock_message: 'Out of stock' }] }));
+  it('maps out_of_stock_items to unavailable[] — with the product name + image so the UI can name which item to remove', async () => {
+    fetchMock.mockResolvedValueOnce(okCart({ ...CART, cart_items: [], out_of_stock_items: [
+      { product_id: '99', cart_qty: 1, product_name: 'Baku BK-3500 Hot Air Station', product_image: 'a.jpg,b.jpg', stock_message: 'Out of stock' },
+    ] }));
     const s = await sharedCart.get('dev1');
-    expect(s.unavailable).toEqual([{ pid: 99, qty: 1, reason: 'Out of stock' }]);
+    expect(s.unavailable).toEqual([{ pid: 99, qty: 1, name: 'Baku BK-3500 Hot Air Station', image: 'a.jpg', reason: 'Out of stock' }]);
+  });
+
+  it('falls back to a blank name/image and "Out of stock" when the backend omits them', async () => {
+    fetchMock.mockResolvedValueOnce(okCart({ ...CART, cart_items: [], out_of_stock_items: [{ product_id: '99', cart_qty: 1, stock_message: 'None' }] }));
+    const s = await sharedCart.get('dev1');
+    expect(s.unavailable).toEqual([{ pid: 99, qty: 1, name: '', image: '', reason: 'Out of stock' }]);
   });
 
   it('throws CartUnavailableError on a network failure', async () => {

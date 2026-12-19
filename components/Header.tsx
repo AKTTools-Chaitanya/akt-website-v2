@@ -11,7 +11,7 @@ import { HeaderHeightVar } from './HeaderHeightVar';
 /**
  * Header.
  *   - Desktop (≥sm): logo + a prominent inline search + Account/Cart, with the "smart" top nav below
- *     (Home · All Categories · Shop by Brand · Track Order · Support, current page hidden).
+ *     (Home · All Categories · Shop by Brand · Wishlist · Support, current page hidden).
  *   - Mobile (<sm): the New App's app-style compact bar (back + page title + cart; logo on home only),
  *     then a full-width search row. Account lives in the bottom tab bar. The whole header is sticky,
  *     so the search stays pinned; the listing pages pin their filter row directly beneath it.

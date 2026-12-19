@@ -166,7 +166,19 @@ function toSummary(data: Record<string, unknown>): CartSummary {
   const items = rawItems.map(toLine).filter((l): l is CartLine => l !== null);
   const rawOos = Array.isArray(data.out_of_stock_items) ? (data.out_of_stock_items as Record<string, unknown>[]) : [];
   const unavailable = rawOos
-    .map((it) => ({ pid: num(it.product_id), qty: num(it.cart_qty), reason: String(it.stock_message ?? 'Out of stock') }))
+    .map((it) => {
+      // The backend ships out_of_stock_items with the SAME fields as a cart line, so the product name
+      // and image are right here — the UI needs them to tell the customer WHICH item to remove (the
+      // New App names them on cart + review; the website used to drop them and show only a count).
+      const msg = String(it.stock_message ?? '').trim();
+      return {
+        pid: num(it.product_id),
+        qty: num(it.cart_qty),
+        name: String(it.product_name ?? '').trim(),
+        image: String(it.product_image ?? '').split(',')[0]!.trim(),
+        reason: msg && msg !== 'None' ? msg : 'Out of stock',
+      };
+    })
     .filter((u) => u.pid);
 
   const subtotal_paise = paise(data.cart_sub_total);

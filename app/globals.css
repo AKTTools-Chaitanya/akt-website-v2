@@ -62,6 +62,14 @@ h1, h2, h3 {
 .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 
+/* Quick-add "Add" label — card-width aware, not viewport aware (New App parity: the control's room
+   comes from the CARD, not the screen). The ProductCard is a size container (`qa-card`); the label
+   shows only when the card is wide enough that "Add" + the "Save ₹X" line both read. On dense cards
+   (e.g. a category grid beside the 88px subcategory rail) it collapses to the "+" chip so the saving
+   stays legible — exactly the budget the New App computes from the card width. */
+.qa-add-label { display: none; }
+@container qa-card (min-width: 150px) { .qa-add-label { display: inline; } }
+
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

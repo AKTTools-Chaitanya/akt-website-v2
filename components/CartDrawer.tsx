@@ -107,9 +107,28 @@ export function CartDrawer() {
                 );
               })}
 
+              {/* Unavailable items — named (not a bare count) so the customer can see and remove the
+                  exact item, matching the New App + the full cart page. */}
               {summary?.unavailable?.length ? (
-                <div className="py-4 text-[12px] text-signal">
-                  {summary.unavailable.length} item(s) are no longer available and were not included.
+                <div className="py-4" data-testid="drawer-unavailable">
+                  <p className="mb-1 text-[12px] font-semibold text-signal">
+                    {summary.unavailable.length === 1 ? 'One item is no longer available' : `${summary.unavailable.length} items are no longer available`}
+                  </p>
+                  {summary.unavailable.map((u) => (
+                    <div key={u.pid} className="flex items-center gap-3 py-2" data-testid={`drawer-unavailable-${u.pid}`}>
+                      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-md border border-ink/10 bg-white">
+                        {u.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={mediaUrl('', u.image)} alt={u.name} className="h-full w-full object-contain opacity-60" />
+                        ) : null}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="line-clamp-1 text-[12.5px] font-medium text-ink-soft">{u.name || `Item #${u.pid}`}</div>
+                        <div className="text-[11px] text-ink-muted">{u.reason}</div>
+                      </div>
+                      <button onClick={() => removeItem({ id: String(u.pid), name: u.name, price: 0, qty: u.qty })} className="shrink-0 text-[11px] text-ink-muted underline hover:text-brand">Remove</button>
+                    </div>
+                  ))}
                 </div>
               ) : null}
             </div>

@@ -205,9 +205,31 @@ export default function CartPage() {
               );
             })}
 
+            {/* Unavailable items — the server keeps these in the cart but never charges them. The New
+                App shows each one (name + reason) with its own remove control instead of a bare count,
+                so the customer knows WHICH item to remove; the website now matches. */}
             {summary?.unavailable?.length ? (
-              <div className="border-t border-surface-border px-3.5 py-3 text-[12.5px] text-signal">
-                {summary.unavailable.length} item(s) are no longer available and were removed from your total.
+              <div className="border-t border-surface-border" data-testid="cart-unavailable">
+                <div className="px-3.5 pt-3 text-[12px] font-semibold text-signal">
+                  {summary.unavailable.length === 1 ? 'One item is no longer available' : `${summary.unavailable.length} items are no longer available`}
+                </div>
+                {summary.unavailable.map((u) => (
+                  <div key={u.pid} className="flex items-start gap-3 px-3.5 py-3" data-testid={`cart-unavailable-${u.pid}`}>
+                    <div className="h-[56px] w-[56px] shrink-0 overflow-hidden rounded-xl border border-surface-border bg-white">
+                      {u.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={mediaUrl('', u.image)} alt={u.name} className="h-full w-full object-contain opacity-60" />
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="line-clamp-2 text-[13px] font-medium leading-snug text-ink-soft">{u.name || `Item #${u.pid}`}</div>
+                      <span className="mt-1 inline-block rounded-md bg-surface-strong px-2 py-0.5 text-[11px] font-semibold text-ink-muted">{u.reason}</span>
+                    </div>
+                    <button onClick={() => removeItem({ id: String(u.pid), name: u.name, price: 0, qty: u.qty })} aria-label={`Remove ${u.name || 'item'}`} className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition active:text-brand">
+                      <Trash />
+                    </button>
+                  </div>
+                ))}
               </div>
             ) : null}
           </div>
