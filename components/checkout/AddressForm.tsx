@@ -79,6 +79,8 @@ export function AddressForm({ onSaved, onCancel }: { onSaved: (addresses: Addres
 
       <Field
         label="Pincode"
+        name="postal-code"
+        autoComplete="postal-code"
         inputRef={pinRef}
         value={form.pincode}
         inputMode="numeric"
@@ -89,14 +91,14 @@ export function AddressForm({ onSaved, onCancel }: { onSaved: (addresses: Addres
 
       {resolved && (
         <div className="grid grid-cols-2 gap-3">
-          <Field label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} readOnly={pin.cityLocked} error={showErrors ? errors.city : null} />
-          <Field label="State" value={pin.state} onChange={() => {}} readOnly />
+          <Field label="City" name="address-level2" autoComplete="address-level2" value={form.city} onChange={(v) => setForm({ ...form, city: v })} readOnly={pin.cityLocked} error={showErrors ? errors.city : null} />
+          <Field label="State" name="address-level1" autoComplete="address-level1" value={pin.state} onChange={() => {}} readOnly />
         </div>
       )}
 
-      <Field label="Full name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} error={showErrors ? errors.name : null} />
-      <Field label="Flat / House / Building no." value={form.address1} onChange={(v) => setForm({ ...form, address1: v })} error={showErrors ? errors.line1 : null} />
-      <Field label="Area, street, landmark (optional)" value={form.address2} onChange={(v) => setForm({ ...form, address2: v })} error={showErrors ? errors.line2 : null} />
+      <Field label="Full name" name="name" autoComplete="name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} error={showErrors ? errors.name : null} />
+      <Field label="Flat / House / Building no." name="address-line1" autoComplete="address-line1" value={form.address1} onChange={(v) => setForm({ ...form, address1: v })} error={showErrors ? errors.line1 : null} />
+      <Field label="Area, street, landmark (optional)" name="address-line2" autoComplete="address-line2" value={form.address2} onChange={(v) => setForm({ ...form, address2: v })} error={showErrors ? errors.line2 : null} />
 
       <div>
         <span className="mb-1.5 block text-[12px] font-medium text-ink-muted">Save address as</span>
@@ -130,17 +132,20 @@ export function AddressForm({ onSaved, onCancel }: { onSaved: (addresses: Addres
 }
 
 function Field({
-  label, value, onChange, inputMode, readOnly, error, hint, inputRef,
+  label, value, onChange, inputMode, readOnly, error, hint, inputRef, name, autoComplete,
 }: {
   label: string; value: string; onChange: (v: string) => void;
   inputMode?: 'numeric' | 'text'; readOnly?: boolean; error?: string | null; hint?: string;
-  inputRef?: React.RefObject<HTMLInputElement>;
+  inputRef?: React.RefObject<HTMLInputElement>; name?: string; autoComplete?: string;
 }) {
   return (
     <label className="block">
       <span className="mb-1 block text-[12px] font-medium text-ink-muted">{label}</span>
       <input
         ref={inputRef}
+        id={name}
+        name={name}
+        autoComplete={autoComplete}
         value={value}
         inputMode={inputMode}
         readOnly={readOnly}
