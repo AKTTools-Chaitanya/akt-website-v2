@@ -17,6 +17,8 @@ import { HomeSearch } from '@/components/HomeSearch';
 import { HomeSections } from '@/components/HomeSections';
 import { RecentlyViewed } from '@/components/RecentlyViewed';
 import { LearnGrow } from '@/components/LearnGrow';
+import { WhyShop } from '@/components/WhyShop';
+import { AkInfoCta } from '@/components/AkInfoCta';
 import { Newsletter } from '@/components/Newsletter';
 import { SeoLinks } from '@/components/SeoLinks';
 import { WhatsAppBar } from '@/components/WhatsAppBar';
@@ -54,6 +56,11 @@ export default async function Home() {
       {/* Recently viewed sits after the shelves, before Learn & Grow (the New App's admin placement). */}
       <RecentlyViewed />
       <LearnGrow />
+      {/* The New App's closing pair (home/blocks.tsx): the "Our promise" trust row, then the AK Info
+          training-institute card — so the website's Home closes on the same reassurance + brand the
+          app does, instead of ending on newsletter/SEO chrome. */}
+      <WhyShop />
+      <AkInfoCta />
       <Newsletter />
       {/* All descriptive / SEO link text stays at the very bottom. */}
       <SeoLinks />
