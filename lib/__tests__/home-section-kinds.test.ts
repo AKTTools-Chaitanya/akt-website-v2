@@ -20,6 +20,8 @@ const DEALS_ITEM = { ...RAIL_ITEM, is_campaign: true, campaign_pct: 54 };
 const CATEGORY_ITEM = { id: 7, image: 'c.jpg', target: { type: 'category', id: 7 }, title: 'Microscopes', type: 'category' };
 const BRAND_ITEM = { id: 3, logo: 'b.png', name: 'Sunshine', product_count: 120, products: [], slug: 'sunshine' };
 const HERO_ITEM = { id: 1, image: 'h.jpg', target: { type: 'search', q: 'repair tools' }, title: 'Repair tools', subtitle: '', cta_label: 'Shop', h: 600, w: 1200 };
+// The admin's notice strip, exactly as the legacy adapter mirrors it (title → text, optional cta/target).
+const ANNOUNCEMENT_ITEM = { id: 3, title: '🚚 Same-day dispatch before 2 PM', subtitle: null, cta_label: 'Learn more', target: { type: 'url', url: '/collections/deals' }, text: '🚚 Same-day dispatch before 2 PM' };
 
 const PRODUCT_RAIL_KEYS = [
   'deals', 'hot_selling_tools', 'hot_selling_spare', 'hot_selling_stencil',
@@ -34,6 +36,9 @@ describe('classify — every production section key maps to a concrete, renderab
     expect(classify('hero', [HERO_ITEM] as Items)).toBe('hero');
     expect(classify('categories', [CATEGORY_ITEM] as Items)).toBe('categories');
     expect(classify('brands', [BRAND_ITEM] as Items)).toBe('brands');
+    // Regression (G3.2): the admin announcement strip must NOT fall through to a product/category kind
+    // and vanish — it classifies by key, as the New App renders it.
+    expect(classify('announcement', [ANNOUNCEMENT_ITEM] as Items)).toBe('announcement');
   });
 
   it('every product-rail key classifies as products (via the real price/mrp item shape)', () => {
@@ -45,7 +50,7 @@ describe('classify — every production section key maps to a concrete, renderab
 
   it('NO production (non-personalised) section key falls through to "other"', () => {
     const everyKeyedExample: Array<[string, Record<string, unknown>]> = [
-      ['hero', HERO_ITEM], ['categories', CATEGORY_ITEM], ['brands', BRAND_ITEM],
+      ['hero', HERO_ITEM], ['categories', CATEGORY_ITEM], ['brands', BRAND_ITEM], ['announcement', ANNOUNCEMENT_ITEM],
       ...PRODUCT_RAIL_KEYS.map((k) => [k, k === 'deals' ? DEALS_ITEM : RAIL_ITEM] as [string, Record<string, unknown>]),
     ];
     for (const [key, item] of everyKeyedExample) {
