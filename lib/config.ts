@@ -75,7 +75,6 @@ export const bench = {
   dispatchDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], // working days for same-day dispatch
   dispatchCity: 'Delhi',
   lowStockThreshold: 5, // show "N left" urgency at/below this qty
-  whatsappNumber: '', // e.g. '919999999999' — AKT to provide; hides the WhatsApp bar if empty
 };
 
 /** URL helpers — SAME shapes as the current storefront, so cutover preserves SEO. */
