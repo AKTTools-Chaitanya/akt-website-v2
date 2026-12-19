@@ -1,4 +1,5 @@
 import { config } from './config';
+import type { UnavailableLine } from './cart-types';
 
 /**
  * Central server-side CHECKOUT client over the shared New-App "react-api" (one backend, one
@@ -106,6 +107,27 @@ export interface CheckoutTotalsView {
   couponDropped: 'expired' | 'below_minimum' | null;
   droppedCoupon: { code: string; id: string } | null;
   minimumOrder: { value: number; met: boolean; shortfall: number } | null;
+  /**
+   * AKT-RESVVIEW: lines api-view-checkout reports as unavailable in `out_of_stock_items`. Unlike
+   * api-get-cart — which judges stock on PHYSICAL qty — view-checkout judges on AVAILABILITY
+   * (`akt_available()`, physical minus live reservations) when `stock_reservation_v1` is on. It is
+   * the same read api-submit-checkout reserves against, so an item whose last unit is held by another
+   * order appears here at CHECKOUT time instead of only being refused at Place Order. Empty when the
+   * flag is off or nothing is blocked. Same wire fields as get-cart's out_of_stock_items.
+   */
+  unavailable: UnavailableLine[];
+}
+
+/** Map one api-view-checkout `out_of_stock_items` entry (same wire fields as a cart line). */
+function toUnavailable(it: Record<string, unknown>): UnavailableLine {
+  const msg = str(it.stock_message).trim();
+  return {
+    pid: num(it.product_id),
+    qty: num(it.cart_qty),
+    name: str(it.product_name).trim(),
+    image: str(it.product_image).split(',')[0]!.trim(),
+    reason: msg && msg !== 'None' ? msg : 'Out of stock',
+  };
 }
 
 /** api-view-checkout — the server's authoritative checkout totals for the token owner's cart. */
@@ -130,6 +152,8 @@ export async function viewCheckout(token: string, deviceId: string): Promise<Che
   const basis = Math.round(taxable + gst);
   const subTotal = num(d.cart_sub_total); // already coupon-netted (= round(grand_total)) per New-App note
   const movDefined = d.mov !== undefined && d.mov !== null;
+  const rawOos = Array.isArray(d.out_of_stock_items) ? (d.out_of_stock_items as Record<string, unknown>[]) : [];
+  const unavailable = rawOos.map(toUnavailable).filter((u) => u.pid);
   return {
     itemsTotal: subTotal + (coupon?.amount ?? 0),
     grandTotal: num(d.cart_grand_total),
@@ -143,6 +167,7 @@ export async function viewCheckout(token: string, deviceId: string): Promise<Che
     couponDropped,
     droppedCoupon,
     minimumOrder: movDefined ? { value: num(d.mov), met: d.mov_satisfied !== false, shortfall: num(d.mov_shortfall) } : null,
+    unavailable,
   };
 }
 
@@ -150,6 +175,7 @@ function emptyTotals(): CheckoutTotalsView {
   return {
     itemsTotal: 0, grandTotal: 0, discount: 0, gst: 0, taxable: 0, couponBasis: 0, weightKg: 0,
     walletBalance: 0, coupon: null, couponDropped: null, droppedCoupon: null, minimumOrder: null,
+    unavailable: [],
   };
 }
 

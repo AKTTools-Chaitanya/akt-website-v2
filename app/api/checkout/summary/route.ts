@@ -5,7 +5,7 @@ import { sharedCart } from '@/lib/shared-cart';
 import { listAddresses } from '@/lib/addresses-api';
 import { viewCheckout, courierCharges, toPaise, type CourierOption, CheckoutUnavailableError } from '@/lib/checkout-api';
 import { resolveIdentity } from '@/lib/checkout-identity';
-import type { CheckoutSummary } from '@/lib/cart-types';
+import type { CheckoutSummary, UnavailableLine } from '@/lib/cart-types';
 
 /**
  * Checkout summary — the shared commerce leg. Composes:
@@ -88,10 +88,21 @@ export async function GET(req: NextRequest) {
     const outstanding = committed !== null;
     const held = committed ?? 0;
 
+    // AKT-RESVVIEW: name an unavailable item HERE, not only at Place Order. api-get-cart judges stock
+    // on PHYSICAL qty; api-view-checkout judges on AVAILABILITY (physical minus live reservations) —
+    // the very read api-submit-checkout reserves against. A line whose last unit is held by another
+    // order reads "in stock" in get-cart yet is refused at submit; view-checkout flags it. Union both
+    // (dedupe by pid, view-checkout's reservation-aware line wins) so the checkout banner names it and
+    // `ready` goes false, blocking Pay before the customer hits the dead-end Place-Order rejection.
+    const byPid = new Map<number, UnavailableLine>();
+    for (const u of cart.unavailable) byPid.set(u.pid, u);
+    for (const u of totals.unavailable ?? []) byPid.set(u.pid, u);
+    const unavailable = [...byPid.values()];
+
     const reasons: string[] = [];
     if (!address) reasons.push('no_address');
     if (cart.items.length === 0) reasons.push('cart_empty');
-    if (cart.unavailable.length > 0 || cart.items.some((l) => !l.in_stock)) reasons.push('out_of_stock');
+    if (unavailable.length > 0 || cart.items.some((l) => !l.in_stock)) reasons.push('out_of_stock');
     if (totals.minimumOrder && !totals.minimumOrder.met) reasons.push('below_mov');
     if (address && options.length === 0) reasons.push('no_delivery');
     const gstValid = gstNumber.length === 0 || GSTIN.test(gstNumber);
@@ -103,7 +114,7 @@ export async function GET(req: NextRequest) {
       reasons,
       cart_hash: cart.cart_hash,
       items: cart.items,
-      unavailable: cart.unavailable,
+      unavailable,
       coupon: totals.coupon || totals.couponDropped
         ? { code: totals.coupon?.code ?? null, discount_paise: toPaise(totals.coupon?.amount ?? 0), invalidated: totals.couponDropped !== null }
         : undefined,

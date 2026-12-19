@@ -65,7 +65,7 @@ const getReq = (url: string) => new NextRequest(`http://localhost${url}`);
 
 function defaults() {
   m.cartGet.mockResolvedValue({ items: [{ pid: 11, qty: 2, in_stock: true }], unavailable: [], cart_hash: 'H1' });
-  m.viewCheckout.mockResolvedValue({ grandTotal: 900, weightKg: 1, walletBalance: 200, couponBasis: 900, coupon: null, couponDropped: null, droppedCoupon: null, minimumOrder: null });
+  m.viewCheckout.mockResolvedValue({ grandTotal: 900, weightKg: 1, walletBalance: 200, couponBasis: 900, coupon: null, couponDropped: null, droppedCoupon: null, minimumOrder: null, unavailable: [] });
   m.courierCharges.mockResolvedValue([{ id: 'standard:Delhivery', courier: 'Delhivery', charge: 99, kind: 'standard', eta: '' }]);
   m.listAddresses.mockResolvedValue([{ id: 5, pincode: '110001', address1: 'x' }]);
   m.submitCheckout.mockResolvedValue({ orderId: 'ORD1', paymentSessionId: 'sess', cfOrderId: 'cf', orderAmount: 400, alreadyPaid: false, recovery: null, message: '' });
@@ -317,6 +317,23 @@ describe('GET /api/checkout/summary', () => {
     m.viewCheckout.mockResolvedValue({ grandTotal: 500, weightKg: 1, walletBalance: 0, couponBasis: 500, coupon: null, minimumOrder: { value: 699, met: false, shortfall: 199 } });
     s = (await (await summaryGET(getReq('/api/checkout/summary?address_id=5'))).json()).data;
     expect(s.reasons).toContain('below_mov');
+  });
+
+  it('AKT-RESVVIEW: view-checkout reservation block gates readiness even when get-cart says in stock', async () => {
+    // The exact bug: get-cart judges PHYSICAL qty (item reads in stock), but view-checkout judges
+    // AVAILABILITY (last unit held by another order) and returns it in out_of_stock_items. Without
+    // surfacing that, Pay stayed enabled and the customer was only refused at Place Order.
+    m.cartGet.mockResolvedValue({ items: [{ pid: 11, qty: 1, in_stock: true }], unavailable: [], cart_hash: 'H1' });
+    m.viewCheckout.mockResolvedValue({
+      grandTotal: 900, weightKg: 1, walletBalance: 0, couponBasis: 900, coupon: null, couponDropped: null,
+      droppedCoupon: null, minimumOrder: null,
+      unavailable: [{ pid: 11, qty: 1, name: 'MECHANIC ROBOT Microscope', image: 'a.jpg', reason: 'Product is now out of stock' }],
+    });
+    const s = (await (await summaryGET(getReq('/api/checkout/summary?address_id=5'))).json()).data;
+    expect(s.ready).toBe(false);
+    expect(s.reasons).toContain('out_of_stock');
+    expect(s.unavailable).toHaveLength(1);
+    expect(s.unavailable[0]).toMatchObject({ pid: 11, name: 'MECHANIC ROBOT Microscope', reason: 'Product is now out of stock' });
   });
 
   it('invalid GSTIN blocks readiness and reports gst.valid false', async () => {
