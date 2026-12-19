@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   GSTIN_PATTERN, normaliseGstin, isValidGstin, gstinError, orgNameError,
-  gstPairReady, gstinTail, normaliseSavedGst, sameGst,
+  gstPairReady, gstPayload, gstinTail, normaliseSavedGst, sameGst,
   gstSaveMarker, shouldAttemptGstSave,
 } from '../gst-domain';
 
@@ -36,6 +36,26 @@ describe('GSTIN validation (mirrors New App + backend AKT-GSTFMT)', () => {
     expect(gstPairReady('', VALID)).toBe(false);
     expect(gstPairReady('Acme Tools', '27ABC')).toBe(false);
     expect(gstPairReady('AB', VALID)).toBe(false);
+  });
+});
+
+describe('gstPayload — the single apply gate for the quote AND the order (AKT-GSTAPPLY)', () => {
+  it('returns the normalised wire fields when a valid pair is entered', () => {
+    expect(gstPayload('  Acme Tools  ', ' 27abcde1234f1z5 ')).toEqual({
+      gst_number: VALID, // upper-cased, spaces stripped
+      gst_company: 'Acme Tools', // trimmed
+    });
+  });
+  it('returns null for any incomplete or invalid pair (so nothing is sent)', () => {
+    expect(gstPayload('', VALID)).toBeNull(); // no org
+    expect(gstPayload('Acme Tools', '')).toBeNull(); // no GSTIN
+    expect(gstPayload('Acme Tools', '27ABC')).toBeNull(); // malformed GSTIN
+    expect(gstPayload('AB', VALID)).toBeNull(); // org too short
+  });
+  it('does not depend on any accordion/open flag — a valid pair alone decides it', () => {
+    // Regression for the bug where collapsing the GST card dropped the GSTIN from the order while the
+    // UI still showed "GST invoice added". The gate is now purely the entered pair.
+    expect(gstPayload('Acme Tools', VALID)).not.toBeNull();
   });
 });
 

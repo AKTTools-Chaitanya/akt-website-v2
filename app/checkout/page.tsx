@@ -8,7 +8,7 @@ import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing } from '@
 import { effectiveDefaultId } from '@/lib/address-validation';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
-import { gstinError, orgNameError, gstPairReady, gstinTail, sameGst, normaliseGstin, gstSaveMarker, shouldAttemptGstSave, type GstDetails } from '@/lib/gst-domain';
+import { gstinError, orgNameError, gstPairReady, gstPayload, gstinTail, sameGst, normaliseGstin, gstSaveMarker, shouldAttemptGstSave, type GstDetails } from '@/lib/gst-domain';
 import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
@@ -232,7 +232,10 @@ export default function CheckoutPage() {
     if (!addressId) { setSummary(null); return; }
     const q = new URLSearchParams({ address_id: String(addressId) });
     if (cart?.cart_hash) q.set('cart_hash', cart.cart_hash);
-    if (gstOpen && gstNumber) { q.set('gst_number', gstNumber); if (gstCompany) q.set('gst_company', gstCompany); }
+    // GST is attached whenever a VALID pair has been entered — never gated on whether the accordion is
+    // open (AKT-GSTAPPLY), so a collapsed-but-set GST invoice is still priced and sent.
+    const gstSend = gstPayload(gstCompany, gstNumber);
+    if (gstSend) { q.set('gst_number', gstSend.gst_number); q.set('gst_company', gstSend.gst_company); }
     if (useWallet) q.set('use_wallet', '1');
     if (shippingMethod) q.set('shipping_method', shippingMethod);
     setRepricing(true);
@@ -247,7 +250,7 @@ export default function CheckoutPage() {
         // did not choose. The chosen id re-prices server-side via shipping_method.
       }
     } finally { setRepricing(false); }
-  }, [addressId, gstOpen, gstNumber, gstCompany, useWallet, shippingMethod, cart?.cart_hash]);
+  }, [addressId, gstNumber, gstCompany, useWallet, shippingMethod, cart?.cart_hash]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
   // Changing the address invalidates the courier selection (a different pincode has different
@@ -536,9 +539,9 @@ export default function CheckoutPage() {
     if (!addressId || placing || pay) return;
     // Best-effort profile save on submit (G1-1): catches details populated without a trailing blur
     // (autofill, Enter). Fire-and-forget — never awaited — so a failed/slow save can't block or delay
-    // the order, which always carries the GST entered for THIS order via the payload below. The
-    // predicate inside guards gstOpen/toggle/validity/changed, and the single-flight dedups any
-    // in-flight blur/toggle save.
+    // the order, which always carries the GST entered for THIS order via the payload below (attached
+    // whenever a valid pair exists — AKT-GSTAPPLY). The save predicate guards signed-in/remember/
+    // validity/changed, and the single-flight dedups any in-flight blur/toggle save.
     void trySaveGst();
     setPlaceErr(''); setPlacing(true);
     let j: { ok?: boolean; code?: string; message?: string; data?: PlaceResult };
@@ -550,7 +553,7 @@ export default function CheckoutPage() {
           cart_hash: cart?.cart_hash, use_wallet: useWallet,
           ...(billingAddressId && billingAddressId !== addressId ? { billing_address_id: billingAddressId } : {}),
           ...(agentId ? { agent_id: agentId } : {}),
-          ...(gstOpen && gstNumber ? { gst_number: gstNumber, gst_company: gstCompany } : {}),
+          ...(gstPayload(gstCompany, gstNumber) ?? {}),
         }),
       });
       j = await r.json();
@@ -801,6 +804,10 @@ export default function CheckoutPage() {
             </Block>
   );
   // The invoice identity — GST invoice and Agent Name.
+  // Clear the entered GST so it is no longer applied to this order (AKT-GSTAPPLY). gstPrefilledRef is
+  // left set, so re-opening the section does not silently re-fill the saved profile the customer just
+  // removed; they can still re-type or the saved profile remains available for next time.
+  const removeGst = () => { setGstCompany(''); setGstNumber(''); };
   const gstBlock = (
             <Block title="GST invoice" open={gstOpen} onToggle={() => setGstOpen((v) => !v)}>
               {gstOpen ? (() => {
@@ -817,6 +824,13 @@ export default function CheckoutPage() {
                       <input value={gstNumber} onChange={(e) => setGstNumber(normaliseGstin(e.target.value))} onBlur={() => void trySaveGst()} placeholder="GSTIN (15 chars)" aria-label="GSTIN" maxLength={15} className="rounded-xl border border-surface-border bg-surface px-3 py-2.5 text-sm uppercase outline-none focus:border-brand" />
                     </div>
                     {(gErr || oErr) && <p className="text-[12px] text-danger">{gErr || oErr}</p>}
+                    {/* Immediate confirmation while editing (AKT-GSTAPPLY) — a valid pair is applied
+                        to this order right away, so the customer is never left unsure whether it took. */}
+                    {pairOk && (
+                      <div className="flex items-center gap-2 rounded-lg bg-success/10 px-2.5 py-2 text-[12px] font-semibold text-success">
+                        <CheckIcon /> GST invoice ready — GSTIN •••{gstinTail(gstin)} will be on this invoice
+                      </div>
+                    )}
                     {mode === 'server' && (
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="flex items-center gap-2 text-[12px] text-ink-muted">
@@ -833,20 +847,19 @@ export default function CheckoutPage() {
                         ) : null}
                       </div>
                     )}
-                    {savedGst && !savedMatch && pairOk && (
-                      <p className="text-[11.5px] text-ink-muted">Using GSTIN ending {gstinTail(gstin)} for this order.</p>
-                    )}
                   </div>
                 );
               })() : gstPairReady(gstCompany.trim(), normaliseGstin(gstNumber)) ? (
                 // Applied state — an affirmative row (check + accent), like the Coupon and Wallet rows,
-                // so a set GST invoice no longer reads as an empty optional section. Tap "Edit" to change.
+                // so a set GST invoice no longer reads as an empty optional section. Tap the header to
+                // edit, or Remove to clear it (which drops it from the order — AKT-GSTAPPLY).
                 <div className="flex items-center gap-3">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success/15 text-success"><CheckIcon /></span>
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-semibold text-success">GST invoice added</div>
                     <div className="truncate text-[11.5px] text-ink-muted">GSTIN •••{gstinTail(normaliseGstin(gstNumber))} will be on the invoice</div>
                   </div>
+                  <button type="button" onClick={removeGst} className="shrink-0 text-[12px] font-bold text-brand transition hover:underline">Remove</button>
                 </div>
               ) : (
                 <p className="text-[13px] text-ink-muted">Add a GST invoice for this order (optional).</p>

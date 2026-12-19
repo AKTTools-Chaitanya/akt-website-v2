@@ -52,6 +52,19 @@ export function gstPairReady(org: string, gstin: string): boolean {
   return (org ?? '').trim() !== '' && isValidGstin(gstin) && orgNameError(org) === null;
 }
 
+/**
+ * The GST invoice to attach to the price quote AND the order — the SINGLE gate both paths use, so
+ * they can never disagree (AKT-GSTAPPLY). A valid (org + GSTIN) pair means GST is applied, whether or
+ * not the checkout accordion happens to be open or collapsed; returns the normalised wire fields
+ * (`gst_number` / `gst_company`), or null when no valid pair has been entered. Previously the two
+ * paths keyed off whether the accordion was expanded, so collapsing it dropped the GSTIN from the
+ * order even though the UI still showed "GST invoice added".
+ */
+export function gstPayload(org: string, gstin: string): { gst_number: string; gst_company: string } | null {
+  if (!gstPairReady(org, gstin)) return null;
+  return { gst_number: normaliseGstin(gstin), gst_company: (org ?? '').trim() };
+}
+
 /** The last four characters of a GSTIN, for the applied/saved summary (a GSTIN embeds a PAN). */
 export function gstinTail(raw: string): string {
   const v = normaliseGstin(raw);
