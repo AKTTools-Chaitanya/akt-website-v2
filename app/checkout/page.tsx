@@ -725,7 +725,7 @@ export default function CheckoutPage() {
   // layout stays byte-identical while desktop only re-flows where each card sits. (New App mockup.)
   // ---------------------------------------------------------------------------------------------
   const addressBlock = (
-            <Block title="Delivery address" actionLabel={addresses.length ? (selected ? 'Change' : 'Select') : undefined} onAction={() => setAddressSheetMode('delivery')} attention={ready && !selected}>
+            <Block title="Delivery address" actionLabel={addresses.length ? (selected ? 'Change' : 'Select') : 'Add'} onAction={() => setAddressSheetMode('delivery')} attention={ready && !selected}>
               {selected ? (
                 <div className="flex items-start gap-3">
                   <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/[0.08] text-brand"><PinIcon /></span>
@@ -740,7 +740,7 @@ export default function CheckoutPage() {
                   </div>
                 </div>
               ) : addresses.length === 0 ? (
-                <Link href="/account/addresses" className="flex items-center gap-2 text-[13px] font-semibold text-brand">+ Add a delivery address</Link>
+                <button type="button" onClick={() => setAddressSheetMode('delivery')} className="flex w-full items-center gap-2 text-left text-[13px] font-semibold text-brand">+ Add a delivery address</button>
               ) : (
                 <button type="button" onClick={() => setAddressSheetMode('delivery')} className="flex w-full items-center gap-2 text-left text-[13px] font-semibold text-brand">Select a delivery address</button>
               )}
@@ -1195,6 +1195,7 @@ export default function CheckoutPage() {
         sameAsDelivery={billingSame}
         onChoose={(id) => { if (addressSheetMode === 'billing') setBillingAddressId(id); else setAddressId(id); }}
         onChooseSame={() => setBillingAddressId(null)}
+        onAdded={(list) => setAddresses(list)}
       />
     </div>
   );
