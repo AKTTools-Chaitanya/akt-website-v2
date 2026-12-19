@@ -59,8 +59,9 @@ export function FilterSheet({
         }`}
       >
         <svg className="h-[15px] w-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
-        Filters{activeCount > 0 ? ` · ${activeCount}` : ''}
-        {activeCount > 0 && <span className="rounded-full bg-brand px-1.5 text-[11px] font-bold leading-5 text-white">{activeCount}</span>}
+        {/* "N filters" / "Filters" — the New App's SearchChip label; the count lives in the words,
+            so there is no separate badge to echo it. */}
+        {activeCount > 0 ? `${activeCount} filter${activeCount === 1 ? '' : 's'}` : 'Filters'}
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} variant="sheet" labelledBy="filter-title">
@@ -74,7 +75,7 @@ export function FilterSheet({
         <div className="px-5 py-4">
           <label className="flex cursor-pointer items-center gap-2.5 py-1.5 text-sm text-ink">
             <input type="checkbox" checked={draft.instock} onChange={() => setDraft((d) => ({ ...d, instock: !d.instock }))} className="h-4 w-4 accent-brand" />
-            In stock only
+            In stock
           </label>
 
           {showBrandFacet && brandEntries.length > 0 && (

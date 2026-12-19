@@ -6,7 +6,7 @@ export function SectionHead({
   title,
   subtitle,
   seeAllHref,
-  seeAllLabel = 'View All',
+  seeAllLabel = 'See all',
 }: {
   eyebrow?: string;
   title: string;

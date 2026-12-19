@@ -59,8 +59,8 @@ export const DEFAULT_FACETS = ['brand_name', 'cat_name', 'in_stock'];
 /** Sort options exposed in the UI → Meili sort expressions. */
 export const SORT_OPTIONS: { key: string; label: string; sort?: string[] }[] = [
   { key: 'relevance', label: 'Relevance' },
-  { key: 'lowtohigh', label: 'Price: Low to High', sort: ['price:asc'] },
-  { key: 'hightolow', label: 'Price: High to Low', sort: ['price:desc'] },
+  { key: 'lowtohigh', label: 'Price: low to high', sort: ['price:asc'] },
+  { key: 'hightolow', label: 'Price: high to low', sort: ['price:desc'] },
   { key: 'discount', label: 'Discount', sort: ['discount_pct:desc'] },
   { key: 'newest', label: 'Newest', sort: ['created_ts:desc'] },
 ];

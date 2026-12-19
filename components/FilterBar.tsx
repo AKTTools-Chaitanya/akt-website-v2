@@ -51,9 +51,10 @@ export function FilterBar({
           </Link>
         ))}
       {showCategoryFacet &&
-        catEntries.slice(0, 6).map(([name, count]) => (
+        catEntries.slice(0, 6).map(([name]) => (
+          // Category chips carry no count, matching the New App (brand chips keep theirs).
           <Link key={name} href={catalogHref(basePath, toggleCategory(params, name), {})} className={chip(params.categories.includes(name))}>
-            {name} ({count})
+            {name}
           </Link>
         ))}
       {filtersActive && (
