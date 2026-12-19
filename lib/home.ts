@@ -67,7 +67,17 @@ export type HomeSectionKind =
   /** A positional placeholder for the admin-placed "Order again" (buy_again) rail. Carries no products
    *  (it is filled client-side, per-customer); it exists only to honour the admin's enable + position. */
   | 'order_again'
+  /** Admin's one-line notice strip (shared `announcement` section) — icon · text · optional chevron. */
+  | 'announcement'
   | 'other';
+
+export interface AnnouncementView {
+  text: string;
+  ctaLabel?: string;
+  /** Internal destination (intentHref); external URL targets resolve to undefined, like every other
+   *  home section, so the strip is a plain notice unless the admin points it at an in-site target. */
+  href?: string;
+}
 
 export interface BannerView {
   id: string;
@@ -95,6 +105,7 @@ export interface NormalizedSection {
   categories?: HomeCategory[];
   brands?: HomeBrand[];
   banners?: BannerView[];
+  announcement?: AnnouncementView;
 }
 
 export interface HomeView {
@@ -252,6 +263,7 @@ export function classify(key: string, items: RawItem[]): HomeSectionKind {
   if (key === 'hero') return 'hero';
   if (key === 'categories') return 'categories';
   if (key === 'brands') return 'brands';
+  if (key === 'announcement') return 'announcement';
   const first = items[0];
   if (!first) return 'other';
   if (isProductItem(first)) return 'products';
@@ -337,6 +349,22 @@ export async function getHomeView(): Promise<HomeView> {
       // Non-hero promotional/banner sections → admin merchandising, rendered in-flow.
       const banners = items.map((it) => toBanner(it, maps)).filter((b) => b.image);
       if (banners.length) out.push({ ...base, banners });
+    } else if (kind === 'announcement') {
+      // Admin's one-line notice strip (New App AnnouncementSection). The text lives on items[0].text
+      // (the legacy adapter mirrors `title` into it); an empty text means the admin left it blank, so
+      // nothing renders. The CTA target follows the same intentHref rule as every other section.
+      const a = items[0] as RawItem | undefined;
+      const text = str(a?.text ?? a?.title).trim();
+      if (text) {
+        out.push({
+          ...base,
+          announcement: {
+            text,
+            ctaLabel: str(a?.cta_label).trim() || undefined,
+            href: intentHref((a?.target ?? null) as Intent | null, maps, text),
+          },
+        });
+      }
     }
     // 'other' → skip (unknown section shape; the New App may add sections the website can't present yet)
   });

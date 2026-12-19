@@ -7,6 +7,7 @@ import { PromoBanner } from './PromoBanner';
 import { HotSellingRail, BackInStockTabs, type ProductTab } from './TabbedProducts';
 import { CategoryMosaic, type MosaicCard } from './CategoryMosaic';
 import { BuyAgain } from './BuyAgain';
+import { AnnouncementStrip } from './AnnouncementStrip';
 
 /**
  * Renders the shared homepage sections in API order, using the New App's presentation — and, like
@@ -77,6 +78,8 @@ export function HomeSections({ sections }: { sections: NormalizedSection[] }) {
             return <BuyAgain key={s.renderKey} max={s.max} />;
           case 'banner':
             return <PromoBanner key={s.renderKey} banners={s.banners} />;
+          case 'announcement':
+            return s.announcement ? <AnnouncementStrip key={s.renderKey} announcement={s.announcement} /> : null;
           default:
             return null;
         }
