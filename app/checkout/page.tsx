@@ -342,6 +342,9 @@ export default function CheckoutPage() {
    *   - USERDROPPED is the DEFINITIVE-cancel path (the New App's `verdict === 'cancelled'` →
    *     reportFailed(cancelled=true)). It asserts the customer abandoned the sheet, so the backend may
    *     release the wallet hold without waiting to independently prove the order dead.
+   * AKT-UPIBACK 2026-12-19: V2 no longer passes USERDROPPED — the web SDK cannot prove a definitive
+   * cancel (a UPI-app round-trip looks identical to a sheet dismissal), so `dropStatusForSdk` always
+   * yields RECONCILE. USERDROPPED stays accepted here only for shared-endpoint contract parity.
    * Either way a late SUCCESS always wins (`refuse:backend-paid`), and the authoritative status re-read
    * after this call remains the only verdict. On a confirmed wallet release it refreshes the summary so
    * restored balance shows at once, instead of waiting ≤15 min for the shared sweeper.
@@ -370,18 +373,19 @@ export default function CheckoutPage() {
     setPay({ ctx, phase: 'launching', outcome: null, sessionId });
     const sdk = await launchCashfreeCheckout(sessionId); // robust: resolves on the sheet closing, never hangs
     if (!aliveRef.current || controller.signal.aborted) return;
-    // A DEFINITIVE cancel (the Web SDK's `payment_aborted` — the customer chose "Leave" on the sheet,
-    // the web analogue of the RN SDK's action_cancelled) is the only SDK signal we act on, and only to
-    // pick the DROP vocabulary below. It is still advisory: the backend poll runs first and owns the
-    // verdict, so an aborted-but-actually-paid attempt still reads PAID and is never dropped.
+    // AKT-UPIBACK 2026-12-19: the web SDK's return is ADVISORY and AMBIGUOUS — it resolves both a
+    // deliberate sheet dismissal and a mere UPI-app round-trip (select UPI → leave → Back) as the same
+    // `payment_aborted`, so V2 cannot assert a definitive cancel and never sends USERDROPPED.
+    // `dropStatusForSdk` therefore always returns RECONCILE (asserts nothing); the backend poll below
+    // runs first and owns the verdict, so an aborted-but-actually-paid attempt still reads PAID.
     const dropStatus = dropStatusForSdk(sdk.kind);
     setPay({ ctx, phase: 'verifying', outcome: null, sessionId });
     const outcome = await pollOrderOutcome(ctx.orderId, { signal: controller.signal });
     if (!aliveRef.current || controller.signal.aborted) return;
-    // D1: the attempt ended unresolved (sheet closed / window elapsed) → resolve the drop promptly, then
-    // re-read so a just-applied termination shows now. A definitive cancel asserts USERDROPPED (release
-    // the hold now); otherwise RECONCILE asserts nothing. Neither can terminate a settleable order or
-    // override a late PAID, so the authoritative re-read remains the only verdict.
+    // D1: the attempt ended unresolved (sheet closed / UPI-back / window elapsed) → reconcile the drop
+    // promptly, then re-read so a just-applied termination shows now. V2 always sends RECONCILE
+    // (AKT-UPIBACK) — it asserts nothing, so it can neither terminate a settleable order nor override a
+    // late PAID; the authoritative re-read remains the only verdict.
     //
     // AKT-EXPNOTTERM (New-App parity): EXPIRED is reconciled too. The New App's EXPIRED branch
     // (services/checkout.ts) returns outcome 'failed' and fires `resolveDropped`, because the gateway

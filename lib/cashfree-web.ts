@@ -55,15 +55,36 @@ const ABORT_CODES = new Set(['payment_aborted']);
 const ABORT_TYPES = new Set(['incomplete_request_error']);
 
 /**
- * Map an SDK outcome to the DROP vocabulary for an UNRESOLVED attempt (New-App parity). ONLY a
- * definitive cancel (`aborted` — the Web SDK's `payment_aborted`, the analogue of the RN SDK's
- * `action_cancelled` → the New App's `verdict === 'cancelled'`) asserts USERDROPPED, which lets the
- * backend release the wallet hold at once. Every other kind (closed/unknown/redirect/error/details/
- * sdk_error) is "returned with no verdict" → RECONCILE, which asserts nothing. Pure + total; the caller
- * uses it ONLY after the authoritative backend poll (so a paid attempt is never dropped).
+ * Map an SDK outcome to the DROP vocabulary for an UNRESOLVED attempt (New-App parity). EVERY web-SDK
+ * return reconciles — RECONCILE asserts nothing; the backend re-reads Cashfree itself and terminates
+ * only an order with no attempt that could still settle.
+ *
+ * WHY NOT USERDROPPED (AKT-UPIBACK 2026-12-19, docs/incidents/V2_UPI_BACK_WALLET_RESTORATION_2026-12-19.md).
+ * The Web SDK resolves BOTH a deliberate sheet dismissal AND a mere UPI-app round-trip (customer
+ * selected UPI, left to the UPI app, pressed Back) as the SAME `error.code === 'payment_aborted'` →
+ * `aborted`. It cannot tell them apart. The New App CAN: its native layer distinguishes an SDK
+ * `cancelled` verdict (sheet Back) from a no-verdict external-app return, and sends the asserting
+ * `USERDROPPED`/`FAILED` vocabulary ONLY for the former — a UPI-app return is the no-verdict case and
+ * reconciles with RECONCILE (nextGenApp CheckoutContext.tsx AKT-RCNCL; api/services/checkout.ts
+ * `reconcile`). Mapping `aborted` → USERDROPPED therefore mis-classified the common UPI-back as a
+ * definitive cancel: it let the backend terminate an order that was still payable and flagged this
+ * session's identity terminal, so the identical-basket checkout minted a fresh ref and DROPPED the
+ * restored wallet. Because the web SDK cannot prove a definitive cancel, V2 never asserts one — it
+ * always RECONCILEs, which keeps a still-settleable order ACTIVE and the wallet applied, exactly the
+ * New App's UPI-app path.
+ *
+ * TRADE-OFF: a genuinely abandoned sheet (truly no further attempt) no longer gets an immediate
+ * USERDROPPED-triggered hold release; its wallet hold waits for the backend's own re-read or the
+ * existing ≤60-min sweeper (config/akt_whold.php) — identical to the New App's UPI-app return, so this
+ * is parity, not a regression. No new reservation/release logic is introduced.
+ *
+ * Signature keeps `USERDROPPED` in the return type for contract parity with the shared
+ * `api-dropped-cashfree-transactions` endpoint (which still accepts it), though V2 no longer emits it.
+ * Pure + total; the caller uses it ONLY after the authoritative backend poll (so a paid attempt is
+ * never dropped).
  */
-export function dropStatusForSdk(kind: SdkOutcomeKind): 'RECONCILE' | 'USERDROPPED' {
-  return kind === 'aborted' ? 'USERDROPPED' : 'RECONCILE';
+export function dropStatusForSdk(_kind: SdkOutcomeKind): 'RECONCILE' | 'USERDROPPED' {
+  return 'RECONCILE';
 }
 
 /**

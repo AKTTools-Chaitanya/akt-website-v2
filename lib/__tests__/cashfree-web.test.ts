@@ -6,14 +6,26 @@ vi.mock('@cashfreepayments/cashfree-js', () => ({ load: loadMock }));
 
 import { classifySdkResult, cashfreeMode, launchCashfreeCheckout, makeDisappearTracker, dropStatusForSdk } from '../cashfree-web';
 
-describe('dropStatusForSdk — only a definitive cancel asserts USERDROPPED (New-App parity)', () => {
-  it('a definitive cancel (aborted) → USERDROPPED (release the wallet hold now)', () => {
-    expect(dropStatusForSdk('aborted')).toBe('USERDROPPED');
+describe('dropStatusForSdk — AKT-UPIBACK: the web SDK never asserts USERDROPPED (New-App parity)', () => {
+  // The web SDK resolves a UPI-app round-trip (select UPI → leave → Back) and a deliberate sheet
+  // dismissal as the SAME `payment_aborted` → `aborted`; it cannot tell them apart, so V2 asserts
+  // nothing and always reconciles. (docs/incidents/V2_UPI_BACK_WALLET_RESTORATION_2026-12-19.md)
+  it('UPI selected → Back (aborted) → RECONCILE, never USERDROPPED', () => {
+    expect(dropStatusForSdk('aborted')).toBe('RECONCILE');
   });
-  it('every other outcome is "returned with no verdict" → RECONCILE (asserts nothing)', () => {
-    for (const k of ['closed', 'unknown', 'redirect', 'error', 'details', 'sdk_error'] as const) {
+  it('Cashfree sheet close (closed) → RECONCILE', () => {
+    expect(dropStatusForSdk('closed')).toBe('RECONCILE');
+  });
+  it('EVERY outcome reconciles — no kind ever asserts USERDROPPED', () => {
+    for (const k of ['aborted', 'closed', 'unknown', 'redirect', 'error', 'details', 'sdk_error'] as const) {
       expect(dropStatusForSdk(k)).toBe('RECONCILE');
+      expect(dropStatusForSdk(k)).not.toBe('USERDROPPED');
     }
+  });
+  it('an ambiguous payment abort is classified "aborted" but still maps to RECONCILE (never a definitive drop)', () => {
+    const o = classifySdkResult({ error: { code: 'payment_aborted', type: 'incomplete_request_error' } });
+    expect(o.kind).toBe('aborted'); // SDK-level classification is unchanged…
+    expect(dropStatusForSdk(o.kind)).toBe('RECONCILE'); // …but it no longer asserts the customer dropped.
   });
 });
 
