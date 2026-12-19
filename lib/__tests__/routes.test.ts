@@ -53,6 +53,7 @@ vi.mock('@/lib/checkout-api', () => ({
 import { POST as placePOST } from '@/app/api/checkout/place/route';
 import { GET as statusGET } from '@/app/api/payment/status/route';
 import { GET as summaryGET } from '@/app/api/checkout/summary/route';
+import { GET as cartGET } from '@/app/api/cart/route';
 import { POST as couponPOST, DELETE as couponDELETE } from '@/app/api/cart/coupon/route';
 import { POST as logoutPOST } from '@/app/api/auth/logout/route';
 import { readIdentity } from '@/lib/checkout-identity';
@@ -340,6 +341,50 @@ describe('GET /api/checkout/summary', () => {
     const s = (await (await summaryGET(getReq('/api/checkout/summary?address_id=5&gst_number=NOTAGSTIN'))).json()).data;
     expect(s.gst.valid).toBe(false);
     expect(s.reasons).toContain('gst_invalid');
+  });
+});
+
+describe('GET /api/cart — AKT-RESVVIEW reservation flagging', () => {
+  const twoInStock = () => ({
+    items: [
+      { pid: 11, qty: 1, in_stock: true, available: 5, low_stock: false },
+      { pid: 22, qty: 1, in_stock: true, available: 3, low_stock: false },
+    ],
+    unavailable: [], cart_hash: 'H1',
+  });
+  const reserved = () => ({
+    grandTotal: 900, weightKg: 1, walletBalance: 0, couponBasis: 900, coupon: null,
+    couponDropped: null, droppedCoupon: null, minimumOrder: null,
+    unavailable: [{ pid: 11, qty: 1, name: 'MECHANIC ROBOT Microscope', image: '', reason: 'Product is now out of stock' }],
+  });
+
+  it('marks the reserved line out of stock in place, even though get-cart says in stock', async () => {
+    m.cartGet.mockResolvedValue(twoInStock());
+    m.viewCheckout.mockResolvedValue(reserved());
+    const j = await (await cartGET()).json();
+    const l11 = j.data.items.find((i: { pid: number }) => i.pid === 11);
+    const l22 = j.data.items.find((i: { pid: number }) => i.pid === 22);
+    expect(l11).toMatchObject({ in_stock: false, available: 0 });
+    expect(l22).toMatchObject({ in_stock: true }); // a healthy line is untouched
+    expect(j.data.items).toHaveLength(2); // kept in the list (total stays coherent), not dropped
+  });
+
+  it('never view-checks a guest cart (no token)', async () => {
+    sessionRef.current = null;
+    m.cartGet.mockResolvedValue(twoInStock());
+    const j = await (await cartGET()).json();
+    expect(m.viewCheckout).not.toHaveBeenCalled();
+    expect(j.data.items.every((i: { in_stock: boolean }) => i.in_stock)).toBe(true);
+  });
+
+  it('a view-checkout failure leaves the physical-stock cart intact (never blanks the cart)', async () => {
+    m.cartGet.mockResolvedValue(twoInStock());
+    m.viewCheckout.mockRejectedValue(new Error('backend down'));
+    const res = await cartGET();
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.ok).toBe(true);
+    expect(j.data.items.every((i: { in_stock: boolean }) => i.in_stock)).toBe(true);
   });
 });
 

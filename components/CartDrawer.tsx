@@ -76,19 +76,22 @@ export function CartDrawer() {
               {items.map((it) => {
                 const atMax = it.maxOrder ? it.qty >= it.maxOrder : false;
                 const atStock = it.available != null ? it.qty >= it.available : false;
+                const oos = it.inStock === false;
                 return (
-                  <div key={it.id} className="flex gap-3 py-4">
+                  <div key={it.id} className={`flex gap-3 py-4 ${oos ? 'rounded-lg bg-signal-soft/25 px-2' : ''}`}>
                     <Link href={`/product/details/${it.slug}`} onClick={closeDrawer} className="h-16 w-16 shrink-0 overflow-hidden rounded-md border border-ink/10 bg-white">
                       {it.image ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={mediaUrl('', it.image)} alt={it.name} className="h-full w-full object-contain" />
+                        <img src={mediaUrl('', it.image)} alt={it.name} className={`h-full w-full object-contain ${oos ? 'opacity-50' : ''}`} />
                       ) : null}
                     </Link>
                     <div className="min-w-0 flex-1">
                       <Link href={`/product/details/${it.slug}`} onClick={closeDrawer} className="line-clamp-2 text-[13px] font-medium text-ink hover:text-brand">
                         {it.name}
                       </Link>
-                      {it.lowStock && it.available != null && (
+                      {oos ? (
+                        <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-signal"><span className="h-1.5 w-1.5 rounded-full bg-signal" />Out of stock — remove to continue</p>
+                      ) : it.lowStock && it.available != null && (
                         <p className="mt-0.5 text-[11px] font-semibold text-signal">Only {it.available} left</p>
                       )}
                       <div className="mt-2 flex items-center justify-between">
