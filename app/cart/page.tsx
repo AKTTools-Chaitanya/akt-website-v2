@@ -74,6 +74,12 @@ export default function CartPage() {
     );
   }
 
+  // AKT-RESVVIEW: lines the server (via view-checkout) reports as unavailable — physically in stock
+  // but their last unit held by another order's reservation, so the order would be refused. Named and
+  // blocked HERE so the customer removes them in the cart instead of being bounced from checkout.
+  const oosLines = items.filter((i) => i.inStock === false);
+  const hasOos = oosLines.length > 0;
+
   const t = summary?.totals;
   const grand = t ? t.grand_paise / 100 : subtotal;
   // Whole rupees, like the New App SavingsBanner — saving_price can carry paise, which on a headline
@@ -151,6 +157,18 @@ export default function CartPage() {
             <span>Prices, stock and delivery are confirmed by AKT at checkout.</span>
           </div>
 
+          {hasOos ? (
+            <div className="flex items-start gap-2.5 rounded-xl border border-signal/40 bg-signal-soft/60 px-4 py-3" data-testid="cart-oos-banner">
+              <svg className="mt-0.5 h-4.5 w-4.5 shrink-0 text-signal" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+              <div className="text-[12.5px] leading-snug text-ink">
+                <span className="font-semibold text-signal">
+                  {oosLines.length === 1 ? 'One item is out of stock' : `${oosLines.length} items are out of stock`}
+                </span>
+                <span className="text-ink-soft"> — remove {oosLines.length === 1 ? 'it' : 'them'} to continue to checkout.</span>
+              </div>
+            </div>
+          ) : null}
+
           {summary?.notices?.length ? (
             <div className="rounded-xl border border-signal/30 bg-signal-soft/50 px-4 py-2.5 text-[12.5px] text-ink">
               Some quantities were adjusted to what’s in stock.
@@ -161,12 +179,13 @@ export default function CartPage() {
             {items.map((it, i) => {
               const atMax = it.maxOrder ? it.qty >= it.maxOrder : false;
               const atStock = it.available != null ? it.qty >= it.available : false;
+              const oos = it.inStock === false;
               return (
-                <div key={it.id} className={`flex gap-3 p-3.5 ${i > 0 ? 'border-t border-surface-border' : ''}`}>
+                <div key={it.id} className={`flex gap-3 p-3.5 ${i > 0 ? 'border-t border-surface-border' : ''} ${oos ? 'bg-signal-soft/25' : ''}`}>
                   <Link href={`/product/details/${it.slug}`} className="h-[68px] w-[68px] shrink-0 overflow-hidden rounded-xl border border-surface-border bg-white">
                     {it.image ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={mediaUrl('', it.image)} alt={it.name} className="h-full w-full object-contain" />
+                      <img src={mediaUrl('', it.image)} alt={it.name} className={`h-full w-full object-contain ${oos ? 'opacity-50' : ''}`} />
                     ) : null}
                   </Link>
 
@@ -183,8 +202,8 @@ export default function CartPage() {
                     {/* Always-on availability pill, like the New App: green "In stock", amber "Only N
                         left", muted "Out of stock". The server stays the authority at checkout. */}
                     <div className="mt-1">
-                      {it.inStock === false ? (
-                        <span className="inline-block rounded-md bg-surface-strong px-2 py-0.5 text-[11px] font-semibold text-ink-muted">Out of stock</span>
+                      {oos ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-signal-soft px-2 py-0.5 text-[11px] font-semibold text-signal"><span className="h-1.5 w-1.5 rounded-full bg-signal" />Out of stock — remove to continue</span>
                       ) : it.lowStock && it.available != null ? (
                         <span className="inline-block rounded-md bg-signal-soft px-2 py-0.5 text-[11px] font-semibold text-signal">Only {it.available} left</span>
                       ) : (
@@ -279,12 +298,12 @@ export default function CartPage() {
             {/* Desktop CTA (mobile uses the sticky bar) */}
             <Link
               href="/checkout"
-              aria-disabled={summary ? !summary.mov.met : false}
+              aria-disabled={hasOos || (summary ? !summary.mov.met : false)}
               className={`mt-4 hidden w-full items-center justify-center rounded-xl py-3 text-center text-sm font-semibold text-white sm:flex ${
-                summary && !summary.mov.met ? 'pointer-events-none bg-brand/40' : 'bg-brand'
+                hasOos || (summary && !summary.mov.met) ? 'pointer-events-none bg-brand/40' : 'bg-brand'
               }`}
             >
-              {summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Proceed to checkout'}
+              {hasOos ? `Remove out-of-stock item${oosLines.length === 1 ? '' : 's'}` : summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Proceed to checkout'}
             </Link>
             {mode === 'guest' && <p className="mt-2 hidden text-center text-[11px] text-ink-muted sm:block">You’ll sign in with OTP at checkout.</p>}
           </div>
@@ -293,9 +312,9 @@ export default function CartPage() {
 
       {/* Mobile sticky checkout bar */}
       <StickyBar
-        primaryLabel={summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Checkout'}
+        primaryLabel={hasOos ? `Remove out-of-stock item${oosLines.length === 1 ? '' : 's'}` : summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Checkout'}
         href="/checkout"
-        disabled={(summary ? !summary.mov.met : false) || syncing}
+        disabled={hasOos || (summary ? !summary.mov.met : false) || syncing}
         amount={inr(grand)}
         amountLabel="To pay"
         note={savings > 0 ? `Saving ${inr(savings)}` : mode === 'guest' ? 'Sign in at checkout' : undefined}
