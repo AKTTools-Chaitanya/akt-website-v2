@@ -159,7 +159,7 @@ export default function CartPage() {
 
           {hasOos ? (
             <div className="flex items-start gap-2.5 rounded-xl border border-signal/40 bg-signal-soft/60 px-4 py-3" data-testid="cart-oos-banner">
-              <svg className="mt-0.5 h-4.5 w-4.5 shrink-0 text-signal" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+              <svg className="mt-0.5 h-4 w-4 shrink-0 text-signal" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
               <div className="text-[12.5px] leading-snug text-ink">
                 <span className="font-semibold text-signal">
                   {oosLines.length === 1 ? 'One item is out of stock' : `${oosLines.length} items are out of stock`}
