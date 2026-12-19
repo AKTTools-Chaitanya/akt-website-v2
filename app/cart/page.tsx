@@ -312,7 +312,7 @@ export default function CartPage() {
 
       {/* Mobile sticky checkout bar */}
       <StickyBar
-        primaryLabel={hasOos ? `Remove out-of-stock item${oosLines.length === 1 ? '' : 's'}` : summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Checkout'}
+        primaryLabel={hasOos ? `Remove out-of-stock item${oosLines.length === 1 ? '' : 's'}` : summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Proceed to checkout'}
         href="/checkout"
         disabled={hasOos || (summary ? !summary.mov.met : false) || syncing}
         amount={inr(grand)}
