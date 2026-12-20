@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
-import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
+import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, shouldClearCart, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
@@ -40,7 +40,7 @@ const REASON: Record<string, string> = {
 type PayState = { ctx: PaymentCtx; phase: 'launching' | 'verifying' | 'session_missing' | 'result'; outcome: OrderOutcome | null; confirmedPaid?: boolean; sessionId?: string };
 
 export default function CheckoutPage() {
-  const { mode, ready, summary: cart, refresh } = useCart();
+  const { mode, ready, summary: cart, refresh, clear: clearCart } = useCart();
   const { open: loginOpen, openLogin } = useAuthModal();
   const autoOpenedLoginRef = useRef(false);
 
@@ -467,8 +467,9 @@ export default function CheckoutPage() {
       if (!aliveRef.current || outcome !== 'PAID') return; // nothing but a real PAID moves the screen
       const latest = payRef.current; // guard against a stale reply after the screen already moved on
       if (!latest || latest.ctx.orderId !== current.ctx.orderId || latest.outcome !== 'EXPIRED') return;
-      void refresh(); // the backend empties the cart on a paid order — clear the client badge/drawer now
-      setPay({ ctx: current.ctx, phase: 'result', outcome: 'PAID' }); // confirmedPaid unset → PurchaseTracker re-verifies via /api/payment/status
+      // A late EXPIRED → PAID: move to the paid screen; the clear-on-paid effect (AKT-CARTCLEAR) empties
+      // the purchased cart once this result renders. confirmedPaid unset → PurchaseTracker re-verifies.
+      setPay({ ctx: current.ctx, phase: 'result', outcome: 'PAID' });
     } finally {
       guard.end();
     }
@@ -518,6 +519,23 @@ export default function CheckoutPage() {
   // and the `cart_hash` freshness signal reflect the live basket even if they were read on an earlier
   // screen. `loadSummary` already runs on mount for the checkout totals themselves.
   useEffect(() => { void refresh(); /* once, on entry */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // AKT-CARTCLEAR — empty the purchased cart EXACTLY once the order is backend-confirmed PAID. V2
+  // preserves the cart through placement (the idempotency-ref model), so unlike the New App nothing
+  // empties it unless we do — and only ever on a confirmed PAID (never ACTIVE/UNKNOWN, never
+  // EXPIRED/TERMINATED, never a pending/failed/dropped attempt). `shouldClearCart` is the pure,
+  // unit-tested gate; the ref makes the clear at-most-once. `clearCart()` empties the shared device
+  // cart (api-clear-cart-items) and drops the client badge/drawer at once. It covers all three PAID
+  // entry points (place-response, the poll result, and a late EXPIRED → PAID). The purchase snapshot
+  // captured at placement is unaffected, so the GA4 `purchase` event still has its item set.
+  const cartClearedRef = useRef(false);
+  useEffect(() => {
+    if (!pay || cartClearedRef.current) return;
+    if (shouldClearCart(pay.phase, pay.outcome)) {
+      cartClearedRef.current = true;
+      void clearCart();
+    }
+  }, [pay, clearCart]);
 
   // Idle foreground re-read (Phase A): when NO order/payment is in progress, returning to the tab
   // re-reads the cart AND the checkout summary, so a basket changed elsewhere (the desktop cart drawer,
@@ -584,14 +602,13 @@ export default function CheckoutPage() {
     };
     setPlacing(false);
     // Already paid — a same-basket duplicate the backend recognised as PAID, OR a fully wallet-funded
-    // order settled at placement (AKT-WALONLY, no Cashfree leg). Straight to the paid screen, and
-    // re-sync the cart: the backend emptied it at placement, so this clears the client badge/drawer now
-    // rather than on the next navigation. The order identity was already cleared server-side (place route).
+    // order settled at placement (AKT-WALONLY, no Cashfree leg). Straight to the paid screen; the
+    // clear-on-paid effect (AKT-CARTCLEAR, below) empties the purchased cart once this result renders.
     // confirmedPaid: the PAID came from the backend's place response (wallet-only settle or recognised-
     // paid duplicate), which has no Cashfree order for the status endpoint to re-read — so PurchaseTracker
     // fires on this authoritative placement-time signal. The normal Cashfree path leaves it unset and
     // re-verifies via /api/payment/status, where the independent read still matters.
-    if (d.status === 'PAID') { void refresh(); setPay({ ctx, phase: 'result', outcome: 'PAID', confirmedPaid: true }); return; }
+    if (d.status === 'PAID') { setPay({ ctx, phase: 'result', outcome: 'PAID', confirmedPaid: true }); return; }
     // Order created but NO payment session returned → safe recoverable state. Preserve the order
     // identity; never auto-create another order.
     if (!d.payment.session_id) { setPay({ ctx, phase: 'session_missing', outcome: null }); return; }

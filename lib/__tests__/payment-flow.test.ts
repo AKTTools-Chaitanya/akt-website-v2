@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, dropIsSettled, makeDropGuard, makeLatePaidGuard, LATE_PAID_DEDUPE_MS, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome } from '../payment-flow';
+import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, shouldClearCart, dropIsSettled, makeDropGuard, makeLatePaidGuard, LATE_PAID_DEDUPE_MS, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome, type PaymentPhase } from '../payment-flow';
 import type { PaymentStatusResp } from '../analytics';
 import type { DropResult } from '../checkout-api';
 
@@ -35,6 +35,24 @@ describe('isResolved', () => {
     expect(isResolved('EXPIRED')).toBe(true);
     expect(isResolved('ACTIVE')).toBe(false);
     expect(isResolved('UNKNOWN')).toBe(false);
+  });
+});
+
+describe('shouldClearCart — AKT-CARTCLEAR: empty the cart ONLY on backend-confirmed PAID', () => {
+  it('clears exactly when the result phase reports PAID', () => {
+    expect(shouldClearCart('result', 'PAID')).toBe(true);
+  });
+
+  it('never clears for a non-PAID outcome — resumable or settled-elsewhere baskets are preserved', () => {
+    for (const o of ['ACTIVE', 'UNKNOWN', 'EXPIRED', 'TERMINATED', null, undefined] as (OrderOutcome | null | undefined)[]) {
+      expect(shouldClearCart('result', o)).toBe(false);
+    }
+  });
+
+  it('never clears before the backend has spoken (launching/verifying/session_missing), even at PAID', () => {
+    for (const p of ['launching', 'verifying', 'session_missing'] as PaymentPhase[]) {
+      expect(shouldClearCart(p, 'PAID')).toBe(false);
+    }
   });
 });
 

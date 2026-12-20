@@ -48,6 +48,27 @@ export function isResolved(o: OrderOutcome): boolean {
   return o === 'PAID' || o === 'TERMINATED' || o === 'EXPIRED';
 }
 
+/** The checkout result-screen phases (the one the clear-on-paid predicate keys on). */
+export type PaymentPhase = 'launching' | 'verifying' | 'session_missing' | 'result';
+
+/**
+ * AKT-CARTCLEAR — the purchased cart is emptied EXACTLY once the order reaches **backend-confirmed
+ * PAID** (the `result` phase with a `PAID` outcome). It is the single predicate the checkout's
+ * clear-on-paid effect uses, kept pure so the "never empty a cart for an unpaid order" invariant is
+ * unit-tested directly rather than through the screen.
+ *
+ * Why this must be explicit in V2: the New App / legacy flow emptied the cart when the order was
+ * *created* (`api-submit-checkout` consumed the cart rows). V2 instead **preserves the cart through
+ * placement** (the idempotency-ref model, so the same basket resumes the same order) — so nothing
+ * clears it unless the client does, and it must do so ONLY on a confirmed PAID. False for every
+ * non-PAID outcome — ACTIVE/UNKNOWN (still resumable), EXPIRED/TERMINATED (settled elsewhere or dead),
+ * null/undefined — and for every phase before the backend has spoken (launching/verifying/
+ * session_missing). The SDK callback is never consulted; only the backend's PAID verdict reaches here.
+ */
+export function shouldClearCart(phase: PaymentPhase, outcome: OrderOutcome | null | undefined): boolean {
+  return phase === 'result' && outcome === 'PAID';
+}
+
 /* ------------------------------------------------- dropped-transaction orchestration (D1) */
 
 /**
