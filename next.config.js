@@ -35,7 +35,12 @@ const nextConfig = {
       // GTM + the Cashfree Web SDK loader (sdk.cashfree.com). The SDK needs three Cashfree hosts
       // across directives: the loader script here, its modal iframe in frame-src, and its hosted
       // checkout form target in form-action (below). Specific hosts only — no wildcard.
-      ' https://www.googletagmanager.com https://sdk.cashfree.com';
+      ' https://www.googletagmanager.com https://sdk.cashfree.com' +
+      // Google Ads conversion/remarketing: GTM loads googleadservices.com/pagead/conversion*.js, which
+      // in turn loads a script from googleads.g.doubleclick.net (the exact host the CSP was blocking).
+      // Both are SCRIPT hosts; the conversion pixel + async beacon already pass under img-src/connect-src
+      // (`https:`). Exact hosts only — no wildcard, and no other directive is widened.
+      ' https://www.googleadservices.com https://googleads.g.doubleclick.net';
     const csp = [
       "default-src 'self'",
       "img-src 'self' https: data:",
