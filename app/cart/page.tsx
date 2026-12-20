@@ -11,7 +11,7 @@ import { CouponWin } from '@/components/cart/CouponWin';
 import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem, useTrackOnce } from '@/lib/analytics';
-import { pickBestOffer, type RewardOffer } from '@/lib/coupon-offer';
+import { pickBestOffer, shouldShowRewardsTrack, type RewardOffer } from '@/lib/coupon-offer';
 import type { EligibleCoupon } from '@/lib/cart-types';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -118,7 +118,15 @@ export default function CartPage() {
     return Array.from(new Set(mins)).sort((a, b) => a - b);
   })();
   const appliedReward = summary?.coupon?.code ? { code: summary.coupon.code, amount: (summary.coupon.discount_paise || 0) / 100 } : null;
-  const showRewards = mode === 'server' && !!summary && (!!appliedReward || !!rewardOffer || (movData ? !movData.met : false));
+  // MOV progress mirrors the sticky "Add ₹X more" bar (both read summary.mov), so it shows for everyone;
+  // coupon eligibility/apply stays sign-in-gated (offer/applied are null for a guest anyway).
+  const showRewards = shouldShowRewardsTrack({
+    hasSummary: !!summary,
+    signedIn: mode === 'server',
+    movBelow: movData ? !movData.met : false,
+    hasOffer: !!rewardOffer,
+    hasApplied: !!appliedReward,
+  });
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-36 pt-5 sm:pb-10 lg:max-w-7xl">

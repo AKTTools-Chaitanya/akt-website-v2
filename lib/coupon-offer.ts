@@ -41,3 +41,22 @@ export function pickBestOffer(list: EligibleCoupon[], basis: number): RewardOffe
 export function offerSave(o: RewardOffer): string {
   return o.percent != null ? `${o.percent}% off` : `Save ₹${o.discount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 }
+
+/**
+ * AKT-CARTREWARD — when the cart's RewardsTrack renders. The order-minimum (MOV) progress is shown to
+ * EVERYONE: it is the same server figure (summary.mov) that drives the sticky "Add ₹X more" bar, so
+ * gating it on sign-in let the bar show a shortfall while the track vanished for a cart the shared API
+ * reports as a guest. Coupon eligibility/apply, by contrast, needs sign-in (a guest can hold no
+ * reservation), so an offer or an applied coupon only counts when signed in. Pure, so the "a guest
+ * below the minimum still sees the progress" rule is unit-tested rather than asserted through the page.
+ */
+export function shouldShowRewardsTrack(opts: {
+  hasSummary: boolean;
+  signedIn: boolean;
+  movBelow: boolean;
+  hasOffer: boolean;
+  hasApplied: boolean;
+}): boolean {
+  if (!opts.hasSummary) return false;
+  return opts.movBelow || (opts.signedIn && (opts.hasOffer || opts.hasApplied));
+}
