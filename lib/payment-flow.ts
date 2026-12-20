@@ -69,6 +69,20 @@ export function shouldClearCart(phase: PaymentPhase, outcome: OrderOutcome | nul
   return phase === 'result' && outcome === 'PAID';
 }
 
+/**
+ * AKT-LATEPAID (F-3) — the result states that must keep watching for a late backend-confirmed PAID.
+ * True ONLY on a settled-looking result screen that is not yet success: the `result` phase with an
+ * `ACTIVE`/`UNKNOWN` ("processing") outcome, OR `EXPIRED` (a pre-expiry Cashfree attempt can still flip
+ * EXPIRED → PAID within its TTL). It is the single predicate the background late-paid poll keys on, kept
+ * pure so "we only ever watch a non-final result, never launching/verifying and never a final
+ * PAID/TERMINATED" is unit-tested directly. It never includes `PAID` (already success) or `TERMINATED`
+ * (a real dead end) — the watcher can only UPGRADE to PAID, never downgrade or re-open.
+ */
+export function isAwaitingLatePaid(phase: PaymentPhase, outcome: OrderOutcome | null | undefined): boolean {
+  if (phase !== 'result') return false;
+  return outcome === 'ACTIVE' || outcome === 'UNKNOWN' || outcome === 'EXPIRED';
+}
+
 /* ------------------------------------------------- dropped-transaction orchestration (D1) */
 
 /**
@@ -136,6 +150,17 @@ export function makeDropGuard(): DropGuard {
  * app-switch asks the backend at most once.
  */
 export const LATE_PAID_DEDUPE_MS = 10_000;
+
+/**
+ * AKT-LATEPAID (F-3) — the BACKGROUND late-paid watch on a non-final result screen ("processing" /
+ * EXPIRED). Bounded + backing off, so a PAID that lands AFTER the 15 s verify window is detected
+ * automatically without hammering the backend: an immediate read, then reads after these gaps, capped by
+ * {@link LATE_PAID_WATCH_MS}. Seven reads over ~84 s total — gentle, finite, and self-terminating; once
+ * the schedule is spent the screen rests on "processing" with the manual Re-check + the tab-return
+ * re-check still available. Never a payment timeout: the order stays fully alive and resumable throughout.
+ */
+export const LATE_PAID_BACKOFF_MS: readonly number[] = [3000, 5000, 8000, 13000, 21000, 34000];
+export const LATE_PAID_WATCH_MS = 90_000; // hard wall-clock cap for the background watch (> Σ backoff)
 
 /**
  * Per-session client guard for the LATE-PAYMENT re-read (AKT-LATEPAID). An EXPIRED order is NOT
@@ -275,4 +300,62 @@ export async function pollOrderOutcome(orderId: string, opts: PollOptions = {}):
     if (isResolved(last)) return last;
   }
   return last; // schedule spent, still unresolved → caller shows "processing" on a live, resumable order
+}
+
+export interface LatePaidWatchOptions {
+  windowMs?: number;
+  /** Backoff gaps between reads (defaults to {@link LATE_PAID_BACKOFF_MS}). */
+  delays?: readonly number[];
+  /** Injectable single-read for tests; defaults to {@link fetchOrderOutcome}. */
+  readOnce?: (orderId: string) => Promise<OrderOutcome>;
+  /** Injectable delay for tests; defaults to setTimeout. Resolves early if aborted. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Clock, injectable for tests. */
+  now?: () => number;
+  /** Abort the watch (component unmount / state change / a focus-recheck taking over). */
+  signal?: AbortSignal;
+  /** Called after every read, so the UI can reflect the latest interim status. */
+  onTick?: (outcome: OrderOutcome) => void;
+}
+
+/**
+ * AKT-LATEPAID (F-3) — the BACKGROUND watch for a late backend-confirmed PAID on a non-final result
+ * screen ("processing" = ACTIVE/UNKNOWN, or EXPIRED). Resolves `true` the moment the backend reports
+ * PAID, else `false` when the bounded backoff schedule is spent (or it is aborted).
+ *
+ * WHY NOT pollOrderOutcome: that poller stops on ANY resolved state, so on an EXPIRED order it would
+ * return immediately and never keep watching — but a pre-expiry Cashfree attempt can still flip
+ * EXPIRED → PAID within its TTL, so EXPIRED must be a WATCHED state, not a stop condition. This watcher
+ * therefore treats only PAID as a stop: ACTIVE/UNKNOWN/EXPIRED all keep it going, and a non-PAID TERMINAL
+ * simply never promotes (the backend remains the sole authority; the caller shows no false success).
+ *
+ * READ-ONLY and UPGRADE-ONLY: it never mutates/terminates the order, never starts a payment, and only
+ * ever reports PAID. Bounded (an immediate read, then one read after each gap in `delays`, each clamped so
+ * it never schedules past the hard `windowMs` deadline) and abort-safe, so it cannot hammer the backend or
+ * outlive the screen.
+ */
+export async function watchForLatePaid(orderId: string, opts: LatePaidWatchOptions = {}): Promise<boolean> {
+  const windowMs = opts.windowMs ?? LATE_PAID_WATCH_MS;
+  const readOnce = opts.readOnce ?? ((id: string) => fetchOrderOutcome(id));
+  const now = opts.now ?? (() => Date.now());
+  const sleep = opts.sleep ?? ((ms: number) => defaultSleep(ms, opts.signal));
+  const delays = opts.delays ?? LATE_PAID_BACKOFF_MS;
+  const deadline = now() + windowMs;
+
+  if (opts.signal?.aborted) return false;
+  let out = await readOnce(orderId);
+  opts.onTick?.(out);
+  if (out === 'PAID') return true;
+
+  for (const gap of delays) {
+    if (opts.signal?.aborted) return false;
+    const remaining = deadline - now();
+    if (remaining <= 0) return false; // never schedule past the hard deadline
+    await sleep(Math.min(gap, remaining));
+    if (opts.signal?.aborted) return false;
+    out = await readOnce(orderId);
+    opts.onTick?.(out);
+    if (out === 'PAID') return true;
+  }
+  return false; // schedule spent with no PAID → screen rests on processing/EXPIRED; manual Re-check remains
 }

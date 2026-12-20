@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, shouldClearCart, dropIsSettled, makeDropGuard, makeLatePaidGuard, LATE_PAID_DEDUPE_MS, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome, type PaymentPhase } from '../payment-flow';
+import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, shouldClearCart, isAwaitingLatePaid, watchForLatePaid, LATE_PAID_BACKOFF_MS, LATE_PAID_WATCH_MS, dropIsSettled, makeDropGuard, makeLatePaidGuard, LATE_PAID_DEDUPE_MS, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome, type PaymentPhase } from '../payment-flow';
 import type { PaymentStatusResp } from '../analytics';
 import type { DropResult } from '../checkout-api';
 
@@ -307,5 +307,96 @@ describe('makeLatePaidGuard — AKT-LATEPAID: ask about a resting EXPIRED order,
     g.begin('o1', t0); g.end();
     expect(g.shouldAsk('o1', t0 + 1)).toBe(false);
     expect(g.shouldAsk('o2', t0 + 1)).toBe(true); // a newer outstanding order is not gated by o1's ask
+  });
+});
+
+describe('isAwaitingLatePaid — AKT-LATEPAID (F-3): which result screens keep watching for a late PAID', () => {
+  it('watches a non-final result: processing (ACTIVE/UNKNOWN) and EXPIRED', () => {
+    expect(isAwaitingLatePaid('result', 'ACTIVE')).toBe(true);
+    expect(isAwaitingLatePaid('result', 'UNKNOWN')).toBe(true);
+    expect(isAwaitingLatePaid('result', 'EXPIRED')).toBe(true);
+  });
+
+  it('never watches a final result: PAID (already success) or TERMINATED (a real dead end)', () => {
+    expect(isAwaitingLatePaid('result', 'PAID')).toBe(false);
+    expect(isAwaitingLatePaid('result', 'TERMINATED')).toBe(false);
+  });
+
+  it('never watches before the backend has spoken (non-result phases), nor a null/undefined outcome', () => {
+    for (const p of ['launching', 'verifying', 'session_missing'] as PaymentPhase[]) {
+      expect(isAwaitingLatePaid(p, 'ACTIVE')).toBe(false);
+      expect(isAwaitingLatePaid(p, 'PAID')).toBe(false);
+    }
+    expect(isAwaitingLatePaid('result', null)).toBe(false);
+    expect(isAwaitingLatePaid('result', undefined)).toBe(false);
+  });
+});
+
+describe('watchForLatePaid — AKT-LATEPAID (F-3): background, upgrade-only, bounded', () => {
+  it('(1) PAID within the window → resolves true on the immediate read, polling the given order', async () => {
+    const c = fakeClock();
+    const readOnce = vi.fn(async () => 'PAID' as OrderOutcome);
+    expect(await watchForLatePaid('o1', { readOnce, now: c.now, sleep: c.sleep })).toBe(true);
+    expect(readOnce).toHaveBeenCalledTimes(1);
+    expect(readOnce).toHaveBeenCalledWith('o1'); // the correct order is polled, never another
+  });
+
+  it('(2/5) PAID AFTER several ACTIVE reads (late success past the verify window) → resolves true', async () => {
+    const c = fakeClock();
+    const seq: OrderOutcome[] = ['ACTIVE', 'ACTIVE', 'ACTIVE', 'PAID'];
+    let i = 0;
+    const readOnce = vi.fn(async () => seq[i++] ?? 'ACTIVE');
+    expect(await watchForLatePaid('o1', { readOnce, now: c.now, sleep: c.sleep })).toBe(true);
+    expect(readOnce).toHaveBeenCalledTimes(4);
+  });
+
+  it('(3) stays ACTIVE for the whole schedule → resolves false (screen rests on processing), bounded reads', async () => {
+    const c = fakeClock();
+    const readOnce = vi.fn(async () => 'ACTIVE' as OrderOutcome);
+    expect(await watchForLatePaid('o1', { readOnce, now: c.now, sleep: c.sleep })).toBe(false);
+    // 1 immediate read + one per backoff gap — never a runaway loop
+    expect(readOnce).toHaveBeenCalledTimes(1 + LATE_PAID_BACKOFF_MS.length);
+  });
+
+  it('keeps watching through EXPIRED (unlike pollOrderOutcome, EXPIRED is not a stop) and still promotes a late PAID', async () => {
+    const c = fakeClock();
+    const seq: OrderOutcome[] = ['EXPIRED', 'EXPIRED', 'PAID'];
+    let i = 0;
+    const readOnce = vi.fn(async () => seq[i++] ?? 'EXPIRED');
+    expect(await watchForLatePaid('o1', { readOnce, now: c.now, sleep: c.sleep })).toBe(true);
+    expect(readOnce).toHaveBeenCalledTimes(3);
+  });
+
+  it('a non-PAID terminal never promotes: all-EXPIRED resolves false (never a false success)', async () => {
+    const c = fakeClock();
+    const readOnce = vi.fn(async () => 'EXPIRED' as OrderOutcome);
+    expect(await watchForLatePaid('o1', { readOnce, now: c.now, sleep: c.sleep })).toBe(false);
+  });
+
+  it('aborts promptly: an already-aborted signal does no reads and resolves false', async () => {
+    const ac = new AbortController(); ac.abort();
+    const readOnce = vi.fn(async () => 'PAID' as OrderOutcome);
+    expect(await watchForLatePaid('o1', { readOnce, signal: ac.signal })).toBe(false);
+    expect(readOnce).not.toHaveBeenCalled();
+  });
+
+  it('respects the hard window cap: stops once the deadline is reached, never scheduling past it', async () => {
+    const c = fakeClock();
+    const readOnce = vi.fn(async () => 'ACTIVE' as OrderOutcome);
+    // window 5s, gaps that would overshoot: immediate(t=0) + sleep3000(t=3000) + sleep2000-clamped(t=5000), then remaining<=0
+    const out = await watchForLatePaid('o1', { readOnce, now: c.now, sleep: c.sleep, windowMs: 5000, delays: [3000, 5000, 8000] });
+    expect(out).toBe(false);
+    expect(c.now()).toBeLessThanOrEqual(5000);
+    expect(readOnce).toHaveBeenCalledTimes(3); // immediate + 2 within the window; the 3rd gap is past the deadline
+  });
+
+  it('calls onTick for every read so the UI can reflect the interim status', async () => {
+    const c = fakeClock();
+    const seq: OrderOutcome[] = ['ACTIVE', 'UNKNOWN', 'PAID'];
+    let i = 0;
+    const readOnce = vi.fn(async () => seq[i++] ?? 'ACTIVE');
+    const ticks: OrderOutcome[] = [];
+    await watchForLatePaid('o1', { readOnce, now: c.now, sleep: c.sleep, onTick: (o) => ticks.push(o) });
+    expect(ticks).toEqual(['ACTIVE', 'UNKNOWN', 'PAID']);
   });
 });

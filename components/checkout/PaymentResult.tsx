@@ -67,7 +67,9 @@ export function PaidScreen({ ctx, confirmedPaid }: { ctx: PaymentCtx; confirmedP
         <p className="font-medium text-ink">What’s next</p>
         <p className="mt-1">Your payment is confirmed and your order is being processed. You’ll receive an order confirmation shortly; track it anytime from My account.</p>
       </div>
-      <Actions secondaryHref="/account" secondaryLabel="My account" primaryHref="/categories" primaryLabel="Keep shopping" />
+      {/* F-3: the primary action goes to THIS paid order (ctx.orderId = the order just confirmed PAID),
+          never an older pending order — so the customer always lands on the correct, paid order. */}
+      <Actions secondaryHref="/categories" secondaryLabel="Keep shopping" primaryHref={`/account/orders/${ctx.orderId}`} primaryLabel="View order" />
     </Shell>
   );
 }

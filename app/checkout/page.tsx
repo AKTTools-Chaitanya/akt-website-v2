@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
-import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, shouldClearCart, type OrderOutcome } from '@/lib/payment-flow';
+import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, shouldClearCart, isAwaitingLatePaid, watchForLatePaid, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
@@ -514,6 +514,31 @@ export default function CheckoutPage() {
     document.addEventListener('visibilitychange', onReturn);
     return () => { window.removeEventListener('focus', onReturn); document.removeEventListener('visibilitychange', onReturn); };
   }, [pay, checkLatePaid]);
+
+  // AKT-LATEPAID (F-3) — BACKGROUND watch for a late backend-confirmed PAID on a non-final result
+  // screen ("processing" = ACTIVE/UNKNOWN, or EXPIRED). The focus/visibility re-checks above already
+  // catch a late PAID when the customer RETURNS to the tab; this adds the missing TIMER-driven watch so
+  // the success screen appears automatically even if they never leave — the exact gap behind F-3 (a PAID
+  // that lands after the 15 s verify window left the customer stranded on "processing"). It is
+  // backend-authoritative and UPGRADE-ONLY: `watchForLatePaid` reads `/api/payment/status` on a bounded
+  // backoff and resolves only on PAID; we then move to the paid result, which also fires the
+  // clear-on-paid effect (AKT-CARTCLEAR). It never downgrades, re-opens, terminates, or starts a second
+  // order/payment. Fully aborted on unmount / `pay` change; the stale-guard promotes only if we are still
+  // awaiting the SAME order, so a concurrent manual Re-check or tab-return can never be overwritten.
+  // confirmedPaid stays unset → PurchaseTracker re-verifies independently via /api/payment/status.
+  useEffect(() => {
+    if (!pay || !isAwaitingLatePaid(pay.phase, pay.outcome)) return;
+    const orderId = pay.ctx.orderId;
+    const controller = new AbortController();
+    void (async () => {
+      const paid = await watchForLatePaid(orderId, { signal: controller.signal });
+      if (controller.signal.aborted || !aliveRef.current || !paid) return;
+      const latest = payRef.current;
+      if (!latest || latest.ctx.orderId !== orderId || !isAwaitingLatePaid(latest.phase, latest.outcome)) return;
+      setPay({ ctx: latest.ctx, phase: 'result', outcome: 'PAID' });
+    })();
+    return () => controller.abort();
+  }, [pay]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Entry re-read (Phase A): landing on Checkout re-syncs the SHARED cart once, so the header/drawer
   // and the `cart_hash` freshness signal reflect the live basket even if they were read on an earlier
