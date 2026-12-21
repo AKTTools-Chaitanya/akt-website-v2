@@ -272,9 +272,14 @@ export function Sheet({
       <div
         aria-hidden
         onClick={onClose}
-        className={`pointer-events-auto fixed inset-0 z-[60] bg-ink/40 transition-opacity duration-200 ${
-          shown ? 'opacity-100' : 'opacity-0'
-        }`}
+        // A full-screen sheet is mapped onto the area ABOVE the keyboard, so when the keyboard is down (or
+        // held-open then dismissed) the panel is shorter than the viewport. An OPAQUE backdrop (surface, not
+        // the dim scrim) then fills the gap, so the page beneath never shows through in any keyboard state —
+        // the whole viewport reads as one screen. On >=sm the full screen reverts to a centred card, so the
+        // dim scrim returns there.
+        className={`pointer-events-auto fixed inset-0 z-[60] transition-opacity duration-200 ${
+          fullScreen ? 'bg-surface sm:bg-ink/40' : 'bg-ink/40'
+        } ${shown ? 'opacity-100' : 'opacity-0'}`}
       />
       {/* Positioning layer. For a BOTTOM sheet it is mapped onto the visual viewport (height + translateY)
           so it tracks the keyboard; for a TOP anchor (and drawer / desktop) it is the full, normally
