@@ -361,7 +361,14 @@ export default function CheckoutPage() {
     try {
       const r = await postDropped(orderId, status);
       guard.settle(orderId, r);
-      if (r.released) await loadSummary(); // restored wallet money becomes visible immediately
+      // AKT-UPIBACK (New-App parity): ALWAYS re-read the summary after a reconcile, not only when the
+      // hold was released. On a UPI-app round-trip (select UPI → leave → Back) the order stays ACTIVE
+      // and the wallet hold is NOT released — but the checkout must still re-read so the stored
+      // committed allocation re-APPLIES the wallet ("₹X from wallet" / "held for this order"), exactly
+      // as the New App keeps its in-memory committedWallet across the same round-trip. When the hold
+      // WAS released, the same read makes the restored spendable balance visible. A read-only refresh:
+      // it reflects the backend's current hold/allocation, it never creates or releases one.
+      await loadSummary();
     } finally {
       guard.end(orderId);
       if (aliveRef.current) setWalletRestoring(false);

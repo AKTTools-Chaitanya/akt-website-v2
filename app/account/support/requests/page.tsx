@@ -49,7 +49,7 @@ export default function SupportRequestsPage() {
   useRevalidateOnRestore(() => { void load(); });
 
   return (
-    <div className="container-x pb-8 pt-4 sm:pt-8">
+    <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
       <SetMobileTitle title="My support requests" />
       <div className="hidden sm:block">
         <nav className="mb-3 flex items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">

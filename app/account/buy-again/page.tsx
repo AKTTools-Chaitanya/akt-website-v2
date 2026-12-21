@@ -96,7 +96,7 @@ export default function BuyAgainAllPage() {
   useRevalidateOnRestore(() => { void load(); });
 
   return (
-    <div className="container-x pb-8 pt-4 sm:pt-8">
+    <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
       <AccountPageHeader title="Order again" subtitle="Everything you've bought before — add it back in a tap." />
 
       {state === 'loading' && (

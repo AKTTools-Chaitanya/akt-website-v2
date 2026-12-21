@@ -173,7 +173,7 @@ export default function DeleteAccountPage() {
   const confirmReady = otp.length === 6 && isTypedConfirmationValid(typed) && !confirming;
 
   return (
-    <div className="container-x pb-8 pt-4 sm:pt-8">
+    <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
       <SetMobileTitle title="Delete account" />
       <nav className="mb-3 hidden items-center gap-1.5 text-xs text-ink-muted sm:flex" aria-label="Breadcrumb">
         <Link href="/account" className="hover:text-brand-700">My Account</Link>

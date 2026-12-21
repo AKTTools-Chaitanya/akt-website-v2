@@ -8,7 +8,7 @@ import { mediaUrl } from '@/lib/media';
 import { RewardsTrack } from '@/components/cart/RewardsTrack';
 import { CouponSheet } from '@/components/cart/CouponSheet';
 import { CouponWin } from '@/components/cart/CouponWin';
-import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
+import { Skeleton, StickyBar } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem, useTrackOnce } from '@/lib/analytics';
 import { pickBestOffer, type RewardOffer } from '@/lib/coupon-offer';
@@ -135,6 +135,14 @@ export default function CartPage() {
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         {/* items + coupon */}
         <div className="space-y-4">
+          {/* New App parity (CartScreen header): the "confirmed at checkout" line is ONE plain row at
+              the TOP — above the rewards track and the lines, no tinted box. The server stays the
+              authority for price, stock and delivery at checkout. */}
+          <div className="flex items-start gap-2 text-[12.5px] leading-snug text-ink-muted">
+            <svg className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+            <span>Prices, stock and delivery are confirmed by AKT at checkout.</span>
+          </div>
+
           {/* Progress to the order minimum and the nearest coupon — one track, like the New App. */}
           {showRewards && (
             <RewardsTrack
@@ -150,12 +158,6 @@ export default function CartPage() {
               onExplore={() => router.push('/categories')}
             />
           )}
-
-          {/* Sets expectations before checkout re-prices — the server is authoritative for all three. */}
-          <div className="flex items-start gap-2 rounded-xl bg-surface-alt px-3.5 py-3 text-[12.5px] leading-snug text-ink-soft">
-            <svg className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
-            <span>Prices, stock and delivery are confirmed by AKT at checkout.</span>
-          </div>
 
           {hasOos ? (
             <div className="flex items-start gap-2.5 rounded-xl border border-signal/40 bg-signal-soft/60 px-4 py-3" data-testid="cart-oos-banner">
@@ -252,8 +254,6 @@ export default function CartPage() {
               </div>
             ) : null}
           </div>
-
-          <TrustStrip />
         </div>
 
         {/* summary (desktop pinned; mobile inline above the sticky bar) */}
