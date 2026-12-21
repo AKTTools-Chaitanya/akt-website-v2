@@ -23,15 +23,16 @@ const HUB_D = {
   heart: 'M20.8 6.6a5 5 0 0 0-7-.2l-1.8 1.7-1.8-1.7a5 5 0 1 0-6.8 7.3l8.6 8.3 8.6-8.3a5 5 0 0 0 .2-7.1z',
   help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 1.9-2.5 3.7',
 };
+// Order, labels and subtitles mirror the New App LandingScreen MENU verbatim. "Order again" is a V2-only
+// addition (the New App surfaces Buy Again on Home, not in the account hub); it sits next to My orders.
 const LIVE_LINKS = [
-  { href: '/account/orders', label: 'My Orders', sub: 'Track orders & view invoices', d: HUB_D.box },
+  { href: '/account/orders', label: 'My orders', sub: 'Track, reorder and view invoices', d: HUB_D.box },
   { href: '/account/buy-again', label: 'Order again', sub: 'Everything you’ve bought before', d: HUB_D.repeat },
-  { href: '/account/addresses', label: 'My Addresses', sub: 'Delivery addresses', d: HUB_D.pin },
-  { href: '/account/wishlist', label: 'My Wishlist', sub: 'Saved products', d: HUB_D.heart },
-  { href: '/account/wallet', label: 'Wallet', sub: 'Balance & top-up', d: HUB_D.wallet },
-  { href: '/account/support', label: 'Help & Support', sub: 'Order help & requests', d: HUB_D.help },
+  { href: '/account/addresses', label: 'My addresses', sub: 'Manage delivery addresses', d: HUB_D.pin },
+  { href: '/account/wallet', label: 'Wallet', sub: 'Balance and how to use it', d: HUB_D.wallet },
+  { href: '/account/wishlist', label: 'My wishlist', sub: 'Products you saved for later', d: HUB_D.heart },
+  { href: '/account/support', label: 'Help & Support', sub: 'Order status, tracking and support requests', d: HUB_D.help },
 ];
-const SOON_LINKS: { label: string; sub: string; d: string }[] = [];
 
 /**
  * Account home. Identity is read from the SERVER (/api/auth/session → api-get-profile); the browser
@@ -126,15 +127,16 @@ export default function AccountPage() {
       {state === 'authed' && user && (
         <div className="mt-5 space-y-5 lg:mt-0">
           {/* Identity */}
+          {/* Identity — mirrors the New App LandingScreen: a person glyph (not an initial), name, then
+              phone and email on their own lines. */}
           <div className="flex items-center gap-4 rounded-2xl border border-surface-border bg-surface p-5">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand/10 text-base font-black text-brand">
-              {(user.name || 'C').trim().charAt(0).toUpperCase() || 'C'}
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand/10 text-brand">
+              <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-base font-semibold text-ink">{user.name || `+91 ${user.phone}`}</span>
-              <span className="block truncate text-[13px] text-ink-muted">
-                {user.phone ? `+91 ${user.phone}` : ''}{user.email ? `${user.phone ? ' · ' : ''}${user.email}` : ''}
-              </span>
+              <span className="block truncate text-base font-bold text-ink">{user.name || 'Customer'}</span>
+              {user.phone ? <span className="block truncate text-[13px] text-ink-muted">+91 {user.phone}</span> : null}
+              {user.email ? <span className="block truncate text-[13px] text-ink-muted">{user.email}</span> : null}
             </span>
           </div>
 
@@ -155,26 +157,18 @@ export default function AccountPage() {
 
           {/* Mobile: the full app-style menu + Log out / Delete (no sidebar on phones). */}
           <div className="space-y-4 lg:hidden">
-            <nav className="divide-y divide-surface-border overflow-hidden rounded-2xl border border-surface-border bg-surface">
+            {/* New App LandingScreen parity: each row is its OWN bordered card (gap between), with a plain
+                red glyph — not one divided card, and no tinted icon tile. */}
+            <nav className="space-y-2">
               {LIVE_LINKS.map((it) => (
-                <Link key={it.href} href={it.href} className="flex items-center gap-3.5 px-5 py-4 active:bg-surface-strong/40">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-brand">{hubIcon(it.d)}</span>
+                <Link key={it.href} href={it.href} className="flex items-center gap-3 rounded-xl border border-surface-border bg-surface px-4 py-3.5 active:bg-surface-strong/40">
+                  <span className="shrink-0 text-brand">{hubIcon(it.d)}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-ink">{it.label}</span>
                     <span className="block text-xs text-ink-muted">{it.sub}</span>
                   </span>
                   <span aria-hidden className="text-ink-muted">›</span>
                 </Link>
-              ))}
-              {SOON_LINKS.map((it) => (
-                <div key={it.label} className="flex items-center gap-3.5 px-5 py-4" aria-disabled title="Coming soon">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-ink-muted">{hubIcon(it.d)}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-ink-soft">{it.label}</span>
-                    <span className="block text-xs text-ink-muted">{it.sub}</span>
-                  </span>
-                  <span className="rounded-full bg-surface-strong px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">Soon</span>
-                </div>
               ))}
             </nav>
             <div className="flex flex-wrap items-center gap-3">

@@ -775,34 +775,36 @@ export default function CheckoutPage() {
   // into the list. The full list (ranked, badged) lives in <DeliverySheet>, opened here and by the pay
   // button. Server re-prices on the pick (setShippingMethod → summary's shipping_method param).
   const deliveryBlock = (
-            <Block
-              title="Delivery option"
-              actionLabel={deliveryOptions.length > 0 && chosenShip ? 'Change' : undefined}
-              onAction={() => setDeliverySheetOpen(true)}
-              attention={needsDelivery}
-            >
+            <div className="p-4">
+              {/* AKT-CKDELIVROW parity: the New App retired the tinted CTA box for a plain 44px row —
+                  cube icon, "Delivery option" (black), the status, and "Choose ›" (the only red). The
+                  pay button does the asking, so the label is never reddened. */}
               {deliveryOptions.length > 0 ? (
-                chosenShip ? (
-                  <button type="button" onClick={() => setDeliverySheetOpen(true)} className="flex w-full items-center gap-3 text-left" aria-label={`Change delivery option, currently ${chosenShip.name}`}>
-                    <span className="min-w-0 flex-1 text-[13px]">
-                      <span className="block font-semibold text-ink">{chosenShip.name}</span>
-                      <span className="block text-ink-muted">{chosenShip.eta || 'Delivery option'}</span>
+                <button type="button" onClick={() => setDeliverySheetOpen(true)} className="flex w-full items-center gap-3 text-left" aria-label={chosenShip ? `Change delivery option, currently ${chosenShip.name}` : `Select a delivery option, ${deliveryOptions.length} available`}>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/[0.08] text-brand"><CubeIcon /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-semibold text-ink">Delivery option</span>
+                    <span className="block text-[12px] text-ink-muted">{chosenShip ? `${chosenShip.name}${chosenShip.eta ? ` · ${chosenShip.eta}` : ''}` : 'Not selected'}</span>
+                  </span>
+                  {chosenShip ? (
+                    <span className="shrink-0 text-right text-[12px]">
+                      <span className="block font-semibold tabular-nums text-ink">{chosenShip.rate_paise === 0 ? 'Free' : inr(chosenShip.rate_paise / 100)}</span>
+                      <span className="block font-bold text-brand">Change</span>
                     </span>
-                    <span className="shrink-0 text-[13px] font-semibold tabular-nums text-ink">{chosenShip.rate_paise === 0 ? 'Free' : inr(chosenShip.rate_paise / 100)}</span>
-                  </button>
-                ) : (
-                  <button type="button" onClick={() => setDeliverySheetOpen(true)} className="flex w-full items-center gap-3 rounded-xl border border-brand/40 bg-brand/[0.03] p-3 text-left transition hover:border-brand" aria-label={`Select a delivery option, ${deliveryOptions.length} available`}>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-semibold text-brand">Select delivery option</span>
-                      <span className="block text-[12px] text-ink-muted">{deliveryOptions.length === 1 ? 'View the courier and delivery time' : `View all ${deliveryOptions.length} couriers, prices and delivery times`}</span>
-                    </span>
-                    <svg className="h-4 w-4 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
-                  </button>
-                )
+                  ) : (
+                    <span className="shrink-0 text-[12px] font-bold text-brand">Choose ›</span>
+                  )}
+                </button>
               ) : (
-                <p className="text-[13px] text-ink-muted">{!selected ? 'Choose a delivery address to see options.' : repricing ? 'Checking delivery for this address…' : 'We don’t deliver to this address yet — try another.'}</p>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-strong text-ink-muted"><CubeIcon /></span>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-ink">Delivery option</div>
+                    <div className="text-[12px] text-ink-muted">{!selected ? 'Choose a delivery address to see options.' : repricing ? 'Checking delivery for this address…' : 'We don’t deliver to this address yet — try another.'}</div>
+                  </div>
+                </div>
               )}
-            </Block>
+            </div>
   );
   // The invoice identity — GST invoice and Agent Name.
   // Clear the entered GST so it is no longer applied to this order (AKT-GSTAPPLY). gstPrefilledRef is
@@ -863,7 +865,7 @@ export default function CheckoutPage() {
                   <button type="button" onClick={removeGst} className="shrink-0 text-[12px] font-bold text-brand transition hover:underline">Remove</button>
                 </div>
               ) : (
-                <p className="text-[13px] text-ink-muted">Add a GST invoice for this order (optional).</p>
+                <p className="text-[13px] text-ink-muted">Add a GSTIN to claim input tax credit</p>
               )}
             </Block>
   );
@@ -1162,6 +1164,17 @@ export default function CheckoutPage() {
       {/* Mobile fixed pay bar — wallet toggle + secure note + CTA, in thumb reach. */}
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-surface-border bg-surface/95 px-4 pb-[env(safe-area-inset-bottom)] pt-3 backdrop-blur sm:hidden">
         {payExtras}
+        {/* AKT-CKDELIV parity: before a courier is chosen the New App shows no amount — a payable
+            that excludes the delivery charge is not the real total — just the reason and a full-width
+            "Select delivery option" button. Once a courier is chosen it becomes the amount + Pay row. */}
+        {needsDelivery && !placeErr ? (
+          <>
+            <p className="mb-2.5 text-[12px] text-ink-muted">Delivery charge is added once you choose a courier</p>
+            <button type="button" onClick={payAction} disabled={payDisabled} className="flex h-12 w-full items-center justify-center rounded-xl bg-brand px-6 text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-40">
+              {payPrimary}
+            </button>
+          </>
+        ) : (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="truncate text-[11px] font-medium uppercase tracking-wide text-ink-muted">{payLabel}</div>
@@ -1181,6 +1194,7 @@ export default function CheckoutPage() {
             {payPrimary}
           </button>
         </div>
+        )}
       </div>
 
       {/* Coupon picker + win — rendered once at the page root (the cards above appear in both the
@@ -1283,6 +1297,7 @@ function ShieldIcon() { return (<svg className="h-3.5 w-3.5 text-success" viewBo
 function CheckIcon() { return (<svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>); }
 function ReceiptIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M5 3v18l2-1.2L9 21l2-1.2L13 21l2-1.2L17 21l2-1.2V3l-2 1.2L15 3l-2 1.2L11 3 9 4.2 7 3 5 4.2Z" /><path d="M8 8h8M8 12h8" /></svg>); }
 function PersonIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>); }
+function CubeIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /><path d="m3.3 7 8.7 5 8.7-5M12 22V12" /></svg>); }
 function ChevronIcon({ className = '' }: { className?: string }) { return (<svg className={`h-4 w-4 text-ink-muted ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>); }
 
 function CheckoutSkeleton() {
