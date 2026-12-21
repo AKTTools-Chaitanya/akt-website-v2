@@ -20,7 +20,7 @@
  * re-listed address book back via `onSaved`. Pure field rules live in lib/address-validation.
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Address } from '@/lib/addresses-api';
 import { addressErrors, isAddressReady, type AddressFields } from '@/lib/address-validation';
 
@@ -44,6 +44,21 @@ export function AddressForm({
   const [showErrors, setShowErrors] = useState(false);
   const [pin, setPin] = useState<Pin>({ status: 'idle', state: '', cityLocked: false });
   const pinRef = useRef<HTMLInputElement>(null);
+
+  // The step-1 illustration is the tallest thing on the pincode screen. On a short phone (or with a tall
+  // keyboard) it would push the Continue button below the on-screen keyboard — the field would be focused but
+  // the primary action invisible. So we HIDE it while the keyboard is open (detected via the visual viewport
+  // shrinking), leaving the heading, field and Continue above the keyboard. It returns when the keyboard
+  // drops. `interactive-widget=resizes-visual`, so the visual viewport is the only signal here.
+  const [kbOpen, setKbOpen] = useState(false);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onResize = () => setKbOpen(window.innerHeight - vv.height > 150);
+    onResize();
+    vv.addEventListener('resize', onResize);
+    return () => vv.removeEventListener('resize', onResize);
+  }, []);
 
   const checkPincode = useCallback(async (pincode: string) => {
     if (!/^\d{6}$/.test(pincode)) { setPin({ status: 'idle', state: '', cityLocked: false }); return; }
@@ -108,14 +123,17 @@ export function AddressForm({
           /* -------------------------------------------------- step 1 — where should we deliver */
           <div className="space-y-4">
             {/* The approved delivery illustration (ported from the New App) — the anchor of the pincode
-                screen, not a decorative icon. Plain <img> like LoginModal's OTP art; alt="" (decorative). */}
-            <img
-              src="/illustrations/address-delivery.webp"
-              alt=""
-              width={1692}
-              height={929}
-              className="mx-auto w-full max-w-[300px]"
-            />
+                screen, not a decorative icon. Plain <img> like LoginModal's OTP art; alt="" (decorative).
+                Hidden while the keyboard is open so the field + Continue stay above it on short phones. */}
+            {!kbOpen && (
+              <img
+                src="/illustrations/address-delivery.webp"
+                alt=""
+                width={1692}
+                height={929}
+                className="mx-auto w-full max-w-[260px]"
+              />
+            )}
 
             <div className="space-y-1 text-center">
               <h3 className="text-[17px] font-bold text-ink">Where should we deliver?</h3>
