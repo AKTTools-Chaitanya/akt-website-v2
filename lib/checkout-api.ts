@@ -171,13 +171,17 @@ export async function viewCheckout(token: string, deviceId: string): Promise<Che
   const basis = Math.round(taxable + gst);
   const subTotal = num(d.cart_sub_total); // already coupon-netted (= round(grand_total)) per New-App note
   const movDefined = d.mov !== undefined && d.mov !== null;
-  // AKT-MOVNET (F-1): the backend sends no `mov` fields today, so compute the minimum-order gate from the
-  // NET total it DOES return — `cart_grand_total` = goods + GST − coupon, shipping EXCLUDED — against the
-  // mirrored threshold (config.minOrderValueInr = akt_global_tbl.mov). This is the SAME net rule react-api
-  // enforces at submit, so the checkout summary can block Pay and name "below minimum" BEFORE Place Order
-  // instead of the order dying at submit. When the backend DOES send `mov`, those fields win (below).
+  // AKT-MOVNET (F-1): api-view-checkout emits `mov`/`mov_satisfied`/`mov_shortfall`, but it computes
+  // `mov_satisfied` on the GROSS subtotal (Σ line totals, coupon NOT subtracted), while submitcheckout
+  // enforces MOV on the NET `cart_grand_total` (= goods + GST − coupon, shipping EXCLUDED). Trusting
+  // `mov_satisfied` therefore lets a below-MOV (post-coupon) order pass the checkout summary and then 4xx
+  // at submit — the F-1 bug. So we take only the THRESHOLD from the backend (`mov`, admin-owned
+  // akt_global_tbl.mov) when present, and ALWAYS compute met/shortfall ourselves on the NET grandTotal —
+  // the same net rule submitcheckout and api-get-cart (`mov_met`) use. Verified on live staging 2026-12-21:
+  // view-checkout returned mov_satisfied:true for a net-₹696 cart (gross ₹796) while submit rejected it;
+  // the backend's own two endpoints disagree, so V2 must not relay the gross verdict.
   const grandTotal = num(d.cart_grand_total);
-  const movThreshold = config.minOrderValueInr;
+  const movThreshold = movDefined && num(d.mov) > 0 ? num(d.mov) : config.minOrderValueInr;
   const rawOos = Array.isArray(d.out_of_stock_items) ? (d.out_of_stock_items as Record<string, unknown>[]) : [];
   const unavailable = rawOos.map(toUnavailable).filter((u) => u.pid);
   return {
@@ -192,11 +196,9 @@ export async function viewCheckout(token: string, deviceId: string): Promise<Che
     coupon,
     couponDropped,
     droppedCoupon,
-    minimumOrder: movDefined
-      ? { value: num(d.mov), met: d.mov_satisfied !== false, shortfall: num(d.mov_shortfall) }
-      : movThreshold > 0
-        ? { value: movThreshold, met: grandTotal >= movThreshold, shortfall: Math.max(0, movThreshold - grandTotal) }
-        : null,
+    minimumOrder: movThreshold > 0
+      ? { value: movThreshold, met: grandTotal >= movThreshold, shortfall: Math.max(0, movThreshold - grandTotal) }
+      : null,
     unavailable,
   };
 }

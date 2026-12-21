@@ -68,7 +68,7 @@ describe('viewCheckout', () => {
   });
 });
 
-describe('viewCheckout — AKT-MOVNET (F-1): minimum order on the NET grand total (the four regression cases)', () => {
+describe('viewCheckout — AKT-MOVNET (F-1): minimum order on the NET grand total (regression cases)', () => {
   // (1) ₹796 order WITHOUT a coupon → net ₹796 ≥ ₹699 → met.
   it('(1) ₹796 net, no coupon → minimum met', async () => {
     stub({ status: true, data: { cart_sub_total: 796, cart_grand_total: 796, cart_taxable: 796 } });
@@ -90,11 +90,19 @@ describe('viewCheckout — AKT-MOVNET (F-1): minimum order on the NET grand tota
 
   // (4) coupon eligibility vs final-checkout consistency: the SAME net rule the cart applies (see
   // shared-cart.test.ts) is what the checkout summary + pre-place guard read here — one basis, one
-  // threshold, so the cart can never say "met" while the final step rejects. The authoritative backend
-  // `mov` fields, when present, win over this mirrored fallback.
-  it('(4) prefers the backend mov fields when present (future app_checkout_mov_fields) — no double rule', async () => {
+  // threshold, so the cart can never say "met" while the final step rejects. When the backend sends a
+  // `mov` threshold we adopt that VALUE (admin-owned), but met/shortfall stay on the net grand total.
+  it('(4) adopts the backend mov THRESHOLD but keeps the net met/shortfall', async () => {
     stub({ status: true, data: { cart_grand_total: 696, mov: 800, mov_satisfied: false, mov_shortfall: 104 } });
     expect((await viewCheckout('T', 'd')).minimumOrder).toEqual({ value: 800, met: false, shortfall: 104 });
+  });
+
+  // (5) THE live-staging F-1 bug (verified 2026-12-21): api-view-checkout computes `mov_satisfied` on the
+  // GROSS subtotal (₹796), so it returns mov_satisfied:true even though the NET cart_grand_total is ₹696
+  // and submitcheckout rejects it. V2 must NOT relay that gross verdict — it reports met:false (net).
+  it('(5) backend mov_satisfied:true (gross) does NOT override the net rule when net < threshold', async () => {
+    stub({ status: true, data: { cart_sub_total: 696, cart_grand_total: 696, cart_taxable: 696, coupon_name: 'SAVE100', coupon_amount: 100, used_coupon_id: '42', mov: 699, mov_satisfied: true, mov_shortfall: 0 } });
+    expect((await viewCheckout('T', 'd')).minimumOrder).toEqual({ value: 699, met: false, shortfall: 3 });
   });
 });
 
