@@ -15,11 +15,15 @@ describe('AddressForm — autofill routing', () => {
   }
 
   it('gives every input the correct autocomplete token (so autofill fills the required line1, not only the optional line2)', () => {
-    const { container } = render(<AddressForm onSaved={() => {}} onCancel={() => {}} />);
-    // Always-rendered fields (city/state appear only after a pincode resolves).
-    expect(tokenOf('postal-code', container)).toBe('postal-code');
-    expect(tokenOf('name', container)).toBe('name');
-    expect(tokenOf('address-line1', container)).toBe('address-line1'); // Flat / House (required)
-    expect(tokenOf('address-line2', container)).toBe('address-line2'); // Area / street (optional)
+    // Two-step form (New-App parity): the pincode lives on step 1, the identity + street lines on
+    // step 2. Each still carries its own autocomplete token so the browser routes autofill correctly.
+    const step1 = render(<AddressForm step={1} onStepChange={() => {}} onSaved={() => {}} onCancel={() => {}} />);
+    expect(tokenOf('postal-code', step1.container)).toBe('postal-code');
+    step1.unmount();
+
+    const step2 = render(<AddressForm step={2} onStepChange={() => {}} onSaved={() => {}} onCancel={() => {}} />);
+    expect(tokenOf('name', step2.container)).toBe('name');
+    expect(tokenOf('address-line1', step2.container)).toBe('address-line1'); // Flat / House (required)
+    expect(tokenOf('address-line2', step2.container)).toBe('address-line2'); // Area / street (optional)
   });
 });

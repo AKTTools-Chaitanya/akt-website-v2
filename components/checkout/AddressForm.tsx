@@ -2,15 +2,22 @@
 
 /**
  * AddressForm — the add-a-new-address form, rendered INLINE inside the checkout AddressSheet so the
- * customer never leaves checkout to add an address (the old flow navigated to /account/addresses and
- * re-mounted checkout on return). It mirrors the New App's AddAddressScreen / AddressForm: pincode
- * FIRST (it fills city + state and gates the save — an unrecognised pincode is not deliverable), then
- * the identity and street lines, a kind chooser, and an optional "default" toggle.
+ * customer never leaves checkout to add an address. It mirrors the New App's AddressForm (two-step):
  *
- * It owns only the form; it never decides which address is selected. On a successful save it hands the
- * freshly re-listed address book back to the host via `onSaved`, which selects the new row and closes.
- * Pure field rules live in lib/address-validation (shared with the account book and its tests), so the
- * form here and the form there agree character-for-character.
+ *   STEP 1 (pincode) — "Where should we deliver?" one field, with the action directly under it. The
+ *     pincode fills city + state and gates the save (an unrecognised pincode is not deliverable).
+ *   STEP 2 (details) — the identity + street lines, the kind chooser and the default toggle, with a
+ *     DOCKED "Save address" button pinned at the bottom (New-App StickyCta parity).
+ *
+ * WHY two steps + a docked save. On a phone the on-screen keyboard overlays the bottom of the sheet
+ * (the site uses `interactive-widget=resizes-visual`). A single long form put every field below the
+ * one in focus — and the Save button — behind the keyboard, so the first-order address step read as
+ * broken. Splitting it keeps each step short, and the docked footer keeps the primary action on the
+ * keyboard's edge, always visible. The sheet's keyboard-aware layer rests this footer exactly there.
+ *
+ * It owns only the form; the host (AddressSheet) owns the step (so the sheet's back button is
+ * step-aware) and decides which address is selected. On a successful save it hands the freshly
+ * re-listed address book back via `onSaved`. Pure field rules live in lib/address-validation.
  */
 
 import { useCallback, useRef, useState } from 'react';
@@ -22,7 +29,15 @@ type FormState = { pincode: string; city: string; name: string; address1: string
 const EMPTY: FormState = { pincode: '', city: '', name: '', address1: '', address2: '', kind: 'Home', is_default: false };
 type Pin = { status: 'idle' | 'checking' | 'ok' | 'bad'; state: string; cityLocked: boolean };
 
-export function AddressForm({ onSaved, onCancel }: { onSaved: (addresses: Address[]) => void; onCancel: () => void }) {
+export function AddressForm({
+  step, onStepChange, onSaved, onCancel,
+}: {
+  /** 1 = pincode, 2 = details. Owned by the host so the sheet header's Back is step-aware. */
+  step: 1 | 2;
+  onStepChange: (s: 1 | 2) => void;
+  onSaved: (addresses: Address[]) => void;
+  onCancel: () => void;
+}) {
   const [form, setForm] = useState<FormState>(EMPTY);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,8 +65,18 @@ export function AddressForm({ onSaved, onCancel }: { onSaved: (addresses: Addres
   const resolved = pin.status === 'ok';
   const canSave = isAddressReady(fields, resolved);
 
+  // Step 1 → step 2. Blur the pincode first so the keyboard drops as we advance (New-App Keyboard.dismiss).
+  const goToDetails = useCallback(() => {
+    if (!resolved) return;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setErr('');
+    onStepChange(2);
+  }, [resolved, onStepChange]);
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    // On the pincode step, Enter / submit just advances (never tries to save a half-filled address).
+    if (step === 1) { goToDetails(); return; }
     setErr('');
     if (!canSave) {
       setShowErrors(true);
@@ -74,69 +99,129 @@ export function AddressForm({ onSaved, onCancel }: { onSaved: (addresses: Addres
   }
 
   return (
-    <form onSubmit={save} className="space-y-4 p-4">
-      <p className="text-[12.5px] text-ink-muted">Start with your pincode — we’ll fill in the city and state.</p>
+    // The form is the panel's flex child: a scrolling field area + a docked footer that the sheet's
+    // keyboard-aware layer rests on the keyboard's top edge.
+    <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {step === 1 ? (
+          /* -------------------------------------------------- step 1 — where should we deliver */
+          <div className="space-y-4">
+            <div className="space-y-1 pt-1 text-center">
+              <h3 className="text-[15px] font-bold text-ink">Where should we deliver?</h3>
+              <p className="text-[12.5px] text-ink-muted">Enter your pincode to continue — we’ll fill in the city and state.</p>
+            </div>
 
-      <Field
-        label="Pincode"
-        name="postal-code"
-        autoComplete="postal-code"
-        inputRef={pinRef}
-        value={form.pincode}
-        inputMode="numeric"
-        onChange={(v) => { const p = v.replace(/\D/g, '').slice(0, 6); setForm({ ...form, pincode: p }); void checkPincode(p); }}
-        error={showErrors ? (pin.status === 'bad' ? 'We do not recognise this pincode.' : errors.pincode) : null}
-        hint={pin.status === 'checking' ? 'Checking pincode…' : undefined}
-      />
+            <Field
+              label="Pincode"
+              name="postal-code"
+              autoComplete="postal-code"
+              inputRef={pinRef}
+              value={form.pincode}
+              inputMode="numeric"
+              autoFocus
+              onChange={(v) => { const p = v.replace(/\D/g, '').slice(0, 6); setForm({ ...form, pincode: p }); void checkPincode(p); }}
+              error={showErrors ? (pin.status === 'bad' ? 'We do not recognise this pincode.' : errors.pincode) : null}
+            />
 
-      {resolved && (
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="City" name="address-level2" autoComplete="address-level2" value={form.city} onChange={(v) => setForm({ ...form, city: v })} readOnly={pin.cityLocked} error={showErrors ? errors.city : null} />
-          <Field label="State" name="address-level1" autoComplete="address-level1" value={pin.state} onChange={() => {}} readOnly />
-        </div>
-      )}
+            {pin.status === 'checking' ? (
+              <p className="text-center text-[12px] text-ink-muted">Checking pincode…</p>
+            ) : resolved ? (
+              <PlaceCard city={form.city} state={pin.state} pincode={form.pincode} />
+            ) : pin.status === 'bad' ? (
+              <p className="text-center text-[12px] text-danger">We do not recognise this pincode. Please check and try again.</p>
+            ) : null}
+          </div>
+        ) : (
+          /* -------------------------------------------------- step 2 — complete the address */
+          <div className="space-y-4">
+            <PlaceCard city={form.city} state={pin.state} pincode={form.pincode} onEdit={() => onStepChange(1)} />
 
-      <Field label="Full name" name="name" autoComplete="name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} error={showErrors ? errors.name : null} />
-      <Field label="Flat / House / Building no." name="address-line1" autoComplete="address-line1" value={form.address1} onChange={(v) => setForm({ ...form, address1: v })} error={showErrors ? errors.line1 : null} />
-      <Field label="Area, street, landmark (optional)" name="address-line2" autoComplete="address-line2" value={form.address2} onChange={(v) => setForm({ ...form, address2: v })} error={showErrors ? errors.line2 : null} />
+            {/* If the pincode did not supply a city, it must be typed here (otherwise it is in the card). */}
+            {resolved && !pin.cityLocked && (
+              <Field label="City" name="address-level2" autoComplete="address-level2" value={form.city} onChange={(v) => setForm({ ...form, city: v })} error={showErrors ? errors.city : null} />
+            )}
 
-      <div>
-        <span className="mb-1.5 block text-[12px] font-medium text-ink-muted">Save address as</span>
-        <div className="flex flex-wrap gap-2">
-          {KINDS.map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setForm({ ...form, kind: k })}
-              className={`rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition ${form.kind === k ? 'border-brand bg-brand/10 text-brand-700' : 'border-surface-border bg-surface text-ink-soft hover:border-ink'}`}
-            >
-              {k}
-            </button>
-          ))}
-        </div>
+            <Field label="Full name" name="name" autoComplete="name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} error={showErrors ? errors.name : null} />
+            <Field label="Flat / House / Building no." name="address-line1" autoComplete="address-line1" value={form.address1} onChange={(v) => setForm({ ...form, address1: v })} error={showErrors ? errors.line1 : null} />
+            <Field label="Area, street, landmark (optional)" name="address-line2" autoComplete="address-line2" value={form.address2} onChange={(v) => setForm({ ...form, address2: v })} error={showErrors ? errors.line2 : null} />
+
+            <div>
+              <span className="mb-1.5 block text-[12px] font-medium text-ink-muted">Save address as</span>
+              <div className="flex flex-wrap gap-2">
+                {KINDS.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setForm({ ...form, kind: k })}
+                    className={`rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition ${form.kind === k ? 'border-brand bg-brand/10 text-brand-700' : 'border-surface-border bg-surface text-ink-soft hover:border-ink'}`}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-[13px] text-ink">
+              <input type="checkbox" checked={form.is_default} onChange={(e) => setForm({ ...form, is_default: e.target.checked })} className="h-4 w-4 accent-brand" />
+              Set as my default address
+            </label>
+          </div>
+        )}
       </div>
 
-      <label className="flex items-center gap-2 text-[13px] text-ink">
-        <input type="checkbox" checked={form.is_default} onChange={(e) => setForm({ ...form, is_default: e.target.checked })} className="h-4 w-4 accent-brand" />
-        Set as my default address
-      </label>
-
-      {err && <p className="text-[13px] text-danger">{err}</p>}
-
-      <div className="flex gap-2 pt-1">
-        <button type="submit" disabled={busy} className="flex-1 rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60">{busy ? 'Saving…' : 'Save address'}</button>
-        <button type="button" onClick={onCancel} className="rounded-xl border border-surface-border px-5 py-3 text-sm font-semibold text-ink transition hover:border-ink">Cancel</button>
-      </div>
+      {/* Docked footer — pinned above the keyboard (the sheet maps the panel onto the area above it).
+          The error sits INSIDE the bar, not in the scrolling content, so a save failure is never below
+          the fold where the customer would see nothing and press Save again (New-App StickyCta rule). */}
+      <footer className="shrink-0 border-t border-surface-border p-4">
+        {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
+        {step === 1 ? (
+          <button
+            type="button"
+            onClick={goToDetails}
+            disabled={!resolved || pin.status === 'checking'}
+            className="w-full rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+          >
+            Continue
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+          >
+            {busy ? 'Saving…' : 'Save address'}
+          </button>
+        )}
+      </footer>
     </form>
   );
 }
 
+/** The pincode lookup result — city + state, with an optional "Edit" that returns to the pincode step. */
+function PlaceCard({ city, state, pincode, onEdit }: { city: string; state: string; pincode: string; onEdit?: () => void }) {
+  const place = [city, state].filter(Boolean).join(', ');
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-success/30 bg-success/5 p-3">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-success/15 text-success" aria-hidden>
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 21s-7-5.2-7-11a7 7 0 0114 0c0 5.8-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-semibold text-ink">{place || `Pincode ${pincode}`}</p>
+        <p className="text-[11.5px] text-ink-muted">Pincode {pincode}</p>
+      </div>
+      {onEdit && (
+        <button type="button" onClick={onEdit} className="shrink-0 text-[13px] font-semibold text-brand hover:text-brand-700">Edit</button>
+      )}
+    </div>
+  );
+}
+
 function Field({
-  label, value, onChange, inputMode, readOnly, error, hint, inputRef, name, autoComplete,
+  label, value, onChange, inputMode, readOnly, error, hint, inputRef, name, autoComplete, autoFocus,
 }: {
   label: string; value: string; onChange: (v: string) => void;
   inputMode?: 'numeric' | 'text'; readOnly?: boolean; error?: string | null; hint?: string;
-  inputRef?: React.RefObject<HTMLInputElement>; name?: string; autoComplete?: string;
+  inputRef?: React.RefObject<HTMLInputElement>; name?: string; autoComplete?: string; autoFocus?: boolean;
 }) {
   return (
     <label className="block">
@@ -146,6 +231,7 @@ function Field({
         id={name}
         name={name}
         autoComplete={autoComplete}
+        autoFocus={autoFocus}
         value={value}
         inputMode={inputMode}
         readOnly={readOnly}

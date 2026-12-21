@@ -77,9 +77,10 @@ export function AddressSheet({
   const billing = mode === 'billing';
   const list = billing ? addresses.filter((a) => a.id !== deliveryAddressId) : addresses;
   const [view, setView] = useState<'list' | 'add'>('list');
+  const [addStep, setAddStep] = useState<1 | 2>(1); // 1 = pincode, 2 = details (New-App two-step add)
 
   // Always reopen on the list — a half-filled add form from a previous open must not linger.
-  useEffect(() => { setView('list'); }, [open]);
+  useEffect(() => { setView('list'); setAddStep(1); }, [open]);
 
   const pick = (id: number) => { onChoose(id); onClose(); };
   const pickSame = () => { onChooseSame?.(); onClose(); };
@@ -94,6 +95,7 @@ export function AddressSheet({
     onAdded(next);
     if (newId != null) onChoose(newId);
     setView('list');
+    setAddStep(1);
     onClose();
   }
 
@@ -103,7 +105,7 @@ export function AddressSheet({
     <Sheet open={open} onClose={onClose} labelledBy="address-sheet-title" panelClassName="flex max-h-[88dvh] flex-col">
       <header className="flex items-center gap-2 border-b border-surface-border px-4 py-3.5">
         {view === 'add' && (
-          <button type="button" onClick={() => setView('list')} aria-label="Back to address list" className="-ml-1 rounded p-1 text-ink-muted transition hover:text-ink">
+          <button type="button" onClick={() => { if (addStep === 2) setAddStep(1); else setView('list'); }} aria-label={addStep === 2 ? 'Back to pincode' : 'Back to address list'} className="-ml-1 rounded p-1 text-ink-muted transition hover:text-ink">
             <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
           </button>
         )}
@@ -114,9 +116,7 @@ export function AddressSheet({
       </header>
 
       {view === 'add' ? (
-        <div className="flex-1 overflow-y-auto">
-          <AddressForm onSaved={handleSaved} onCancel={() => setView('list')} />
-        </div>
+        <AddressForm step={addStep} onStepChange={setAddStep} onSaved={handleSaved} onCancel={() => setView('list')} />
       ) : (
         <>
           <div className="flex-1 overflow-y-auto p-4" role="radiogroup" aria-label={billing ? 'Billing address' : 'Delivery address'}>
@@ -151,7 +151,7 @@ export function AddressSheet({
           </div>
 
           <footer className="border-t border-surface-border p-4">
-            <button type="button" onClick={() => setView('add')}
+            <button type="button" onClick={() => { setAddStep(1); setView('add'); }}
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-brand/50 py-3 text-[13px] font-semibold text-brand transition hover:bg-brand/[0.04]">
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
               Add a new address
