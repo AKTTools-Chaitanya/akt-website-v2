@@ -27,3 +27,24 @@ describe('AddressForm — autofill routing', () => {
     expect(tokenOf('address-line2', step2.container)).toBe('address-line2'); // Area / street (optional)
   });
 });
+
+/**
+ * Docked-CTA guard (regression 2026-12-21). The add-address Save button sat at the bottom of a single
+ * scrolling form, so with the Android keyboard up it was hidden behind the keyboard and the new-customer
+ * first-order step was unusable. The fix docks Save in a <footer> OUTSIDE the scroll area, where the
+ * sheet's keyboard-aware layer keeps it above the keyboard. This test makes the regression impossible:
+ * the primary button must never live inside the scrolling field area again.
+ */
+describe('AddressForm — Save is docked above the keyboard', () => {
+  it('renders the Save button in a footer, NOT inside the scrolling field area', () => {
+    const { container } = render(<AddressForm step={2} onStepChange={() => {}} onSaved={() => {}} onCancel={() => {}} />);
+    const save = container.querySelector('button[type="submit"]');
+    expect(save, 'step 2 must have a submit (Save) button').not.toBeNull();
+    // It lives in a docked <footer>…
+    expect(save!.closest('footer'), 'Save must be inside a docked <footer>').not.toBeNull();
+    // …and is NOT a descendant of the scrolling field container (which the keyboard would cover).
+    const scroll = container.querySelector('.overflow-y-auto');
+    expect(scroll, 'the field area must be a scroll container').not.toBeNull();
+    expect(scroll!.contains(save!), 'Save must NOT be inside the scrolling field area').toBe(false);
+  });
+});
