@@ -174,8 +174,12 @@ export function AddressForm({
           the fold where the customer would see nothing and press Save again (New-App StickyCta rule). */}
       <footer className="shrink-0 border-t border-surface-border p-4">
         {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
+        {/* Distinct keys so React MOUNTS a fresh node per step instead of reusing one <button> and
+            mutating its type (button→submit) mid-click — that mutation makes the browser treat the
+            Continue click as a form submit, firing save() on step 2 with empty fields (premature errors). */}
         {step === 1 ? (
           <button
+            key="continue"
             type="button"
             onClick={goToDetails}
             disabled={!resolved || pin.status === 'checking'}
@@ -185,6 +189,7 @@ export function AddressForm({
           </button>
         ) : (
           <button
+            key="save"
             type="submit"
             disabled={busy}
             className="w-full rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
