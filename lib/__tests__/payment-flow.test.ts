@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, dropIsSettled, makeDropGuard, makeLatePaidGuard, LATE_PAID_DEDUPE_MS, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome } from '../payment-flow';
+import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, dropIsSettled, makeDropGuard, makeLatePaidGuard, LATE_PAID_DEDUPE_MS, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, paymentResultScreen, type OrderOutcome } from '../payment-flow';
 import type { PaymentStatusResp } from '../analytics';
 import type { DropResult } from '../checkout-api';
 
@@ -289,5 +289,41 @@ describe('makeLatePaidGuard — AKT-LATEPAID: ask about a resting EXPIRED order,
     g.begin('o1', t0); g.end();
     expect(g.shouldAsk('o1', t0 + 1)).toBe(false);
     expect(g.shouldAsk('o2', t0 + 1)).toBe(true); // a newer outstanding order is not gated by o1's ask
+  });
+});
+
+describe('paymentResultScreen (AKT-PAYSCREEN — which result screen checkout shows)', () => {
+  const r = (p: Partial<Parameters<typeof paymentResultScreen>[0]>) =>
+    paymentResultScreen({ phase: 'result', outcome: null, ...p });
+
+  it('phase launching/verifying → busy with the matching label (wins over any outcome)', () => {
+    expect(r({ phase: 'launching', outcome: 'PAID' })).toEqual({ kind: 'busy', label: 'Opening secure payment…' });
+    expect(r({ phase: 'verifying', outcome: 'PAID' })).toEqual({ kind: 'busy', label: 'Confirming your payment…' });
+  });
+
+  it('phase session_missing → the session-missing recovery screen', () => {
+    expect(r({ phase: 'session_missing', outcome: 'ACTIVE' })).toEqual({ kind: 'session_missing' });
+  });
+
+  it('PAID → paid screen; confirmedPaid reflects the late-PAID promotion flag', () => {
+    expect(r({ outcome: 'PAID' })).toEqual({ kind: 'paid', confirmedPaid: false });
+    expect(r({ outcome: 'PAID', confirmedPaid: true })).toEqual({ kind: 'paid', confirmedPaid: true });
+  });
+
+  it('TERMINATED → terminal (not expired); EXPIRED → terminal (expired)', () => {
+    expect(r({ outcome: 'TERMINATED' })).toEqual({ kind: 'terminal', expired: false });
+    expect(r({ outcome: 'EXPIRED' })).toEqual({ kind: 'terminal', expired: true });
+  });
+
+  it('ACTIVE / UNKNOWN / null (phase result) → processing; resumable only with a session id', () => {
+    expect(r({ outcome: 'ACTIVE' })).toEqual({ kind: 'processing', resumable: false });
+    expect(r({ outcome: 'ACTIVE', sessionId: 'sess_1' })).toEqual({ kind: 'processing', resumable: true });
+    expect(r({ outcome: 'UNKNOWN' })).toEqual({ kind: 'processing', resumable: false });
+    expect(r({ outcome: null })).toEqual({ kind: 'processing', resumable: false });
+  });
+
+  it('phase precedence: launching/verifying/session_missing are checked before outcome', () => {
+    // even a PAID outcome shows the busy screen while still verifying
+    expect(r({ phase: 'verifying', outcome: 'PAID', confirmedPaid: true }).kind).toBe('busy');
   });
 });

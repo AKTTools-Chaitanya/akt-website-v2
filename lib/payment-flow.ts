@@ -255,3 +255,37 @@ export async function pollOrderOutcome(orderId: string, opts: PollOptions = {}):
   }
   return last; // schedule spent, still unresolved → caller shows "processing" on a live, resumable order
 }
+
+/* --------------------------------------------------------------------------------------------------
+ * AKT-PAYSCREEN — which result screen the checkout route shows once an order is placed.
+ *
+ * The phase/outcome → screen choice was an inline `if` ladder in the 1200-line checkout route. Extract
+ * it as a pure selector so every state is unit-tested: the busy screens (launching/verifying), the
+ * session-missing recovery, PAID (incl. the late-PAID promotion that sets confirmedPaid), the terminal
+ * screens (TERMINATED vs EXPIRED), and the resumable ACTIVE/UNKNOWN processing screen. The route maps the
+ * returned descriptor onto the actual components (passing ctx, recheck, continuePayment).
+ * ------------------------------------------------------------------------------------------------ */
+
+export type PaymentScreen =
+  | { kind: 'busy'; label: string }
+  | { kind: 'session_missing' }
+  | { kind: 'paid'; confirmedPaid: boolean }
+  | { kind: 'terminal'; expired: boolean }
+  | { kind: 'processing'; resumable: boolean };
+
+export function paymentResultScreen(pay: {
+  phase: 'launching' | 'verifying' | 'session_missing' | 'result';
+  outcome: OrderOutcome | null;
+  confirmedPaid?: boolean;
+  sessionId?: string | null;
+}): PaymentScreen {
+  if (pay.phase === 'launching') return { kind: 'busy', label: 'Opening secure payment…' };
+  if (pay.phase === 'verifying') return { kind: 'busy', label: 'Confirming your payment…' };
+  if (pay.phase === 'session_missing') return { kind: 'session_missing' };
+  if (pay.outcome === 'PAID') return { kind: 'paid', confirmedPaid: Boolean(pay.confirmedPaid) };
+  if (pay.outcome === 'TERMINATED') return { kind: 'terminal', expired: false };
+  if (pay.outcome === 'EXPIRED') return { kind: 'terminal', expired: true };
+  // phase 'result' with ACTIVE / UNKNOWN (or a null outcome) → still resumable: show the processing
+  // screen, and offer Continue when a Cashfree session is in hand.
+  return { kind: 'processing', resumable: Boolean(pay.sessionId) };
+}

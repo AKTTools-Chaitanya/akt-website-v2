@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
-import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
+import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, paymentResultScreen, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
@@ -600,13 +600,14 @@ export default function CheckoutPage() {
   }
 
   if (pay) {
-    if (pay.phase === 'launching') return <PaymentBusyScreen label="Opening secure payment…" />;
-    if (pay.phase === 'verifying') return <PaymentBusyScreen label="Confirming your payment…" />;
-    if (pay.phase === 'session_missing') return <SessionMissingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} />;
-    if (pay.outcome === 'PAID') return <PaidScreen ctx={pay.ctx} confirmedPaid={pay.confirmedPaid} />;
-    if (pay.outcome === 'TERMINATED') return <TerminalScreen ctx={pay.ctx} expired={false} />;
-    if (pay.outcome === 'EXPIRED') return <TerminalScreen ctx={pay.ctx} expired />;
-    return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} />; // ACTIVE / UNKNOWN — resumable
+    // AKT-PAYSCREEN: the phase/outcome → screen choice is a tested pure selector in lib/payment-flow.ts
+    // (paymentResultScreen); the route only maps its descriptor onto the components.
+    const screen = paymentResultScreen(pay);
+    if (screen.kind === 'busy') return <PaymentBusyScreen label={screen.label} />;
+    if (screen.kind === 'session_missing') return <SessionMissingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} />;
+    if (screen.kind === 'paid') return <PaidScreen ctx={pay.ctx} confirmedPaid={screen.confirmedPaid} />;
+    if (screen.kind === 'terminal') return <TerminalScreen ctx={pay.ctx} expired={screen.expired} />;
+    return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={screen.resumable ? continuePayment : undefined} />; // ACTIVE / UNKNOWN — resumable
   }
   const gate = checkoutGateView({ ready, isServer: mode === 'server', modalOpen: loginOpen, cartCount: cart?.count ?? null });
   // Signed out, modal open → a CALM, STATIC backdrop sits behind the sign-in sheet.
