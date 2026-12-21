@@ -285,12 +285,15 @@ export function LoginModal() {
             pre-redesign single-column sheet (no mark / illustration). The 768-1023px tier adds a
             compact mark + slim illustration above the form. */}
         <section className="min-h-[268px] p-6 sm:p-8 lg:min-h-0">
-          {/* Mark + illustration for mobile AND tablet (everything below the desktop two-panel). The
-              New App gives its sign-in the brand mark and the "code arriving on a phone" art on the
-              phone too — the plain, art-less sheet was mobile-only; this brings the same warmth there. */}
-          <div className="mb-5 block lg:hidden">
+          {/* Mark + illustration for TABLET ONLY (md–lg); the desktop two-panel carries its own.
+              Deliberately HIDDEN on phones (<768px): the site uses interactive-widget=resizes-visual,
+              so the keyboard overlays without reflowing, and this art pushed the OTP boxes, Verify button
+              and Change/Resend row toward (and behind) the keyboard on small phones (<=667px). OTP entry
+              is the one place we cannot risk clipping, so the phone sheet stays plain and compact — every
+              control sits well above the keyboard. Tablets (>=768px) have the height to spare. */}
+          <div className="mb-5 hidden md:block lg:hidden">
             <img src="/akt-mark.png" alt="AK Info Tools" className="mx-auto h-6 w-auto" />
-            <img src="/illustrations/auth-otp.webp" alt="" className="mx-auto mt-4 w-full max-w-[220px] sm:max-w-[260px]" width={1568} height={1003} />
+            <img src="/illustrations/auth-otp.webp" alt="" className="mx-auto mt-4 w-full max-w-[260px]" width={1568} height={1003} />
           </div>
 
           <h2 id="login-title" className="t-h1 text-ink text-center lg:text-left">{title}</h2>
