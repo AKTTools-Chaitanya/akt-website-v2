@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing } from '../checkout-gate';
+import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection } from '../checkout-gate';
 
 /**
  * The checkout entry gate decides what a signed-out / empty-cart customer sees. These pin the
@@ -171,5 +171,38 @@ describe('checkoutDisplayPricing (AKT-V2-P1-05 delivery parity)', () => {
     const p = checkoutDisplayPricing({ totals: null, deliveryChosen: false, wallet: null, walletOn: false, useWalletToggle: false, fallbackGrandPaise: 3898500 });
     expect(p.deliveryChargePaise).toBeNull();
     expect(p.totalPaise).toBe(3898500);
+  });
+});
+
+describe('resolveEntrySelection (AKT-SELRESTORE — on-entry delivery selection)', () => {
+  const addrs = [{ id: 10, is_default: false }, { id: 20, is_default: true }, { id: 30 }];
+
+  it('restores the outstanding address + courier when the address still exists', () => {
+    const r = resolveEntrySelection({ restored: { address_id: '10', shipping_id: 'fast:Borzo' }, addresses: addrs });
+    expect(r).toEqual({ addressId: 10, shippingId: 'fast:Borzo', restored: true, openAddressSheet: false });
+  });
+
+  it('a restored address with NO courier still restores the address (courier left unchosen)', () => {
+    const r = resolveEntrySelection({ restored: { address_id: '30', shipping_id: null }, addresses: addrs });
+    expect(r).toEqual({ addressId: 30, shippingId: null, restored: true, openAddressSheet: false });
+  });
+
+  it('falls back to the DEFAULT address (not the restored one) when the restored address was deleted', () => {
+    const r = resolveEntrySelection({ restored: { address_id: '99', shipping_id: 'fast:Borzo' }, addresses: addrs });
+    expect(r).toEqual({ addressId: 20, shippingId: null, restored: false, openAddressSheet: false });
+  });
+
+  it('with no outstanding selection, picks the default and never pre-picks a courier', () => {
+    expect(resolveEntrySelection({ restored: null, addresses: addrs })).toEqual({ addressId: 20, shippingId: null, restored: false, openAddressSheet: false });
+  });
+
+  it('falls back to the first address when none is marked default', () => {
+    const r = resolveEntrySelection({ restored: null, addresses: [{ id: 7 }, { id: 8 }] });
+    expect(r).toEqual({ addressId: 7, shippingId: null, restored: false, openAddressSheet: false });
+  });
+
+  it('an empty address book asks to add one (openAddressSheet), restoring nothing', () => {
+    expect(resolveEntrySelection({ restored: { address_id: '10', shipping_id: 'x' }, addresses: [] }))
+      .toEqual({ addressId: null, shippingId: null, restored: false, openAddressSheet: true });
   });
 });

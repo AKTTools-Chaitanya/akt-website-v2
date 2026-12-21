@@ -64,7 +64,10 @@ export function AddressForm({
   const revealTail = useCallback(() => {
     const run = () => {
       const el = scrollRef.current;
-      if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      // Guard `scrollTo` existence: real browsers always have it, but jsdom (tests) does not, and this
+      // runs inside a deferred rAF/timeout that can fire after teardown — an unguarded call throws an
+      // uncaught exception there. No behaviour change in a browser.
+      if (el && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     };
     // Defer past the layer's height update (the Sheet resizes the panel in a rAF on the SAME resize event),
     // then once more after the keyboard has finished animating — scrolling before either leaves Continue
@@ -86,7 +89,9 @@ export function AddressForm({
   // field to the next never leaves the new field under the keyboard (the New App's revealLine1 on focus).
   // Deferred past the keyboard animation the same way revealTail is, so it scrolls against the real height.
   const revealField = useCallback((el: HTMLElement) => {
-    const run = () => el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Guarded for the same reason as revealTail: jsdom (tests) lacks scrollIntoView and this runs in a
+    // deferred rAF/timeout that can fire after teardown. Real browsers always have it — no behaviour change.
+    const run = () => { if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
     requestAnimationFrame(() => requestAnimationFrame(run));
     window.setTimeout(run, 300);
   }, []);

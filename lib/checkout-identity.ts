@@ -45,6 +45,21 @@ export interface CheckoutIdentity {
   wallet?: boolean;
   /** wallet ALLOCATION this order reserved (rupees), derived from the SERVER order_amount (AKT-CFAMT). */
   walletAmount?: number;
+  /**
+   * AKT-SELRESTORE — the RAW delivery address id and courier option id submitted under this ref.
+   *
+   * RECORD-ONLY, exactly like the New App's `billing`/`gst`: these never enter the hashed `key`
+   * (the key already encodes them through basketKey, one-way, so they cannot be read back from it).
+   * They exist so a remounted web Checkout can RE-PRESENT the same basket on return from the Cashfree
+   * redirect. The New App keeps address + courier in memory across the UPI round-trip (its native
+   * screen never unmounts), so its basketKey still matches on return and the wallet stays applied.
+   * The web page remounts and reverts to the DEFAULT address + default courier, so the key no longer
+   * matches and the committed wallet is dropped. Restoring these on entry reconstructs the exact
+   * selection the New App never loses — a UI-selection restore only; it changes no amount, order or
+   * hold. Absent on any identity written before this release (restore then falls back to defaults).
+   */
+  addressId?: string;
+  shippingId?: string | null;
   /** the backend-authoritative Cashfree payable for this order (rupees) — server order_amount. */
   orderAmount?: number;
   /** set only on a CONFIRMED terminal verdict (Group 2); a terminal order fails same-basket restoration. */

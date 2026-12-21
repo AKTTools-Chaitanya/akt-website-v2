@@ -171,6 +171,12 @@ export async function POST(req: NextRequest) {
       orderId: result.orderId,
       wallet: useWallet,
       walletAmount: committedWallet,
+      // AKT-SELRESTORE: the RAW selection this order was placed with, so a remounted Checkout can
+      // re-present the SAME basket on return from the Cashfree redirect (address + courier + wallet),
+      // keeping the basketKey matched and the committed wallet applied — the state the New App keeps
+      // in memory. Record-only; never enters the hashed key, changes no amount/order/hold.
+      addressId,
+      shippingId: option.id,
       ...(serverAmount !== null ? { orderAmount: serverAmount } : {}), // omitted (= unavailable) when the backend gave none
     }, uid);
 

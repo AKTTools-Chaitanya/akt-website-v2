@@ -161,6 +161,31 @@ describe('F7 — expiry + session binding + tamper', () => {
   });
 });
 
+describe('AKT-SELRESTORE — raw addressId + shippingId are recorded for on-entry restore', () => {
+  it('round-trips the raw selection unchanged (both are read back)', () => {
+    writeIdentity({ key: 'k', ref: 'web1-x-abc', orderId: 'O1', addressId: '59301', shippingId: 'standard:Delhivery' }, UID);
+    const id = readIdentity(UID)!;
+    expect(id.addressId).toBe('59301');
+    expect(id.shippingId).toBe('standard:Delhivery');
+  });
+  it('are RECORD-ONLY: they do not enter the hashed key, so two refs with different stored ids key identically', () => {
+    // basketKey (the hashed key) already encodes address/shipping via its own inputs; the raw fields
+    // are a separate record and must never alter the fingerprint.
+    const a = resolveIdentity(BK, UID).identity.key;
+    const b = resolveIdentity(BK, UID).identity.key;
+    expect(a).toBe(b);
+    // and writing raw ids does not change what the key is compared against on resolve:
+    writeIdentity({ ...resolveIdentity(BK, UID).identity, orderId: 'O1', wallet: true, walletAmount: 500, addressId: '59301', shippingId: 'standard:Delhivery' }, UID);
+    expect(resolveIdentity({ ...BK, useWallet: false }, UID).sameBasket).toBe(true);
+  });
+  it('a legacy cookie without the fields reads them back as undefined (restore falls back to defaults)', () => {
+    writeIdentity({ key: 'k', ref: 'web1-x-abc', orderId: 'O1' }, UID);
+    const id = readIdentity(UID)!;
+    expect(id.addressId).toBeUndefined();
+    expect(id.shippingId).toBeUndefined();
+  });
+});
+
 describe('F5 — AKT-WRESUME: resolveIdentity', () => {
   it('REUSES a wallet-funded order even when the live toggle reads OFF (does not invalidate)', () => {
     writeIdentity({ ...resolveIdentity(BK, UID).identity, orderId: 'O1', wallet: true, walletAmount: 500, orderAmount: 400 }, UID);

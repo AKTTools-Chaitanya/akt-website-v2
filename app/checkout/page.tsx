@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
-import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing } from '@/lib/checkout-gate';
+import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection, type OutstandingSelection } from '@/lib/checkout-gate';
 import { effectiveDefaultId } from '@/lib/address-validation';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
@@ -43,6 +43,11 @@ export default function CheckoutPage() {
   const { mode, ready, summary: cart, refresh } = useCart();
   const { open: loginOpen, openLogin } = useAuthModal();
   const autoOpenedLoginRef = useRef(false);
+  // AKT-SELRESTORE: restore the outstanding order's address + courier ONCE on entry (see the mount
+  // effect). `skipShipResetRef` lets that one restore set address + courier together without the
+  // addressId-change effect nulling the courier it just restored.
+  const selectionRestoredRef = useRef(false);
+  const skipShipResetRef = useRef(false);
 
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressId, setAddressId] = useState<number | null>(null);
@@ -128,14 +133,35 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (!(ready && mode === 'server')) { if (ready) setLoading(false); return; }
     (async () => {
-      const r = await fetch('/api/addresses');
-      if (r.ok) {
-        const list: Address[] = (await r.json()).data?.addresses ?? [];
-        setAddresses(list);
-        const def = list.find((a) => a.is_default)?.id ?? list[0]?.id ?? null;
-        setAddressId(def);
-        if (!def) setAddressSheetMode('delivery');
+      // Load the address book AND any OUTSTANDING selection together. AKT-SELRESTORE: a return from
+      // the Cashfree redirect remounts this page with fresh state — addressId would revert to the
+      // DEFAULT address and shippingMethod to null, so the basketKey no longer matches the order just
+      // placed and the committed wallet is dropped (the New App keeps address + courier in memory
+      // across the UPI round-trip, so it never regresses). Restore the raw address + courier the
+      // outstanding order was placed with, so the page re-presents the SAME basket and the existing
+      // wallet restoration fires. The wallet toggle is deliberately NOT forced on here — it returns
+      // through the committed/outstanding path once the basket matches, so the wallet is never
+      // auto-applied to a genuinely different basket.
+      const [addrRes, outRes] = await Promise.all([
+        fetch('/api/addresses'),
+        fetch('/api/checkout/outstanding').catch(() => null),
+      ]);
+      const list: Address[] = addrRes.ok ? ((await addrRes.json()).data?.addresses ?? []) : [];
+      setAddresses(list);
+      let restored: OutstandingSelection | null = null;
+      if (!selectionRestoredRef.current && outRes && outRes.ok) {
+        try { restored = (await outRes.json()).data ?? null; } catch { restored = null; }
       }
+      // `resolveEntrySelection` (pure, unit-tested) decides what to pre-select: the outstanding order's
+      // address + courier when its address still exists, else the default address.
+      const entry = resolveEntrySelection({ restored, addresses: list });
+      if (entry.restored) {
+        selectionRestoredRef.current = true;
+        skipShipResetRef.current = true; // the addressId change below must not null the restored courier
+      }
+      setAddressId(entry.addressId);
+      if (entry.shippingId) setShippingMethod(entry.shippingId);
+      if (entry.openAddressSheet) setAddressSheetMode('delivery');
       setLoading(false);
     })();
   }, [ready, mode]);
@@ -255,8 +281,14 @@ export default function CheckoutPage() {
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
   // Changing the address invalidates the courier selection (a different pincode has different
-  // couriers); fall back to the server's default pick for the new address.
-  useEffect(() => { setShippingMethod(null); }, [addressId]);
+  // couriers); fall back to the server's default pick for the new address. AKT-SELRESTORE: skip the
+  // single reset that the on-entry restore triggers when it sets the restored address + courier
+  // together — otherwise the restored courier would be nulled immediately and the basket would no
+  // longer match the outstanding order.
+  useEffect(() => {
+    if (skipShipResetRef.current) { skipShipResetRef.current = false; return; }
+    setShippingMethod(null);
+  }, [addressId]);
 
   /* --------------------------------------------------------------------------------- coupons */
   // Lazy-load the eligible list the first time the coupon panel opens (New App AKT-CPNPEEK). A

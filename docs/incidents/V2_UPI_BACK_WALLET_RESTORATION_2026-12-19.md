@@ -141,3 +141,57 @@ Scope: `lib/cashfree-web.ts` (`dropStatusForSdk`) and/or `app/checkout/page.tsx`
 
 ## Boundaries honoured
 Read-only. No code changes, no new orders, no payment attempts, no wallet/hold changes, no backend changes, no commits/pushes/merges/deploys. No production writes. Scenarios needing a new order are marked BLOCKED, not performed.
+
+---
+
+# ADDENDUM — 2026-12-22: the SECOND root cause (AKT-SELRESTORE), and the fix
+
+**Status:** FIX IMPLEMENTED on `staging/parity-59-60` (website_v2). The 2026-12-19 analysis above is
+correct but was **necessary, not sufficient**. After `dropStatusForSdk` was changed to always
+`RECONCILE` (so a UPI-back no longer flags the order terminal), the owner still saw the wallet dropped
+on return. This addendum records why, confirmed with the owner on 2026-12-22.
+
+## The remaining cause — the remounted page re-presents a DIFFERENT basket
+
+The web Checkout is a full page. Returning from the Cashfree leg on mobile web **remounts** it with
+fresh React state: `addressId` reverts to the **default** address (`page.tsx` mount effect,
+`list.find(is_default)`), `shippingMethod` to `null`, `useWallet` to `false`. The owner observed this
+directly: *"I selected some other address … pressed back … some other default address got selected."*
+
+`/api/checkout/summary` restores the committed wallet **only** when `resolveIdentity` returns
+`sameBasket=true`, and `basketKey` includes `a=<addressId>` and `s=<shippingId>`. So an order placed
+with a **non-default address or non-default courier** no longer matches its own stored key on return →
+`sameBasket=false` → `committed=null` → wallet dropped, even though the order is correctly still ACTIVE
+and the hold is still safe.
+
+**Why the New App does not regress:** its native Checkout screen never unmounts across the UPI
+round-trip, so its in-memory `addressId` + `option` are unchanged and `basketKey` still matches
+(`nextGenApp/.../checkoutIdentity.ts` `basketKey` includes `a=` and `o=` too — identical model). The
+divergence is **not** the key; it is that the web page loses the in-memory selection and the New App
+does not.
+
+## The fix — AKT-SELRESTORE (restore the selection on entry; no money-path change)
+
+Re-present the SAME basket on entry, reconstructing the state the New App keeps in memory:
+
+1. `lib/checkout-identity.ts` — record the RAW `addressId` + `shippingId` on the identity (record-only,
+   like the New App's `billing`/`gst`; they never enter the hashed `key`, which already encodes them).
+2. `app/api/checkout/place/route.ts` — persist those two raw ids alongside the existing identity write.
+3. `app/api/checkout/outstanding/route.ts` (new, READ-ONLY) — returns `{address_id, shipping_id,
+   wallet}` of an outstanding, **non-terminal** order, or null. Reads the signed httpOnly identity
+   (user-bound); creates/releases no hold, prices nothing.
+4. `app/checkout/page.tsx` — on entry, fetch the outstanding selection alongside the address book and
+   pre-select the restored address + courier (`resolveEntrySelection`, pure helper in
+   `lib/checkout-gate.ts`). A courier-reset guard keeps the addressId-change effect from nulling the
+   restored courier. The wallet toggle is **not** force-set — it returns through the existing
+   committed/outstanding path once the basket matches, so the wallet is never auto-applied to a
+   genuinely different basket.
+
+**Safety:** no pricing, amount, order, hold, or backend call changes. It only feeds the already-built
+wallet restoration (AKT-CMTAMT / AKT-WRESUME) its correct inputs. A since-deleted address falls back to
+the default (basket then genuinely different → wallet correctly not restored). A terminal order is not
+re-presented as resumable.
+
+**Tests:** `lib/__tests__/checkout-identity.test.ts` (+3, raw-field round-trip, not in the key),
+`lib/__tests__/outstanding-selection.test.ts` (new, 7), `lib/__tests__/checkout-gate.test.ts` (+6,
+`resolveEntrySelection`). Full affected set green; `tsc` clean.

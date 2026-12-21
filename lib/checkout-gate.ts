@@ -122,3 +122,50 @@ export function checkoutDisplayPricing(args: {
     showWalletApplied: walletRowVisible,
   };
 }
+
+/* --------------------------------------------------------------------------------------------------
+ * AKT-SELRESTORE — the on-entry delivery selection.
+ *
+ * The web Checkout remounts with fresh state after the Cashfree redirect, so without this it reverts
+ * to the DEFAULT address + default courier — which no longer matches the basketKey the outstanding
+ * order was placed under, so the committed wallet is dropped (the New App keeps address + courier in
+ * memory across the UPI round-trip and never regresses). This pure decision chooses what the entering
+ * page should pre-select: the raw selection of an outstanding order when its address still exists,
+ * otherwise the customer's default address (and whether to prompt for one when the book is empty).
+ * -------------------------------------------------------------------------------------------------- */
+
+export interface OutstandingSelection {
+  address_id: string | null;
+  shipping_id: string | null;
+}
+export interface EntrySelection {
+  /** The address to select, or null when the customer has none (then openAddressSheet is true). */
+  addressId: number | null;
+  /** The courier to re-select — ONLY set when an outstanding selection was restored, else null. */
+  shippingId: string | null;
+  /** True when the outstanding selection was applied (so the courier-reset effect is skipped once). */
+  restored: boolean;
+  /** True when there is no address to select — prompt the customer to add one. */
+  openAddressSheet: boolean;
+}
+
+/**
+ * Decide the entering Checkout's delivery selection. Pure + total.
+ *   - A restored address is honoured ONLY when it still exists in the customer's live address book — a
+ *     since-deleted one falls back to the default (the basket is then genuinely different and the
+ *     wallet correctly will not restore).
+ *   - The courier is carried ONLY alongside a restored address; a fresh entry never pre-picks one
+ *     (New-App parity: nothing pre-selected until the customer chooses).
+ */
+export function resolveEntrySelection(args: {
+  restored: OutstandingSelection | null;
+  addresses: Array<{ id: number; is_default?: boolean }>;
+}): EntrySelection {
+  const { restored, addresses } = args;
+  const restoredId = restored?.address_id ?? null;
+  if (restoredId !== null && addresses.some((a) => String(a.id) === restoredId)) {
+    return { addressId: Number(restoredId), shippingId: restored?.shipping_id ?? null, restored: true, openAddressSheet: false };
+  }
+  const def = addresses.find((a) => a.is_default)?.id ?? addresses[0]?.id ?? null;
+  return { addressId: def, shippingId: null, restored: false, openAddressSheet: def === null };
+}
