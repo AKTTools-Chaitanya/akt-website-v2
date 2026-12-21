@@ -227,7 +227,7 @@ export function LoginModal() {
   }
   const devLoginEnabled = process.env.NEXT_PUBLIC_AKT_DEV_LOGIN === '1';
 
-  const title = step === 'phone' ? 'Sign in' : step === 'otp' ? 'Enter OTP' : 'One last step';
+  const title = step === 'phone' ? 'Sign in or create an account' : step === 'otp' ? 'Enter OTP' : 'One last step';
   const sub =
     step === 'phone' ? 'We’ll text a one-time code to verify your number.'
     : step === 'otp' ? `Sent to +91 ${cleanPhone()}`
@@ -285,14 +285,16 @@ export function LoginModal() {
             pre-redesign single-column sheet (no mark / illustration). The 768-1023px tier adds a
             compact mark + slim illustration above the form. */}
         <section className="min-h-[268px] p-6 sm:p-8 lg:min-h-0">
-          {/* Compact header for the tablet tier only (768-1023px). */}
-          <div className="mb-5 hidden md:block lg:hidden">
+          {/* Mark + illustration for mobile AND tablet (everything below the desktop two-panel). The
+              New App gives its sign-in the brand mark and the "code arriving on a phone" art on the
+              phone too — the plain, art-less sheet was mobile-only; this brings the same warmth there. */}
+          <div className="mb-5 block lg:hidden">
             <img src="/akt-mark.png" alt="AK Info Tools" className="mx-auto h-6 w-auto" />
-            <img src="/illustrations/auth-otp.webp" alt="" className="mx-auto mt-4 w-full max-w-[260px]" width={1568} height={1003} />
+            <img src="/illustrations/auth-otp.webp" alt="" className="mx-auto mt-4 w-full max-w-[220px] sm:max-w-[260px]" width={1568} height={1003} />
           </div>
 
-          <h2 id="login-title" className="text-lg font-semibold text-ink md:text-center lg:text-left">{title}</h2>
-          <p id="login-sub" className="mt-1 text-[13px] text-ink-muted md:text-center lg:text-left">{sub}</p>
+          <h2 id="login-title" className="t-h1 text-ink text-center lg:text-left">{title}</h2>
+          <p id="login-sub" className="mt-1.5 text-[13.5px] leading-snug text-ink-muted text-center lg:text-left">{sub}</p>
 
           {/* L3 signed-out reason — shown once on the sign-in step. Expired is an alert; deleted is a
               calm statement (the number still works, so signing in starts a fresh account). */}
@@ -335,6 +337,15 @@ export function LoginModal() {
                 </button>
               )}
             </form>
+          )}
+
+          {/* A quiet reassurance line below the form, like the New App's AuthNote — mobile/tablet only
+              (the desktop two-panel carries the benefits list in its left panel instead). */}
+          {step === 'phone' && (
+            <p className="mt-4 flex items-start gap-2 text-[12px] leading-snug text-ink-muted lg:hidden">
+              <svg className="mt-0.5 h-3.5 w-3.5 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+              <span>Your number is used only to sign you in and to send order updates.</span>
+            </p>
           )}
 
           {step === 'otp' && (
