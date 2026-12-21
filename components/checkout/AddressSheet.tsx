@@ -102,10 +102,11 @@ export function AddressSheet({
   const title = view === 'add' ? 'Add a new address' : billing ? 'Select billing address' : 'Select delivery address';
 
   return (
-    // FULL-SCREEN (not an 88dvh card): the picker and the add-address flow are complete pages that cover
-    // the checkout beneath them — matching the New App's full-screen AddressScreen / AddAddressScreen, and
-    // so the checkout's own sticky "Select delivery option" CTA never shows through under this sheet.
-    <Sheet open={open} onClose={onClose} fullScreen labelledBy="address-sheet-title">
+    // FULL-SCREEN, top-anchored: the picker and the add-address flow are complete pages that fill the viewport
+    // from the top down (the keyboard just overlays the bottom) — matching the New App's full-screen
+    // AddressScreen / AddAddressScreen. The checkout beneath never shows through, and nothing floats at the
+    // bottom with a gap above it. Centred card on >=sm.
+    <Sheet open={open} onClose={onClose} anchor="top" fullScreen labelledBy="address-sheet-title">
 
       <header className="flex items-center gap-2 border-b border-surface-border px-4 py-3.5">
         {view === 'add' && (

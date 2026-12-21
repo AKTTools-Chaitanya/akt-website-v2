@@ -25,9 +25,14 @@ type Anchor = 'bottom' | 'top';
 
 // The positioning LAYER (holds the panel). `pointer-events-none` so taps on its empty area fall through
 // to the full-screen backdrop behind it (tap-outside-to-close); the panel re-enables pointer events.
-function containerClass(variant: Variant, anchor: Anchor, fullBleed: boolean): string {
+function containerClass(variant: Variant, anchor: Anchor, fullBleed: boolean, fullScreen: boolean): string {
   // right-edge full-height slide-over — used by the cart.
   if (variant === 'drawer') return 'fixed inset-0 z-[60] pointer-events-none';
+  // FULL-SCREEN (add-address): top-pinned; its height tracks the VISIBLE viewport (inline style, see the
+  // full-screen effect) so a docked footer rests just above the on-screen keyboard. Because the top stays at
+  // 0 and only the bottom edge moves with the keyboard, the screen can never jump or leave a gap above it
+  // (the bug the old bottom-anchored full-screen had). Fills the viewport on mobile; a centred card on >=sm.
+  if (anchor === 'top' && fullScreen) return 'fixed inset-x-0 top-0 z-[60] flex justify-center pointer-events-none sm:items-center sm:p-6';
   // FULL-BLEED top panel (search): edge-to-edge, fills the whole viewport — a search SCREEN, not a card.
   if (anchor === 'top' && fullBleed) return 'fixed inset-0 z-[60] flex pointer-events-none';
   if (anchor === 'top')
@@ -45,21 +50,20 @@ function containerClass(variant: Variant, anchor: Anchor, fullBleed: boolean): s
 function panelClass(variant: Variant, anchor: Anchor, fullBleed: boolean, fullScreen: boolean): string {
   if (variant === 'drawer')
     return 'pointer-events-auto absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-surface shadow-hover outline-none';
+  // FULL-SCREEN add-address: an opaque column that fills the (viewport-height-tracking) layer, so the header
+  // stays pinned at the top and the child's docked footer sits at the bottom, just above the keyboard.
+  // Reverts to a centred card on >=sm so desktop is a normal dialog.
+  if (anchor === 'top' && fullScreen)
+    return (
+      'pointer-events-auto relative flex h-full w-full flex-col overflow-hidden bg-surface outline-none ' +
+      'pb-[env(safe-area-inset-bottom)] sm:h-auto sm:max-h-[90dvh] sm:max-w-md sm:rounded-2xl sm:shadow-hover'
+    );
   // Full-bleed: an opaque full-screen column (no card, no rounding) — the child owns the header + list.
   if (anchor === 'top' && fullBleed)
     return 'pointer-events-auto relative flex h-full w-full flex-col overflow-hidden bg-surface outline-none';
   if (anchor === 'top')
     // A rounded card (all corners) — it is not glued to a screen edge. Caps to the layer and scrolls inside.
     return 'pointer-events-auto relative w-full max-w-sm overflow-y-auto rounded-2xl bg-surface shadow-hover outline-none max-h-full';
-  // FULL-SCREEN bottom sheet: an opaque column that FILLS the keyboard-mapped layer (full viewport when the
-  // keyboard is down, the area above it when up). Unlike a `top`+`fullBleed` screen it keeps the bottom
-  // sheet's keyboard tracking, so a child's docked footer rests on the keyboard's edge and stays visible —
-  // what a two-step address form needs. Reverts to a centred card on >=sm so desktop is unchanged.
-  if (fullScreen)
-    return (
-      'pointer-events-auto relative flex h-full w-full flex-col overflow-hidden bg-surface outline-none ' +
-      'pb-[env(safe-area-inset-bottom)] sm:h-auto sm:max-h-[90dvh] sm:max-w-md sm:rounded-2xl'
-    );
   return (
     'pointer-events-auto relative w-full max-w-sm overflow-y-auto rounded-t-2xl bg-surface shadow-hover outline-none ' +
     'max-h-full sm:max-h-[90dvh] sm:rounded-2xl pb-[env(safe-area-inset-bottom)]'
@@ -70,9 +74,10 @@ function panelClass(variant: Variant, anchor: Anchor, fullBleed: boolean, fullSc
 function shownClass(variant: Variant): string {
   return variant === 'drawer' ? 'translate-x-0' : 'translate-y-0 opacity-100';
 }
-function hiddenClass(variant: Variant, anchor: Anchor, fullBleed: boolean): string {
+function hiddenClass(variant: Variant, anchor: Anchor, fullBleed: boolean, fullScreen: boolean): string {
   if (variant === 'drawer') return 'translate-x-full';
-  if (anchor === 'top') return fullBleed ? 'opacity-0' : '-translate-y-4 opacity-0';
+  // A full-screen / full-bleed screen just fades (no translate — a whole-viewport panel sliding looks wrong).
+  if (anchor === 'top') return fullBleed || fullScreen ? 'opacity-0' : '-translate-y-4 opacity-0';
   return 'translate-y-4 opacity-0 sm:translate-y-2';
 }
 
@@ -100,9 +105,9 @@ export function Sheet({
   /** Only with `anchor="top"`: fill the whole viewport edge-to-edge as an opaque screen (no card/rounding/
    *  gutter) — used by the full-screen search so the input + results read as ONE surface, like the app. */
   fullBleed?: boolean;
-  /** Bottom sheet only: fill the whole viewport as an opaque full-screen column while KEEPING the sheet's
-   *  keyboard tracking (so a docked footer stays on the keyboard's edge). Used by the add-address flow so
-   *  it covers the checkout beneath it — no second CTA shows through. Centred card on >=sm. */
+  /** Use with `anchor="top"`: a TOP-pinned full-screen column whose height tracks the visible viewport, so a
+   *  docked footer sits just above the on-screen keyboard and the screen never jumps or leaves a gap (the
+   *  add-address flow). It covers the page beneath it — no second CTA shows through. Centred card on >=sm. */
   fullScreen?: boolean;
   /** id of the heading element inside — gives the dialog an accessible name. */
   labelledBy?: string;
@@ -260,6 +265,40 @@ export function Sheet({
     };
   }, [mounted, variant, anchor]);
 
+  // FULL-SCREEN height tracking — keep the top-pinned panel exactly as tall as the VISIBLE viewport (and
+  // follow any visual-viewport pan), so its bottom edge, and the docked footer on it, rest just above the
+  // on-screen keyboard. Unlike the bottom sheet above there is NO "hold": the top stays at 0 and the height
+  // always reflects the current viewport, so when the keyboard drops the panel grows straight back to full —
+  // it can never be left short, floating at the bottom with a gap above it. On desktop (no keyboard) the
+  // height is just the window height and the panel is a centred card, so this is inert there.
+  useEffect(() => {
+    if (!mounted || !fullScreen) return;
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    let raf = 0;
+    const set = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const h = vv ? vv.height : window.innerHeight;
+        const top = vv ? vv.offsetTop : 0;
+        root.style.setProperty('--fs-vh', `${Math.round(h)}px`);
+        root.style.setProperty('--fs-top', `${Math.round(top)}px`);
+      });
+    };
+    set();
+    vv?.addEventListener('resize', set);
+    vv?.addEventListener('scroll', set);
+    window.addEventListener('resize', set);
+    return () => {
+      cancelAnimationFrame(raf);
+      vv?.removeEventListener('resize', set);
+      vv?.removeEventListener('scroll', set);
+      window.removeEventListener('resize', set);
+      root.style.removeProperty('--fs-vh');
+      root.style.removeProperty('--fs-top');
+    };
+  }, [mounted, fullScreen]);
+
   if (!mounted || typeof document === 'undefined') return null;
 
   // Portal to <body> so the fixed-position overlay escapes ANY ancestor containing block — a parent
@@ -272,20 +311,15 @@ export function Sheet({
       <div
         aria-hidden
         onClick={onClose}
-        // A full-screen sheet is mapped onto the area ABOVE the keyboard, so when the keyboard is down (or
-        // held-open then dismissed) the panel is shorter than the viewport. An OPAQUE backdrop (surface, not
-        // the dim scrim) then fills the gap, so the page beneath never shows through in any keyboard state —
-        // the whole viewport reads as one screen. On >=sm the full screen reverts to a centred card, so the
-        // dim scrim returns there.
-        className={`pointer-events-auto fixed inset-0 z-[60] transition-opacity duration-200 ${
-          fullScreen ? 'bg-surface sm:bg-ink/40' : 'bg-ink/40'
-        } ${shown ? 'opacity-100' : 'opacity-0'}`}
+        className={`pointer-events-auto fixed inset-0 z-[60] bg-ink/40 transition-opacity duration-200 ${
+          shown ? 'opacity-100' : 'opacity-0'
+        }`}
       />
       {/* Positioning layer. For a BOTTOM sheet it is mapped onto the visual viewport (height + translateY)
           so it tracks the keyboard; for a TOP anchor (and drawer / desktop) it is the full, normally
           scrolling viewport. pointer-events-none so taps on its empty area fall through to the backdrop. */}
       <div
-        className={containerClass(variant, anchor, fullBleed)}
+        className={containerClass(variant, anchor, fullBleed, fullScreen)}
         role="presentation"
         style={
           variant === 'sheet' && anchor === 'bottom'
@@ -294,7 +328,16 @@ export function Sheet({
                 transform: 'translateY(var(--sheet-top, 0px))',
                 transition: 'height 160ms ease-out, transform 160ms ease-out',
               }
-            : undefined
+            : fullScreen
+              ? {
+                  // Top-pinned; height = visible viewport, translated by any visual-viewport pan (see the
+                  // full-screen effect). On >=sm these vars still hold the window height, and the centred
+                  // card ignores the height, so desktop is unaffected.
+                  height: 'var(--fs-vh, 100dvh)',
+                  transform: 'translateY(var(--fs-top, 0px))',
+                  transition: 'height 160ms ease-out, transform 160ms ease-out',
+                }
+              : undefined
         }
       >
         <div
@@ -305,7 +348,7 @@ export function Sheet({
           aria-label={labelledBy ? undefined : ariaLabel}
           tabIndex={-1}
           className={`${panelClass(variant, anchor, fullBleed, fullScreen)} transition-[transform,opacity] duration-200 ease-out ${
-            shown ? shownClass(variant) : hiddenClass(variant, anchor, fullBleed)
+            shown ? shownClass(variant) : hiddenClass(variant, anchor, fullBleed, fullScreen)
           } ${panelClassName}`}
         >
           {children}
