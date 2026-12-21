@@ -86,7 +86,7 @@ export function StickyBar({
         {amountLabel ?? 'Total'}
         {expandable && <ChevronUp className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />}
       </div>
-      <div className="text-lg font-bold leading-tight tabular-nums text-ink">{amount}</div>
+      <div className="t-price leading-tight text-ink">{amount}</div>
       {note && <div className="truncate text-[11px] text-ink-muted">{note}</div>}
     </>
   ) : (

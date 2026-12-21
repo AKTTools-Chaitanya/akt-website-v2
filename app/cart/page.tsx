@@ -191,7 +191,7 @@ export default function CartPage() {
 
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex items-start justify-between gap-2">
-                      <Link href={`/product/details/${it.slug}`} className="line-clamp-2 text-[13.5px] font-medium leading-snug text-ink">
+                      <Link href={`/product/details/${it.slug}`} className="line-clamp-2 t-label text-ink">
                         {it.name}
                       </Link>
                       <button onClick={() => removeItem(it)} aria-label={`Remove ${it.name}`} className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition active:text-brand">
@@ -217,7 +217,7 @@ export default function CartPage() {
                         <span className="w-8 text-center text-[14px] font-semibold tabular-nums">{it.qty}</span>
                         <button onClick={() => setQty(it.id, it.qty + 1)} disabled={atMax || atStock} aria-label="Increase" className="flex h-full w-11 items-center justify-center text-lg text-ink-soft active:text-brand disabled:opacity-30">+</button>
                       </div>
-                      <div className="text-[15px] font-semibold tabular-nums text-ink">{inr(it.price * it.qty)}</div>
+                      <div className="t-price-sm text-ink">{inr(it.price * it.qty)}</div>
                     </div>
                   </div>
                 </div>
@@ -241,7 +241,7 @@ export default function CartPage() {
                       ) : null}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="line-clamp-2 text-[13px] font-medium leading-snug text-ink-soft">{u.name || `Item #${u.pid}`}</div>
+                      <div className="line-clamp-2 t-label text-ink-soft">{u.name || `Item #${u.pid}`}</div>
                       <span className="mt-1 inline-block rounded-md bg-surface-strong px-2 py-0.5 text-[11px] font-semibold text-ink-muted">{u.reason}</span>
                     </div>
                     <button onClick={() => removeItem({ id: String(u.pid), name: u.name, price: 0, qty: u.qty })} aria-label={`Remove ${u.name || 'item'}`} className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition active:text-brand">
@@ -268,7 +268,7 @@ export default function CartPage() {
           )}
 
           <div className="rounded-2xl border border-surface-border bg-surface p-4">
-            <h2 className="text-sm font-semibold text-ink">Order summary</h2>
+            <h2 className="t-section text-ink">Order summary</h2>
             {/* While a quantity change is reconciling with the server, the per-line price updates
                 optimistically but these server totals lag ~0.3s. Dim them (not the line) so a
                 transiently-stale amount never reads as the final total (C1). Server stays authoritative. */}
@@ -276,8 +276,8 @@ export default function CartPage() {
               {breakupRows ?? <Row label="Item total" value={inr(subtotal)} />}
             </dl>
             <div className={`mt-3 flex items-center justify-between border-t border-surface-border pt-3 transition-opacity ${syncing ? 'opacity-50' : ''}`} aria-busy={syncing || undefined}>
-              <span className="text-sm font-semibold text-ink">Total</span>
-              <span className="text-lg font-bold tabular-nums text-ink">{inr(grand)}</span>
+              <span className="t-body-strong text-ink">Total</span>
+              <span className="t-price text-ink">{inr(grand)}</span>
             </div>
             {summary && summary.total_weight > 0 && (
               <p className="mt-2 text-[11.5px] text-ink-muted">Total weight {summary.total_weight.toFixed(3)} kg · prices include GST</p>
