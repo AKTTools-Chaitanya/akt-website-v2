@@ -68,6 +68,19 @@ describe('mapOrderDetail', () => {
     expect(d.timeline.deliveredAt).toBeNull(); // order_status never means "delivered"
   });
 
+  it('collapses empty segments in the backend address string (no "Flat, , City" double comma)', () => {
+    // The backend joins fields with ", " even when the second area line is blank.
+    const withGap = mapOrderDetail('x', {
+      ...DETAIL,
+      shipping_address: 'A-302, Sunrise Apartments, , Vaishali, BIHAR — 844101',
+      billing_address: ', Shop 14, , New Delhi,',
+    });
+    expect(withGap.shippingAddress).toBe('A-302, Sunrise Apartments, Vaishali, BIHAR — 844101');
+    expect(withGap.billingAddress).toBe('Shop 14, New Delhi'); // leading/trailing commas dropped too
+    // A clean address is unchanged.
+    expect(d.shippingAddress).toBe('Shop 14, Karol Bagh, New Delhi 110005');
+  });
+
   it('surfaces the coupon discount from order_promotional_discount', () => {
     const withCoupon = mapOrderDetail('x', { ...DETAIL, order_promotional_discount: 100 });
     expect(withCoupon.money.discount).toBe(100);

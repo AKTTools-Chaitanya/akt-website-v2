@@ -51,6 +51,20 @@ const splitConcat = (s: unknown): string[] =>
     .map((x) => x.trim())
     .filter(Boolean);
 
+/**
+ * The backend pre-formats shipping/billing address strings by joining fields with ", " even when a
+ * field (e.g. the second area line) is blank, which yields empty segments like
+ * "Sunrise Apartments, , Vaishali". Collapse them: split on commas, drop blank segments, rejoin —
+ * so an empty area line no longer leaves a double comma. (Frontend normalisation only; the shared
+ * react-api is unchanged.)
+ */
+const cleanAddress = (s: unknown): string =>
+  String(s ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .join(', ');
+
 async function post<T>(path: string, body: Record<string, unknown>, token: string): Promise<T | null> {
   const form = new URLSearchParams();
   for (const [k, v] of Object.entries(body)) if (v !== undefined && v !== null) form.append(k, String(v));
@@ -220,8 +234,8 @@ export function mapOrderDetail(orderId: string, d: Record<string, unknown>): Ord
       shippedAt: whenTs(d.shipped) ?? whenTs(d.packed),
       deliveredAt: null, // order_status stops at 3; delivery truth comes only from the courier (see tracking)
     },
-    shippingAddress: String(d.shipping_address ?? '').trim(),
-    billingAddress: String(d.billing_address ?? '').trim(),
+    shippingAddress: cleanAddress(d.shipping_address),
+    billingAddress: cleanAddress(d.billing_address),
     courier: String(head.courior_name ?? '').trim() || null,
     trackingLink: String(d.tracking_link ?? '').trim() || null,
   };
