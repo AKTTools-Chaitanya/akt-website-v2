@@ -48,7 +48,7 @@ describe('AddressSheet — inline add (never leaves checkout)', () => {
     render(<AddressSheet {...baseProps} />);
     await userEvent.click(screen.getByRole('button', { name: /Add a new address/ }));
     expect(screen.getByText('Add a new address')).toBeInTheDocument(); // the sheet title
-    expect(screen.getByLabelText('Pincode')).toBeInTheDocument();
+    expect(screen.getByLabelText(/enter your pincode/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Back to address list/ }));
     expect(screen.getAllByRole('radio').length).toBeGreaterThan(0);
   });
@@ -71,7 +71,7 @@ describe('AddressSheet — inline add (never leaves checkout)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Add a new address/ }));
     // STEP 1 (pincode) — type it, wait for the lookup to resolve the place, then advance with Continue.
-    await userEvent.type(screen.getByLabelText('Pincode'), '560001');
+    await userEvent.type(screen.getByLabelText(/enter your pincode/i), '560001');
     await waitFor(() => expect(screen.getByText(/Bengaluru, Karnataka/)).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: /^Continue$/ }));
     // STEP 2 (details) — the resolved place carries forward; complete name + house and save.
@@ -96,7 +96,7 @@ describe('AddressSheet — inline add (never leaves checkout)', () => {
     const onAdded = vi.fn();
     render(<AddressSheet {...baseProps} onAdded={onAdded} />);
     await userEvent.click(screen.getByRole('button', { name: /Add a new address/ }));
-    await userEvent.type(screen.getByLabelText('Pincode'), '000000');
+    await userEvent.type(screen.getByLabelText(/enter your pincode/i), '000000');
     // resolve-pincode fired and came back unrecognised
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     // The gate IS step one: the error shows, Continue stays disabled, so step two (and Save) is unreachable

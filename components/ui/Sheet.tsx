@@ -265,35 +265,72 @@ export function Sheet({
     };
   }, [mounted, variant, anchor]);
 
-  // FULL-SCREEN height tracking — keep the top-pinned panel exactly as tall as the VISIBLE viewport (and
-  // follow any visual-viewport pan), so its bottom edge, and the docked footer on it, rest just above the
-  // on-screen keyboard. Unlike the bottom sheet above there is NO "hold": the top stays at 0 and the height
-  // always reflects the current viewport, so when the keyboard drops the panel grows straight back to full —
-  // it can never be left short, floating at the bottom with a gap above it. On desktop (no keyboard) the
-  // height is just the window height and the panel is a centred card, so this is inert there.
+  // FULL-SCREEN height tracking — keep the top-pinned panel as tall as the area above the on-screen
+  // keyboard, so its bottom edge (and the docked footer on it) rest just above the keyboard, while the top
+  // stays at 0 so the screen can never float at the bottom with a gap above it.
+  //
+  // STABLE-WHILE-TYPING (the fix for the "fluctuation while entering a name"): we size to the VISIBLE
+  // viewport, but once the keyboard is up we only ever adopt a SMALLER height and never grow back until the
+  // keyboard fully closes. Android Chrome nudges `visualViewport.height` up and down by ~40–60px as the
+  // autofill / word-suggestion strip appears and disappears between keystrokes; the previous version bound
+  // the panel height straight to that value THROUGH a CSS transition, so every nudge re-animated the whole
+  // panel and its footer — the visible jump. Holding the minimum keyboard-open height (and dropping the
+  // transition, see the layer style) makes that wobble a no-op: the footer stays put while you type. On a
+  // real keyboard open the height follows the keyboard's own slide (many rAF ticks), and on close it returns
+  // to full in one step. `baseH` refreshes whenever the keyboard is down, so rotation re-measures. Desktop
+  // has no keyboard, so this stays at the window height and the centred card ignores it — inert there.
   useEffect(() => {
     if (!mounted || !fullScreen) return;
     const root = document.documentElement;
     const vv = window.visualViewport;
+    const apply = (h: number, top: number) => {
+      root.style.setProperty('--fs-vh', `${Math.round(h)}px`);
+      root.style.setProperty('--fs-top', `${Math.round(top)}px`);
+    };
+    if (!vv) {
+      apply(window.innerHeight, 0);
+      return () => {
+        root.style.removeProperty('--fs-vh');
+        root.style.removeProperty('--fs-top');
+      };
+    }
+    const KB_OPEN = 120; // px of lost height that counts as "keyboard up"
+    let baseH = window.innerHeight; // full height while the keyboard is down (refreshed on rotation)
+    let heldH = baseH; // the stable height applied while the keyboard is up
+    let kbUp = false;
     let raf = 0;
-    const set = () => {
+    const update = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
-        const h = vv ? vv.height : window.innerHeight;
-        const top = vv ? vv.offsetTop : 0;
-        root.style.setProperty('--fs-vh', `${Math.round(h)}px`);
-        root.style.setProperty('--fs-top', `${Math.round(top)}px`);
+        const h = vv.height;
+        const top = vv.offsetTop;
+        const keyboardUp = baseH - h > KB_OPEN;
+        if (!keyboardUp) {
+          // keyboard down (or never opened / rotated): track the full viewport and reset the hold.
+          baseH = h;
+          heldH = h;
+          kbUp = false;
+          apply(h, 0);
+          return;
+        }
+        // keyboard up: adopt only a SMALLER height, never grow until it closes, so the suggestion-strip
+        // wobble can't move the panel or the footer.
+        if (!kbUp || h < heldH) {
+          heldH = h;
+          kbUp = true;
+        }
+        apply(heldH, top);
       });
     };
-    set();
-    vv?.addEventListener('resize', set);
-    vv?.addEventListener('scroll', set);
-    window.addEventListener('resize', set);
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
     return () => {
       cancelAnimationFrame(raf);
-      vv?.removeEventListener('resize', set);
-      vv?.removeEventListener('scroll', set);
-      window.removeEventListener('resize', set);
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
       root.style.removeProperty('--fs-vh');
       root.style.removeProperty('--fs-top');
     };
@@ -330,12 +367,13 @@ export function Sheet({
               }
             : fullScreen
               ? {
-                  // Top-pinned; height = visible viewport, translated by any visual-viewport pan (see the
-                  // full-screen effect). On >=sm these vars still hold the window height, and the centred
-                  // card ignores the height, so desktop is unaffected.
+                  // Top-pinned; height = area above the keyboard, translated by any visual-viewport pan (see
+                  // the full-screen effect). NO height transition on purpose: the effect already holds a
+                  // stable height while typing, and animating height made the autofill-strip wobble visible.
+                  // On >=sm these vars still hold the window height, and the centred card ignores the height,
+                  // so desktop is unaffected.
                   height: 'var(--fs-vh, 100dvh)',
                   transform: 'translateY(var(--fs-top, 0px))',
-                  transition: 'height 160ms ease-out, transform 160ms ease-out',
                 }
               : undefined
         }

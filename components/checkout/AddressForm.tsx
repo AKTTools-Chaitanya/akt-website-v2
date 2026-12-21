@@ -44,21 +44,33 @@ export function AddressForm({
   const [showErrors, setShowErrors] = useState(false);
   const [pin, setPin] = useState<Pin>({ status: 'idle', state: '', cityLocked: false });
   const pinRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pinFocused = useRef(false);
 
-  // The step-1 illustration is the tallest thing on the pincode screen. On a short phone (or with a tall
-  // keyboard) it would push the Continue button below the on-screen keyboard — the field would be focused but
-  // the primary action invisible. So we HIDE it while the keyboard is open (detected via the visual viewport
-  // shrinking), leaving the heading, field and Continue above the keyboard. It returns when the keyboard
-  // drops. `interactive-widget=resizes-visual`, so the visual viewport is the only signal here.
-  const [kbOpen, setKbOpen] = useState(false);
+  // Step 1 keeps the New App's treatment: the delivery illustration stays at full content width and is NOT
+  // hidden when the keyboard opens. To keep the field + Continue reachable above the keyboard we do what the
+  // app's AddressForm does (revealTail) — scroll the step-1 body to its end when the pincode is focused, so
+  // the illustration scrolls up out of the way and the field, Continue and result card sit above the keyboard.
+  const revealTail = useCallback(() => {
+    const run = () => {
+      const el = scrollRef.current;
+      if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    };
+    // Defer past the layer's height update (the Sheet resizes the panel in a rAF on the SAME resize event),
+    // then once more after the keyboard has finished animating — scrolling before either leaves Continue
+    // behind the keyboard, because the content still fits the pre-keyboard height.
+    requestAnimationFrame(() => requestAnimationFrame(run));
+    window.setTimeout(run, 300);
+  }, []);
+  // The keyboard can finish opening a frame after focus fires, so also reveal on the visual-viewport resize —
+  // but only while the pincode is focused on step 1, so we never fight the customer's own scrolling on step 2.
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
-    const onResize = () => setKbOpen(window.innerHeight - vv.height > 150);
-    onResize();
+    const onResize = () => { if (step === 1 && pinFocused.current) revealTail(); };
     vv.addEventListener('resize', onResize);
     return () => vv.removeEventListener('resize', onResize);
-  }, []);
+  }, [step, revealTail]);
 
   const checkPincode = useCallback(async (pincode: string) => {
     if (!/^\d{6}$/.test(pincode)) { setPin({ status: 'idle', state: '', cityLocked: false }); return; }
@@ -118,22 +130,21 @@ export function AddressForm({
     // under the field, not in a bar); step 2 adds a docked footer that the sheet's keyboard-aware layer rests
     // on the keyboard's top edge.
     <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
         {step === 1 ? (
           /* -------------------------------------------------- step 1 — where should we deliver */
           <div className="space-y-4">
-            {/* The approved delivery illustration (ported from the New App) — the anchor of the pincode
-                screen, not a decorative icon. Plain <img> like LoginModal's OTP art; alt="" (decorative).
-                Hidden while the keyboard is open so the field + Continue stay above it on short phones. */}
-            {!kbOpen && (
-              <img
-                src="/illustrations/address-delivery.webp"
-                alt=""
-                width={1692}
-                height={929}
-                className="mx-auto w-full max-w-[260px]"
-              />
-            )}
+            {/* The approved delivery illustration — the New App's exact asset (assets/address-delivery.webp,
+                1693x929: home, pin, AKT van, city), the anchor of the pincode screen. Same treatment as the
+                app: full content width (cap 460, like the app's Mark), ratio preserved by the width/height,
+                never stretched or cropped, and NOT hidden when the keyboard opens (revealTail scrolls it up). */}
+            <img
+              src="/illustrations/address-delivery.webp"
+              alt=""
+              width={1693}
+              height={929}
+              className="mx-auto w-full max-w-[460px]"
+            />
 
             <div className="space-y-1 text-center">
               <h3 className="text-[17px] font-bold text-ink">Where should we deliver?</h3>
@@ -141,13 +152,17 @@ export function AddressForm({
             </div>
 
             <Field
-              label="Pincode"
+              label="Enter your pincode"
+              required
+              placeholder="6-digit pincode"
               name="postal-code"
               autoComplete="postal-code"
               inputRef={pinRef}
               value={form.pincode}
               inputMode="numeric"
               autoFocus
+              onFocus={() => { pinFocused.current = true; revealTail(); }}
+              onBlur={() => { pinFocused.current = false; }}
               onChange={(v) => { const p = v.replace(/\D/g, '').slice(0, 6); setForm({ ...form, pincode: p }); void checkPincode(p); }}
               error={showErrors ? (pin.status === 'bad' ? 'We do not recognise this pincode.' : errors.pincode) : null}
             />
@@ -251,25 +266,32 @@ function PlaceCard({ city, state, pincode, onEdit }: { city: string; state: stri
 
 function Field({
   label, value, onChange, inputMode, readOnly, error, hint, inputRef, name, autoComplete, autoFocus,
+  placeholder, required, onFocus, onBlur,
 }: {
   label: string; value: string; onChange: (v: string) => void;
   inputMode?: 'numeric' | 'text'; readOnly?: boolean; error?: string | null; hint?: string;
   inputRef?: React.RefObject<HTMLInputElement>; name?: string; autoComplete?: string; autoFocus?: boolean;
+  placeholder?: string; required?: boolean; onFocus?: () => void; onBlur?: () => void;
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[12px] font-medium text-ink-muted">{label}</span>
+      <span className="mb-1 block text-[12px] font-medium text-ink-muted">
+        {label}{required && <span className="text-brand"> *</span>}
+      </span>
       <input
         ref={inputRef}
         id={name}
         name={name}
         autoComplete={autoComplete}
         autoFocus={autoFocus}
+        placeholder={placeholder}
         value={value}
         inputMode={inputMode}
         readOnly={readOnly}
+        onFocus={onFocus}
+        onBlur={onBlur}
         onChange={(e) => onChange(e.target.value)}
-        className={`w-full rounded-lg border px-3 py-2.5 text-sm text-ink outline-none transition ${error ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/15' : 'border-surface-border focus:border-ink focus:ring-2 focus:ring-ink/10'} ${readOnly ? 'bg-surface-strong/40 text-ink-soft' : 'bg-surface'}`}
+        className={`w-full rounded-lg border px-3 py-2.5 text-sm text-ink outline-none transition placeholder:text-ink-muted ${error ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/15' : 'border-surface-border focus:border-ink focus:ring-2 focus:ring-ink/10'} ${readOnly ? 'bg-surface-strong/40 text-ink-soft' : 'bg-surface'}`}
       />
       {error ? <span className="mt-1 block text-[12px] text-danger">{error}</span> : hint ? <span className="mt-1 block text-[12px] text-ink-muted">{hint}</span> : null}
     </label>
