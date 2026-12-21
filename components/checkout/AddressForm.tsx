@@ -99,16 +99,27 @@ export function AddressForm({
   }
 
   return (
-    // The form is the panel's flex child: a scrolling field area + a docked footer that the sheet's
-    // keyboard-aware layer rests on the keyboard's top edge.
+    // The form is the panel's flex child. Step 1 is a scroll-only screen (the New App puts Continue directly
+    // under the field, not in a bar); step 2 adds a docked footer that the sheet's keyboard-aware layer rests
+    // on the keyboard's top edge.
     <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {step === 1 ? (
           /* -------------------------------------------------- step 1 — where should we deliver */
           <div className="space-y-4">
-            <div className="space-y-1 pt-1 text-center">
-              <h3 className="text-[15px] font-bold text-ink">Where should we deliver?</h3>
-              <p className="text-[12.5px] text-ink-muted">Enter your pincode to continue — we’ll fill in the city and state.</p>
+            {/* The approved delivery illustration (ported from the New App) — the anchor of the pincode
+                screen, not a decorative icon. Plain <img> like LoginModal's OTP art; alt="" (decorative). */}
+            <img
+              src="/illustrations/address-delivery.webp"
+              alt=""
+              width={1692}
+              height={929}
+              className="mx-auto w-full max-w-[300px]"
+            />
+
+            <div className="space-y-1 text-center">
+              <h3 className="text-[17px] font-bold text-ink">Where should we deliver?</h3>
+              <p className="text-[13px] text-ink-muted">Enter your pincode to continue — we’ll fill in the city and state.</p>
             </div>
 
             <Field
@@ -122,6 +133,18 @@ export function AddressForm({
               onChange={(v) => { const p = v.replace(/\D/g, '').slice(0, 6); setForm({ ...form, pincode: p }); void checkPincode(p); }}
               error={showErrors ? (pin.status === 'bad' ? 'We do not recognise this pincode.' : errors.pincode) : null}
             />
+
+            {/* Continue sits DIRECTLY under the field (New-App step one), not in a docked bar: the eye goes
+                illustration → question → field → Continue without crossing a detached footer. */}
+            <button
+              key="continue"
+              type="button"
+              onClick={goToDetails}
+              disabled={!resolved || pin.status === 'checking'}
+              className="w-full rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+            >
+              Continue
+            </button>
 
             {pin.status === 'checking' ? (
               <p className="text-center text-[12px] text-ink-muted">Checking pincode…</p>
@@ -169,35 +192,22 @@ export function AddressForm({
         )}
       </div>
 
-      {/* Docked footer — pinned above the keyboard (the sheet maps the panel onto the area above it).
-          The error sits INSIDE the bar, not in the scrolling content, so a save failure is never below
-          the fold where the customer would see nothing and press Save again (New-App StickyCta rule). */}
-      <footer className="shrink-0 border-t border-surface-border p-4">
-        {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
-        {/* Distinct keys so React MOUNTS a fresh node per step instead of reusing one <button> and
-            mutating its type (button→submit) mid-click — that mutation makes the browser treat the
-            Continue click as a form submit, firing save() on step 2 with empty fields (premature errors). */}
-        {step === 1 ? (
+      {/* Docked footer — STEP 2 ONLY, like the New App (step one's Continue is inline under the field).
+          Pinned above the keyboard (the sheet maps the panel onto the area above it). The error sits INSIDE
+          the bar, not in the scrolling content, so a save failure is never below the fold where the customer
+          would see nothing and press Save again (New-App StickyCta rule). */}
+      {step === 2 && (
+        <footer className="shrink-0 border-t border-surface-border p-4">
+          {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
           <button
-            key="continue"
-            type="button"
-            onClick={goToDetails}
-            disabled={!resolved || pin.status === 'checking'}
-            className="w-full rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
-          >
-            Continue
-          </button>
-        ) : (
-          <button
-            key="save"
             type="submit"
             disabled={busy}
             className="w-full rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
           >
             {busy ? 'Saving…' : 'Save address'}
           </button>
-        )}
-      </footer>
+        </footer>
+      )}
     </form>
   );
 }

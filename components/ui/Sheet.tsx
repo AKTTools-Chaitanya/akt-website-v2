@@ -42,7 +42,7 @@ function containerClass(variant: Variant, anchor: Anchor, fullBleed: boolean): s
   return 'fixed inset-x-0 top-0 z-[60] flex items-end justify-center sm:items-center pointer-events-none';
 }
 
-function panelClass(variant: Variant, anchor: Anchor, fullBleed: boolean): string {
+function panelClass(variant: Variant, anchor: Anchor, fullBleed: boolean, fullScreen: boolean): string {
   if (variant === 'drawer')
     return 'pointer-events-auto absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-surface shadow-hover outline-none';
   // Full-bleed: an opaque full-screen column (no card, no rounding) — the child owns the header + list.
@@ -51,6 +51,15 @@ function panelClass(variant: Variant, anchor: Anchor, fullBleed: boolean): strin
   if (anchor === 'top')
     // A rounded card (all corners) — it is not glued to a screen edge. Caps to the layer and scrolls inside.
     return 'pointer-events-auto relative w-full max-w-sm overflow-y-auto rounded-2xl bg-surface shadow-hover outline-none max-h-full';
+  // FULL-SCREEN bottom sheet: an opaque column that FILLS the keyboard-mapped layer (full viewport when the
+  // keyboard is down, the area above it when up). Unlike a `top`+`fullBleed` screen it keeps the bottom
+  // sheet's keyboard tracking, so a child's docked footer rests on the keyboard's edge and stays visible —
+  // what a two-step address form needs. Reverts to a centred card on >=sm so desktop is unchanged.
+  if (fullScreen)
+    return (
+      'pointer-events-auto relative flex h-full w-full flex-col overflow-hidden bg-surface outline-none ' +
+      'pb-[env(safe-area-inset-bottom)] sm:h-auto sm:max-h-[90dvh] sm:max-w-md sm:rounded-2xl'
+    );
   return (
     'pointer-events-auto relative w-full max-w-sm overflow-y-auto rounded-t-2xl bg-surface shadow-hover outline-none ' +
     'max-h-full sm:max-h-[90dvh] sm:rounded-2xl pb-[env(safe-area-inset-bottom)]'
@@ -76,6 +85,7 @@ export function Sheet({
   variant = 'sheet',
   anchor = 'bottom',
   fullBleed = false,
+  fullScreen = false,
   labelledBy,
   ariaLabel,
   panelClassName = '',
@@ -90,6 +100,10 @@ export function Sheet({
   /** Only with `anchor="top"`: fill the whole viewport edge-to-edge as an opaque screen (no card/rounding/
    *  gutter) — used by the full-screen search so the input + results read as ONE surface, like the app. */
   fullBleed?: boolean;
+  /** Bottom sheet only: fill the whole viewport as an opaque full-screen column while KEEPING the sheet's
+   *  keyboard tracking (so a docked footer stays on the keyboard's edge). Used by the add-address flow so
+   *  it covers the checkout beneath it — no second CTA shows through. Centred card on >=sm. */
+  fullScreen?: boolean;
   /** id of the heading element inside — gives the dialog an accessible name. */
   labelledBy?: string;
   /** fallback name when there is no visible heading to point at. */
@@ -285,7 +299,7 @@ export function Sheet({
           aria-labelledby={labelledBy}
           aria-label={labelledBy ? undefined : ariaLabel}
           tabIndex={-1}
-          className={`${panelClass(variant, anchor, fullBleed)} transition-[transform,opacity] duration-200 ease-out ${
+          className={`${panelClass(variant, anchor, fullBleed, fullScreen)} transition-[transform,opacity] duration-200 ease-out ${
             shown ? shownClass(variant) : hiddenClass(variant, anchor, fullBleed)
           } ${panelClassName}`}
         >

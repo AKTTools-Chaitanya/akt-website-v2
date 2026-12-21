@@ -102,7 +102,11 @@ export function AddressSheet({
   const title = view === 'add' ? 'Add a new address' : billing ? 'Select billing address' : 'Select delivery address';
 
   return (
-    <Sheet open={open} onClose={onClose} labelledBy="address-sheet-title" panelClassName="flex max-h-[88dvh] flex-col">
+    // FULL-SCREEN (not an 88dvh card): the picker and the add-address flow are complete pages that cover
+    // the checkout beneath them — matching the New App's full-screen AddressScreen / AddAddressScreen, and
+    // so the checkout's own sticky "Select delivery option" CTA never shows through under this sheet.
+    <Sheet open={open} onClose={onClose} fullScreen labelledBy="address-sheet-title">
+
       <header className="flex items-center gap-2 border-b border-surface-border px-4 py-3.5">
         {view === 'add' && (
           <button type="button" onClick={() => { if (addStep === 2) setAddStep(1); else setView('list'); }} aria-label={addStep === 2 ? 'Back to pincode' : 'Back to address list'} className="-ml-1 rounded p-1 text-ink-muted transition hover:text-ink">
