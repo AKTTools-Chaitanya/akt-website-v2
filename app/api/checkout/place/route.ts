@@ -3,7 +3,7 @@ import { validatedSession } from '@/lib/session';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { sharedCart } from '@/lib/shared-cart';
 import { listAddresses } from '@/lib/addresses-api';
-import { viewCheckout, courierCharges, submitCheckout, dropTransaction, shippingRateParam, toPaise, type CourierOption, type SubmitResult, CheckoutUnavailableError } from '@/lib/checkout-api';
+import { viewCheckout, courierCharges, submitCheckout, dropTransaction, shippingRateParam, toPaise, type CourierOption, type SubmitResult, CheckoutUnavailableError, CheckoutRejectedError } from '@/lib/checkout-api';
 import { resolveIdentity, readIdentity, writeIdentity, clearIdentity, secretMisconfigured } from '@/lib/checkout-identity';
 import { parse, placeOrderBody } from '@/lib/validate';
 import type { PlaceResult } from '@/lib/cart-types';
@@ -184,6 +184,17 @@ export async function POST(req: NextRequest) {
     };
     return NextResponse.json({ ok: true, data }, { headers: NO_STORE });
   } catch (err) {
+    // AKT-CHECKOUT4XX (F-1): a business-rule rejection the customer can act on is a 4xx, never a 502. If
+    // the backend's wording is the minimum-order-value refusal, surface it under the SAME `below_mov`/409
+    // the pre-place guard uses, so the client handles both the same way; any other business rejection is a
+    // 422 carrying the backend's own message. Only a genuine upstream failure (or an unknown error) is 502.
+    if (err instanceof CheckoutRejectedError) {
+      const msg = err.backendMessage;
+      if (/minimum order value|purchase more item/i.test(msg)) {
+        return NextResponse.json({ ok: false, code: 'below_mov', message: msg }, { status: 409, headers: NO_STORE });
+      }
+      return NextResponse.json({ ok: false, code: 'checkout_rejected', message: msg }, { status: 422, headers: NO_STORE });
+    }
     if (err instanceof CheckoutUnavailableError) return NextResponse.json({ ok: false, code: 'checkout_unavailable', message: err.message }, { status: 502, headers: NO_STORE });
     console.error('[checkout/place]', err instanceof Error ? err.message : err);
     return NextResponse.json({ ok: false, code: 'checkout_unavailable', message: 'We could not place your order just now. Please try again.' }, { status: 502, headers: NO_STORE });

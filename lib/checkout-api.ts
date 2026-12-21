@@ -50,6 +50,23 @@ export class CheckoutUnavailableError extends Error {
   }
 }
 
+/**
+ * AKT-CHECKOUT4XX (F-1) — a BUSINESS-RULE rejection from the backend: the react-api answered with a
+ * well-formed HTTP-200 `{ status:false, message }` for a reason the customer can act on (below MOV,
+ * coupon/address/stock). It is NOT an outage. Distinct from {@link CheckoutUnavailableError} (a
+ * transport/parse failure, or a non-2xx body) so the BFF can surface it as a 4xx carrying the backend's
+ * OWN message, instead of mis-mapping every `{status:false}` to a 502. `message` is the backend's verbatim
+ * wording; `backendMessage` keeps it even if a caller rewrites `message`.
+ */
+export class CheckoutRejectedError extends Error {
+  readonly backendMessage: string;
+  constructor(message = 'Your order could not be placed.') {
+    super(message);
+    this.name = 'CheckoutRejectedError';
+    this.backendMessage = message;
+  }
+}
+
 /** The react-api is HTTP-200-always with a `status` boolean. "Empty" messages are not errors. */
 const EMPTY_MESSAGES = /no items in the cart|cart is empty|cart items? not found|records not found|not found/i;
 
@@ -57,7 +74,7 @@ async function call(
   path: string,
   body: Record<string, string | number | undefined> | null,
   opts: { token?: string; method?: 'GET' | 'POST'; auth?: boolean } = {},
-): Promise<{ status: boolean; data: Record<string, unknown>; message: string; raw: Record<string, unknown> }> {
+): Promise<{ status: boolean; data: Record<string, unknown>; message: string; raw: Record<string, unknown>; httpOk: boolean }> {
   const method = opts.method ?? 'POST';
   if (config.readOnly && method === 'POST' && path !== 'api-view-checkout' && path !== 'api-show-courier-charges' && path !== 'api-cashfree-payment-status') {
     // view-checkout / courier-charges / payment-status are reads despite POST; coupon apply/remove
@@ -79,8 +96,10 @@ async function call(
   }
 
   let json: { status?: unknown; data?: unknown; message?: unknown };
+  let httpOk = false;
   try {
     const res = await fetch(url, init);
+    httpOk = res.ok; // captured so a well-formed 2xx {status:false} (a business rejection) can be told apart from a non-2xx body (an outage)
     json = await res.json();
   } catch (err) {
     console.error(`[checkout-api] ${path} → fetch failed:`, err instanceof Error ? err.message : err);
@@ -89,7 +108,7 @@ async function call(
   const message = typeof json?.message === 'string' ? json.message : '';
   const raw = (json && typeof json === 'object' ? json : {}) as Record<string, unknown>;
   const data = (json?.data && typeof json.data === 'object' ? json.data : {}) as Record<string, unknown>;
-  return { status: json?.status === true, data, message, raw };
+  return { status: json?.status === true, data, message, raw, httpOk };
 }
 
 /* ----------------------------------------------------------------- view-checkout (money totals) */
@@ -373,7 +392,15 @@ export async function submitCheckout(token: string, p: SubmitArgs): Promise<Subm
   if (r.status === false && (r.raw.recovery === 'replace-allowed' || r.raw.recovery === 'reconcile-required')) {
     return { orderId: str(r.raw.order_id), paymentSessionId: null, cfOrderId: null, orderAmount: null, alreadyPaid: false, recovery: r.raw.recovery as SubmitResult['recovery'], message: r.message };
   }
-  if (!r.status) throw new CheckoutUnavailableError(r.message || 'Your order could not be placed.');
+  // AKT-CHECKOUT4XX (F-1): transport/parse failures already threw CheckoutUnavailableError inside `call`,
+  // so reaching here means the backend returned a parsed response with status:false that is NOT a
+  // duplicate/recovery signal. A well-formed 2xx body is a BUSINESS rejection (MOV, coupon, address,
+  // stock) → CheckoutRejectedError, which the BFF surfaces as a 4xx with the backend's own wording. Only a
+  // non-2xx body is a genuine upstream failure → unavailable (502).
+  if (!r.status) {
+    if (r.httpOk) throw new CheckoutRejectedError(r.message || 'Your order could not be placed.');
+    throw new CheckoutUnavailableError(r.message || undefined);
+  }
 
   // AKT-WALONLY — fully wallet-funded order (no Cashfree leg). The backend (`sendOrderByWallet`) takes
   // this branch ONLY when the settled wallet balance covers the whole order; it has ALREADY debited the

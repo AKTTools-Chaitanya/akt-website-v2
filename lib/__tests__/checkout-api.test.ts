@@ -6,7 +6,7 @@ vi.mock('../config', () => ({ config: { apiBase: 'https://test.local', readOnly:
 import { config } from '../config';
 import {
   viewCheckout, applyCoupon, removeCoupon, submitCheckout, paymentStatus, pickOrderStatus, courierCharges,
-  isCouponExpired, shippingRateParam, toPaise, CheckoutUnavailableError, dropTransaction,
+  isCouponExpired, shippingRateParam, toPaise, CheckoutUnavailableError, CheckoutRejectedError, dropTransaction,
 } from '../checkout-api';
 
 type Call = { url: string; init: RequestInit };
@@ -15,7 +15,7 @@ let calls: Call[] = [];
 function stub(body: unknown, status = 200) {
   const fn = vi.fn(async (url: string, init: RequestInit) => {
     calls.push({ url, init });
-    return { status, json: async () => body } as Response;
+    return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
   });
   vi.stubGlobal('fetch', fn);
 }
@@ -166,8 +166,15 @@ describe('submitCheckout', () => {
     expect(r.orderId).toBe('5');
   });
 
-  it('a plain status:false is a real failure', async () => {
+  it('AKT-CHECKOUT4XX: a well-formed 2xx status:false is a BUSINESS rejection, not an outage', async () => {
+    stub({ status: false, message: 'You need to purchase more item due to purchase item minimum order value is ₹699' });
+    await expect(submitCheckout('T', base)).rejects.toBeInstanceOf(CheckoutRejectedError);
     stub({ status: false, message: 'boom' });
+    await expect(submitCheckout('T', base)).rejects.toMatchObject({ name: 'CheckoutRejectedError', backendMessage: 'boom' });
+  });
+
+  it('AKT-CHECKOUT4XX: a non-2xx status:false IS a genuine upstream failure → CheckoutUnavailableError', async () => {
+    stub({ status: false, message: 'bad gateway' }, 503);
     await expect(submitCheckout('T', base)).rejects.toBeInstanceOf(CheckoutUnavailableError);
   });
 });
