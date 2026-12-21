@@ -139,7 +139,7 @@ export default function NewSupportPage() {
   );
 
   return (
-    <div className="container-x pb-8 pt-4 sm:pt-8">
+    <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
       <SetMobileTitle title="Get support" />
       <div className="hidden sm:block">
         {Breadcrumb}

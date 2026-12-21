@@ -25,7 +25,7 @@ const D = {
 
 export default function SupportLandingPage() {
   return (
-    <div className="container-x pb-8 pt-4 sm:pt-8">
+    <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
       <AccountPageHeader title="Help & Support" subtitle="Track an order or raise a support request about a product, order or payment." />
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

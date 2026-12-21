@@ -185,7 +185,7 @@ export function WalletScreen() {
   /* --------------------------------- render --------------------------------- */
   if (guest) {
     return (
-      <div className="container-x pb-8 pt-4 sm:pt-8">
+      <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
         <AccountPageHeader title="Wallet" />
         <div className="mt-6 rounded-card border border-surface-border bg-surface p-8 text-center">
           <p className="text-ink-soft">Sign in to see your wallet balance and add money.</p>
@@ -198,7 +198,7 @@ export function WalletScreen() {
   const busy = phase.kind === 'working' || phase.kind === 'verifying';
 
   return (
-    <div className="container-x pb-8 pt-4 sm:pt-8">
+    <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
       <AccountPageHeader title="Wallet" />
 
       {/* Balance card */}
@@ -283,11 +283,17 @@ export function WalletScreen() {
             )}
 
             {phase.kind === 'success' && (
-              <div>
-                <p className="text-sm font-semibold text-success">
-                  {phase.amount > 0 ? `${formatINR(phase.amount)} added to your wallet.` : 'Your wallet has been topped up.'}
-                </p>
-                <button onClick={resetTopup} className="mt-3 rounded-xl border border-surface-border px-4 py-2.5 text-sm font-semibold text-ink hover:border-ink">Done</button>
+              /* New App parity (WalletScreen topup-success): a prominent confirmation CARD — green
+                 check + the amount added + "balance updated" — not a faint one-liner. */
+              <div className="flex items-start gap-3 rounded-xl border border-success/30 bg-success/5 p-4" data-testid="topup-success">
+                <svg className="mt-0.5 h-6 w-6 shrink-0 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></svg>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-success">
+                    {phase.amount > 0 ? `${formatINR(phase.amount)} added to your wallet` : 'Your wallet has been topped up'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink-muted">Your available balance above has been updated.</p>
+                  <button onClick={resetTopup} className="mt-3 rounded-xl border border-surface-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink hover:border-ink">Done</button>
+                </div>
               </div>
             )}
 
