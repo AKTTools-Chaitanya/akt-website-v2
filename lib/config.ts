@@ -48,6 +48,17 @@ export const config = {
    * `NEXT_PUBLIC_CASHFREE_MODE=production` explicitly; any other/unset value stays `sandbox`.
    */
   cashfreeMode: (process.env.NEXT_PUBLIC_CASHFREE_MODE === 'production' ? 'production' : 'sandbox') as 'production' | 'sandbox',
+  /**
+   * AKT-MOVNET (F-1) — the minimum order value, in RUPEES, compared on the NET (post-coupon, GST-inclusive,
+   * shipping-EXCLUDED) total. This mirrors the live authority `akt_global_tbl.mov` (id=1), which react-api
+   * `submitcheckout` enforces against `grand_total` — the rule actually running in production. The shared
+   * backend emits no `mov` field on its cart / view-checkout responses, so V2 computes MOV from the amounts
+   * it already has against this value, keeping the cart indicator, coupon eligibility and the pre-place
+   * guard on the SAME rule the backend will apply at submit. Override via `MIN_ORDER_VALUE_INR`, and KEEP IT
+   * IN SYNC with the backend; when the backend starts sending `mov`/`mov_satisfied`/`mov_shortfall`, those
+   * authoritative fields are preferred and this fallback is superseded automatically. 0 disables the gate.
+   */
+  minOrderValueInr: Number.isFinite(Number(process.env.MIN_ORDER_VALUE_INR)) ? Number(process.env.MIN_ORDER_VALUE_INR) : 699,
 };
 
 /** Organization/brand identity — powers Organization + LocalBusiness schema, OG, footer. */

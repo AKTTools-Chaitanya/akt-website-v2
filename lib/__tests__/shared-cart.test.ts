@@ -81,6 +81,26 @@ describe('sharedCart.get — mapping', () => {
   });
 });
 
+describe('sharedCart.get — AKT-MOVNET (F-1): cart indicator on the NET total, same rule as checkout', () => {
+  // The cart reads the SAME net grand total + SAME ₹699 threshold the checkout summary and pre-place
+  // guard use (config.minOrderValueInr), so the cart can never say "minimum met" while the final step
+  // rejects — the F-1 consistency requirement, cart side.
+  it('a ₹796 net cart (no coupon) meets the ₹699 minimum', async () => {
+    fetchMock.mockResolvedValueOnce(okCart({ ...CART, cart_sub_total: 796, cart_grand_total: 796, cart_taxable: 796 }));
+    expect((await sharedCart.get('dev1')).mov).toEqual({ required_paise: 69900, met: true, shortfall_paise: 0 });
+  });
+
+  it('a ₹100 coupon dropping the net to ₹696 falls BELOW the ₹699 minimum (shortfall ₹3)', async () => {
+    fetchMock.mockResolvedValueOnce(okCart({ ...CART, cart_sub_total: 696, cart_grand_total: 696, cart_taxable: 696, coupon_name: 'SAVE100', coupon_amount: 100 }));
+    expect((await sharedCart.get('dev1')).mov).toEqual({ required_paise: 69900, met: false, shortfall_paise: 300 });
+  });
+
+  it('prefers the backend mov fields when present (app_cart_meta on)', async () => {
+    fetchMock.mockResolvedValueOnce(okCart({ ...CART, cart_grand_total: 696, mov: 800, mov_met: false, mov_shortfall: 104 }));
+    expect((await sharedCart.get('dev1')).mov).toEqual({ required_paise: 80000, met: false, shortfall_paise: 10400 });
+  });
+});
+
 describe('sharedCart.add', () => {
   it('calls api-add-to-cart then re-reads the authoritative cart', async () => {
     fetchMock

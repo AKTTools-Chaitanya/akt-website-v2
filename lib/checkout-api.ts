@@ -171,11 +171,18 @@ export async function viewCheckout(token: string, deviceId: string): Promise<Che
   const basis = Math.round(taxable + gst);
   const subTotal = num(d.cart_sub_total); // already coupon-netted (= round(grand_total)) per New-App note
   const movDefined = d.mov !== undefined && d.mov !== null;
+  // AKT-MOVNET (F-1): the backend sends no `mov` fields today, so compute the minimum-order gate from the
+  // NET total it DOES return — `cart_grand_total` = goods + GST − coupon, shipping EXCLUDED — against the
+  // mirrored threshold (config.minOrderValueInr = akt_global_tbl.mov). This is the SAME net rule react-api
+  // enforces at submit, so the checkout summary can block Pay and name "below minimum" BEFORE Place Order
+  // instead of the order dying at submit. When the backend DOES send `mov`, those fields win (below).
+  const grandTotal = num(d.cart_grand_total);
+  const movThreshold = config.minOrderValueInr;
   const rawOos = Array.isArray(d.out_of_stock_items) ? (d.out_of_stock_items as Record<string, unknown>[]) : [];
   const unavailable = rawOos.map(toUnavailable).filter((u) => u.pid);
   return {
     itemsTotal: subTotal + (coupon?.amount ?? 0),
-    grandTotal: num(d.cart_grand_total),
+    grandTotal,
     discount: num(d.cart_discount),
     gst,
     taxable,
@@ -185,7 +192,11 @@ export async function viewCheckout(token: string, deviceId: string): Promise<Che
     coupon,
     couponDropped,
     droppedCoupon,
-    minimumOrder: movDefined ? { value: num(d.mov), met: d.mov_satisfied !== false, shortfall: num(d.mov_shortfall) } : null,
+    minimumOrder: movDefined
+      ? { value: num(d.mov), met: d.mov_satisfied !== false, shortfall: num(d.mov_shortfall) }
+      : movThreshold > 0
+        ? { value: movThreshold, met: grandTotal >= movThreshold, shortfall: Math.max(0, movThreshold - grandTotal) }
+        : null,
     unavailable,
   };
 }

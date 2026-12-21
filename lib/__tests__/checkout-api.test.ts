@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mutable mocked config so the read-only guard can be toggled per test.
-vi.mock('../config', () => ({ config: { apiBase: 'https://test.local', readOnly: false, authCookieSecret: 'test-secret', cookieSecure: false } }));
+vi.mock('../config', () => ({ config: { apiBase: 'https://test.local', readOnly: false, authCookieSecret: 'test-secret', cookieSecure: false, minOrderValueInr: 699 } }));
 
 import { config } from '../config';
 import {
@@ -65,6 +65,36 @@ describe('viewCheckout', () => {
     const t = await viewCheckout('T', 'd');
     expect(t.grandTotal).toBe(0);
     expect(t.coupon).toBeNull();
+  });
+});
+
+describe('viewCheckout — AKT-MOVNET (F-1): minimum order on the NET grand total (the four regression cases)', () => {
+  // (1) ₹796 order WITHOUT a coupon → net ₹796 ≥ ₹699 → met.
+  it('(1) ₹796 net, no coupon → minimum met', async () => {
+    stub({ status: true, data: { cart_sub_total: 796, cart_grand_total: 796, cart_taxable: 796 } });
+    expect((await viewCheckout('T', 'd')).minimumOrder).toEqual({ value: 699, met: true, shortfall: 0 });
+  });
+
+  // (2) ₹796 order WITH a ₹100 coupon → net ₹696 < ₹699 → NOT met, shortfall ₹3. This is the exact
+  // case that used to pass the cart/coupon UI yet die at submit.
+  it('(2) ₹796 with a ₹100 coupon → net ₹696 is BELOW the ₹699 minimum (shortfall ₹3)', async () => {
+    stub({ status: true, data: { cart_sub_total: 696, cart_grand_total: 696, cart_taxable: 696, coupon_name: 'SAVE100', coupon_amount: 100, used_coupon_id: '42' } });
+    expect((await viewCheckout('T', 'd')).minimumOrder).toEqual({ value: 699, met: false, shortfall: 3 });
+  });
+
+  // (3) a plain order below the minimum.
+  it('(3) a ₹500 order is below the minimum → not met, shortfall ₹199', async () => {
+    stub({ status: true, data: { cart_grand_total: 500 } });
+    expect((await viewCheckout('T', 'd')).minimumOrder).toEqual({ value: 699, met: false, shortfall: 199 });
+  });
+
+  // (4) coupon eligibility vs final-checkout consistency: the SAME net rule the cart applies (see
+  // shared-cart.test.ts) is what the checkout summary + pre-place guard read here — one basis, one
+  // threshold, so the cart can never say "met" while the final step rejects. The authoritative backend
+  // `mov` fields, when present, win over this mirrored fallback.
+  it('(4) prefers the backend mov fields when present (future app_checkout_mov_fields) — no double rule', async () => {
+    stub({ status: true, data: { cart_grand_total: 696, mov: 800, mov_satisfied: false, mov_shortfall: 104 } });
+    expect((await viewCheckout('T', 'd')).minimumOrder).toEqual({ value: 800, met: false, shortfall: 104 });
   });
 });
 

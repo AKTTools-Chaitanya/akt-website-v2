@@ -200,12 +200,19 @@ function toSummary(data: Record<string, unknown>): CartSummary {
   const server_savings_paise = paise(data.saving_price);
   const savings_paise = server_savings_paise > 0 ? server_savings_paise : Math.max(0, mrp_paise - grand_paise);
 
-  // MOV only arrives with the backend flag app_cart_meta. Absent → permissive (do NOT block the
-  // cart); the real minimum is enforced server-side at submit-checkout (a later phase).
+  // AKT-MOVNET (F-1): the backend sends no `mov`/`app_cart_meta` field, so compute the minimum-order
+  // indicator from the NET basket it DOES return — `cart_grand_total` (goods + GST − coupon, shipping
+  // excluded) — against the mirrored threshold (config.minOrderValueInr = akt_global_tbl.mov). This is the
+  // SAME net rule react-api enforces at submit, so the cart reflects "below minimum" the moment a coupon
+  // drops the net under it, instead of the cart saying "met" and only the final submit rejecting. When the
+  // backend DOES send `mov`, those authoritative fields win; a 0 threshold keeps the old permissive EMPTY.
+  const movThreshold_paise = paise(config.minOrderValueInr);
   const mov =
     data.mov != null
       ? { required_paise: paise(data.mov), met: data.mov_met === true || data.mov_met === 1, shortfall_paise: paise(data.mov_shortfall) }
-      : EMPTY.mov;
+      : movThreshold_paise > 0
+        ? { required_paise: movThreshold_paise, met: grand_paise >= movThreshold_paise, shortfall_paise: Math.max(0, movThreshold_paise - grand_paise) }
+        : EMPTY.mov;
 
   return {
     items,
