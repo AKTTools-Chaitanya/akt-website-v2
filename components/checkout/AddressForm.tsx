@@ -30,20 +30,29 @@ const EMPTY: FormState = { pincode: '', city: '', name: '', address1: '', addres
 type Pin = { status: 'idle' | 'checking' | 'ok' | 'bad'; state: string; cityLocked: boolean };
 
 export function AddressForm({
-  step, onStepChange, onSaved, onCancel,
+  step, onStepChange, onSaved, onCancel, existing,
 }: {
   /** 1 = pincode, 2 = details. Owned by the host so the sheet header's Back is step-aware. */
   step: 1 | 2;
   onStepChange: (s: 1 | 2) => void;
   onSaved: (addresses: Address[]) => void;
   onCancel: () => void;
+  /** Edit mode (address book): PATCH instead of POST, fields prefilled, pincode already resolved. The
+   *  host opens this straight on step 2 (an existing address needs no "where should we deliver?" step). */
+  existing?: Address;
 }) {
-  const [form, setForm] = useState<FormState>(EMPTY);
+  const [form, setForm] = useState<FormState>(existing
+    ? { pincode: existing.pincode, city: existing.city, name: existing.name, address1: existing.address1, address2: existing.address2 ?? '', kind: existing.kind || 'Home', is_default: existing.is_default }
+    : EMPTY);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<'name' | 'line1' | 'line2' | 'city', boolean>>>({});
-  const [pin, setPin] = useState<Pin>({ status: 'idle', state: '', cityLocked: false });
+  // An existing address was resolved once already; treat its pincode as resolved so the form is saveable
+  // immediately (and the city it was saved with stays editable — the lookup is not re-run on mount).
+  const [pin, setPin] = useState<Pin>(existing
+    ? { status: existing.state ? 'ok' : 'idle', state: existing.state ?? '', cityLocked: false }
+    : { status: 'idle', state: '', cityLocked: false });
   const pinRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinFocused = useRef(false);
@@ -143,8 +152,10 @@ export function AddressForm({
     }
     setBusy(true);
     const body = { name: form.name, address1: form.address1, address2: form.address2, city: form.city, pincode: form.pincode, is_default: form.is_default, kind: form.kind };
+    const url = existing ? `/api/addresses/${existing.id}` : '/api/addresses';
+    const method = existing ? 'PATCH' : 'POST';
     try {
-      const r = await fetch('/api/addresses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json();
       setBusy(false);
       if (!r.ok || !j.ok) { setErr(j.message || 'Could not save the address.'); return; }
