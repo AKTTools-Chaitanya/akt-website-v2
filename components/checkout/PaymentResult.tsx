@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { PurchaseTracker } from '@/components/PurchaseTracker';
 import type { AnalyticsItem, EcommerceExtras } from '@/lib/gtm';
@@ -52,23 +53,74 @@ export function PaymentBusyScreen({ label }: { label: string }) {
 
 /** PAID — the only screen that claims success, and the only one that mounts PurchaseTracker. */
 export function PaidScreen({ ctx, confirmedPaid }: { ctx: PaymentCtx; confirmedPaid?: boolean }) {
+  const orderHref = `/account/orders/${encodeURIComponent(ctx.orderId)}`;
   return (
     <Shell>
       {/* GA4 purchase — PurchaseTracker re-reads the ownership-gated status and fires only on PAID, deduped.
           confirmedPaid: a wallet-only/already-paid order the backend confirmed at placement (no Cashfree
           order to re-read) — fire on that backend signal; dedup still prevents any double-count. */}
       <PurchaseTracker orderId={ctx.orderId} items={ctx.items} extras={ctx.extras} confirmedPaid={confirmedPaid} />
-      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-brand/[0.08] text-brand">
+
+      {/* New-App parity (StatusScreen success). A GREEN success mark — the New App keeps the brand red
+          for the primary action, never for the confirmation itself. */}
+      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-success-soft text-success">
         <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l4 4L19 7" /></svg>
       </div>
-      <h1 className="text-xl font-semibold text-ink">Payment successful</h1>
-      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span> · {inr(ctx.amount)} paid</p>
-      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-[13px] text-ink-soft">
-        <p className="font-medium text-ink">What’s next</p>
-        <p className="mt-1">Your payment is confirmed and your order is being processed. You’ll receive an order confirmation shortly; track it anytime from My account.</p>
+      <h1 className="text-[26px] font-black leading-tight tracking-tight text-ink">Order placed successfully!</h1>
+      <p className="mt-1.5 text-sm text-ink-muted">Thank you for shopping with AKT Tools.</p>
+
+      {/* Order card — order number (tap to copy) + amount paid with a shield, matching the New App. */}
+      <div className="mt-6 w-full divide-y divide-surface-border overflow-hidden rounded-2xl border border-surface-border bg-white">
+        <OrderNumberRow orderId={ctx.orderId} />
+        <div className="flex items-center gap-3 px-4 py-3 text-left">
+          <svg className="h-[18px] w-[18px] shrink-0 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V6l7-3Z" /><path d="M9 12l2 2 4-4" /></svg>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-ink-muted">Amount paid</p>
+            <p className="mt-0.5 text-[15px] font-black tabular-nums text-ink">{inr(ctx.amount)}</p>
+          </div>
+        </div>
       </div>
-      <Actions secondaryHref="/account" secondaryLabel="My account" primaryHref="/categories" primaryLabel="Keep shopping" />
+
+      {/* Actions — View order (primary), then Download invoice + Continue shopping, like the New App.
+          Both secondary links point at real paid-order routes; the invoice page itself redirects any
+          non-PAID order away, so it is only ever offered where an invoice exists. */}
+      <div className="mt-6 flex w-full flex-col items-center">
+        <Link href={orderHref} className="w-full rounded-xl bg-brand py-3 text-center text-sm font-semibold text-white active:scale-[0.98]">View order</Link>
+        <Link href={`${orderHref}/invoice`} className="mt-3 py-1.5 text-sm font-semibold text-brand active:opacity-70">Download invoice</Link>
+        <Link href="/" className="mt-1 py-1.5 text-sm font-semibold text-brand active:opacity-70">Continue shopping</Link>
+      </div>
     </Shell>
+  );
+}
+
+/** Order-number row with copy-to-clipboard (New App CopyRow parity). The number stays selectable text
+ *  so it is recoverable even where the Clipboard API is unavailable. */
+function OrderNumberRow({ orderId }: { orderId: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(orderId); } catch { /* clipboard blocked — the number is still selectable */ }
+    setCopied(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1600);
+  };
+  return (
+    <button type="button" onClick={copy} aria-label={`Copy order number ${orderId}`} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-alt">
+      <svg className="h-[18px] w-[18px] shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 7h8M8 11h8M8 15h5" /><path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-2-2-3 2V4a1 1 0 0 1 1-1Z" /></svg>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-ink-muted">Order number</p>
+        <p className="mt-0.5 truncate text-[13px] font-bold text-ink" style={{ userSelect: 'text' }}>{orderId}</p>
+      </div>
+      {copied ? (
+        <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-success">
+          <svg className="h-[15px] w-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-5" /></svg>
+          Copied
+        </span>
+      ) : (
+        <svg className="h-[18px] w-[18px] shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
+      )}
+    </button>
   );
 }
 
