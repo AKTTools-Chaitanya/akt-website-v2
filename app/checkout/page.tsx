@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
-import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing } from '@/lib/checkout-gate';
+import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, payGateView } from '@/lib/checkout-gate';
 import { effectiveDefaultId } from '@/lib/address-validation';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
@@ -675,27 +675,29 @@ export default function CheckoutPage() {
         // transiently while the summary refetched after the toggle flipped on, wrongly telling the customer
         // their wallet could not be used. combined_enabled is a derived display label, never a payment gate.
         : `${inr((w?.available_paise ?? 0) / 100)} available`;
-  const canPay = !!summary?.ready && !placing && deliveryChosen;
-  // The pay affordance names the one missing step, the way the New App's pay button reads
-  // "Select delivery option" until a courier is chosen.
-  const needsDelivery = !!summary?.ready && !deliveryChosen;
-  const blockerNote = needsDelivery ? 'Select a delivery option' : summary && !summary.ready ? (REASON[summary.reasons[0]] ?? '') : '';
-  // The pay-card reason bullets. When items are unavailable we name them in a dedicated banner (with a
-  // path to remove each), so the generic "Some items are no longer available — review your cart" bullet
-  // would just be a vaguer duplicate — drop it here and let the banner carry that reason.
-  const payReasons = summary && !summary.ready
-    ? summary.reasons.filter((r) => !(r === 'out_of_stock' && summary.unavailable.length > 0))
-    : [];
-  // New App parity: an outstanding same-basket order resumes rather than places anew, so the button
-  // reads "Continue payment" (the backend answers the re-used ref with the existing order + session).
-  const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : (w?.outstanding ? 'Continue payment' : 'Place order');
-  // AKT-CKDELIVCTA: "Select delivery option" is enabled and OPENS the list — choosing a courier spends
-  // no money, places no order and cannot fail, so the control never refuses the tap. Gated on there
-  // being options to open (needsDelivery already implies deliveryOptions.length > 0). Once a courier is
-  // chosen the button is the Place-order button again; `placeOrder` and its idempotency key are untouched.
+  // AKT-CKGATE: the pay-button gating lives in lib/checkout-gate.ts (payGateView) so every permutation —
+  // every server reason, the needs-a-courier case, placing, and the resumed-order "Continue payment" — is
+  // unit-tested without a DOM. The route only maps the returned reason CODES to copy (REASON) and wires
+  // the button. New App parity: name the one missing step (a courier) when that is all, else list reasons.
+  const payGate = payGateView({
+    ready: !!summary?.ready,
+    hasSummary: !!summary,
+    reasons: summary?.reasons ?? [],
+    unavailableCount: summary?.unavailable.length ?? 0,
+    placing,
+    deliveryChosen,
+    walletOutstanding: !!w?.outstanding,
+  });
+  const needsDelivery = payGate.needsDelivery;
+  const blockerNote = payGate.blockerDelivery ? 'Select a delivery option' : payGate.blockerReason ? (REASON[payGate.blockerReason] ?? '') : '';
+  const payReasons = payGate.reasons;
+  const payPrimary = payGate.primary;
+  // "Select delivery option" is enabled and OPENS the list — choosing a courier spends no money, places
+  // no order and cannot fail, so the control never refuses the tap. Once a courier is chosen the button is
+  // the Place-order button again; `placeOrder` and its idempotency key are untouched.
   const chosenShip = deliveryOptions.find((o) => o.id === shippingMethod) ?? null;
   const payAction = needsDelivery ? () => setDeliverySheetOpen(true) : placeOrder;
-  const payDisabled = placing ? true : needsDelivery ? false : !canPay;
+  const payDisabled = payGate.disabled;
 
   // The wallet toggle + secure note that sit above the Pay button in both the mobile fixed bar and
   // the desktop inline pay card (New App AKT-WALLETBAR: the last money decision, beside the amount).

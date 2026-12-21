@@ -38,6 +38,77 @@ export function checkoutGateView(args: {
 }
 
 /* --------------------------------------------------------------------------------------------------
+ * Pay-button gating (AKT-CKGATE — what the Pay affordance shows and whether it is live).
+ *
+ * Extracted from the 1200-line checkout route so every permutation of "can this cart pay, and if not
+ * why" is unit-tested without a DOM. Mirrors the New App's ReviewScreen: the pay button names the ONE
+ * missing step (a courier) when that is all that stands in the way, and otherwise lists the server's
+ * own block reasons. The server summary stays the sole authority — this maps its `ready`/`reasons` into
+ * the button's label, enabled state and the reason lines; it never decides payability itself.
+ * ------------------------------------------------------------------------------------------------ */
+
+export interface PayGate {
+  /** the cart is server-ready, a courier is chosen, and nothing is placing → the order can be placed. */
+  canPay: boolean;
+  /** server-ready but no courier chosen yet → the button opens the delivery list (never refuses the tap). */
+  needsDelivery: boolean;
+  /** the Pay button's `disabled`. `needsDelivery` is intentionally ENABLED (choosing a courier is free). */
+  disabled: boolean;
+  /** the Pay button label. */
+  primary: 'Placing…' | 'Select delivery option' | 'Continue payment' | 'Place order';
+  /** reason CODES for the pay-card bullets; `out_of_stock` is dropped when a dedicated unavailable banner
+   *  already names those lines, so the bullet is not a vaguer duplicate. The route maps codes → copy. */
+  reasons: string[];
+  /** true when the single-line blocker is "select a delivery option" (takes precedence over a reason). */
+  blockerDelivery: boolean;
+  /** the reason CODE for the single-line blocker when the cart is not ready and a courier IS chosen; else
+   *  null. Taken from the RAW first reason (not the filtered `reasons`), matching the route's prior copy. */
+  blockerReason: string | null;
+}
+
+/**
+ * `ready`/`hasSummary`/`reasons`/`unavailableCount` come straight from the server CheckoutSummary (null
+ * summary → ready:false, hasSummary:false). `placing` is the in-flight place, `deliveryChosen` is true
+ * when a courier is picked OR there are no options, `walletOutstanding` is a committed/held wallet
+ * allocation on a resumed same-basket order (→ "Continue payment"). needsDelivery and a not-ready
+ * blocker are mutually exclusive (needsDelivery requires ready).
+ */
+export function payGateView(args: {
+  ready: boolean;
+  hasSummary: boolean;
+  reasons: readonly string[];
+  unavailableCount: number;
+  placing: boolean;
+  deliveryChosen: boolean;
+  walletOutstanding: boolean;
+}): PayGate {
+  const { ready, hasSummary, reasons, unavailableCount, placing, deliveryChosen, walletOutstanding } = args;
+  const canPay = ready && !placing && deliveryChosen;
+  const needsDelivery = ready && !deliveryChosen;
+  const notReady = hasSummary && !ready;
+  const bullets = notReady
+    ? reasons.filter((r) => !(r === 'out_of_stock' && unavailableCount > 0))
+    : [];
+  const primary: PayGate['primary'] = placing
+    ? 'Placing…'
+    : needsDelivery
+      ? 'Select delivery option'
+      : walletOutstanding
+        ? 'Continue payment'
+        : 'Place order';
+  const disabled = placing ? true : needsDelivery ? false : !canPay;
+  return {
+    canPay,
+    needsDelivery,
+    disabled,
+    primary,
+    reasons: bullets,
+    blockerDelivery: needsDelivery,
+    blockerReason: !needsDelivery && notReady ? (reasons[0] ?? null) : null,
+  };
+}
+
+/* --------------------------------------------------------------------------------------------------
  * Checkout price-panel display (AKT-V2-P1-05 — delivery-charge parity with the New App).
  * ------------------------------------------------------------------------------------------------ */
 
