@@ -42,6 +42,7 @@ export function AddressForm({
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
+  const [touched, setTouched] = useState<Partial<Record<'name' | 'line1' | 'line2' | 'city', boolean>>>({});
   const [pin, setPin] = useState<Pin>({ status: 'idle', state: '', cityLocked: false });
   const pinRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -72,6 +73,22 @@ export function AddressForm({
     return () => vv.removeEventListener('resize', onResize);
   }, [step, revealTail]);
 
+  // Step 2: when a field is focused, bring it to the middle of the visible scroll area, so moving from one
+  // field to the next never leaves the new field under the keyboard (the New App's revealLine1 on focus).
+  // Deferred past the keyboard animation the same way revealTail is, so it scrolls against the real height.
+  const revealField = useCallback((el: HTMLElement) => {
+    const run = () => el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    requestAnimationFrame(() => requestAnimationFrame(run));
+    window.setTimeout(run, 300);
+  }, []);
+  const touch = (k: 'name' | 'line1' | 'line2' | 'city') => () => setTouched((t) => ({ ...t, [k]: true }));
+
+  // Step 1: the moment the pincode resolves, scroll the result card into view — the New App fires revealTail
+  // from the card's onLayout, so the customer sees WHICH place the pincode mapped to without scrolling.
+  useEffect(() => {
+    if (step === 1 && pin.status === 'ok') revealTail();
+  }, [step, pin.status, revealTail]);
+
   const checkPincode = useCallback(async (pincode: string) => {
     if (!/^\d{6}$/.test(pincode)) { setPin({ status: 'idle', state: '', cityLocked: false }); return; }
     setPin((p) => ({ ...p, status: 'checking' }));
@@ -91,6 +108,19 @@ export function AddressForm({
   const errors = addressErrors(fields);
   const resolved = pin.status === 'ok';
   const canSave = isAddressReady(fields, resolved);
+  // Why the disabled Save button is disabled — named, so the customer knows what is still missing instead
+  // of pressing a dead button. Mirrors the New App's StickyCta hint ("Add your name and the house / shop…").
+  const saveHint = !resolved
+    ? 'Enter a deliverable pincode first.'
+    : errors.name
+      ? 'Add the full name to continue.'
+      : errors.line1
+        ? 'Add the flat / house / building number.'
+        : errors.city
+          ? 'Add the city to continue.'
+          : errors.line2
+            ? 'Fix the area / landmark, or leave it empty.'
+            : 'Add your name and the house / shop number.';
 
   // Step 1 → step 2. Blur the pincode first so the keyboard drops as we advance (New-App Keyboard.dismiss).
   const goToDetails = useCallback(() => {
@@ -192,14 +222,22 @@ export function AddressForm({
           <div className="space-y-4">
             <PlaceCard city={form.city} state={pin.state} pincode={form.pincode} onEdit={() => onStepChange(1)} />
 
-            {/* If the pincode did not supply a city, it must be typed here (otherwise it is in the card). */}
-            {resolved && !pin.cityLocked && (
-              <Field label="City" name="address-level2" autoComplete="address-level2" value={form.city} onChange={(v) => setForm({ ...form, city: v })} error={showErrors ? errors.city : null} />
-            )}
+            <Field label="Full name" required name="name" autoComplete="name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} onFocus={(e) => revealField(e.currentTarget)} onBlur={touch('name')} error={(touched.name || showErrors) ? errors.name : null} />
+            <Field label="Flat / House / Building no." required name="address-line1" autoComplete="address-line1" value={form.address1} onChange={(v) => setForm({ ...form, address1: v })} onFocus={(e) => revealField(e.currentTarget)} onBlur={touch('line1')} error={(touched.line1 || showErrors) ? errors.line1 : null} />
+            <Field label="Area, street, landmark (optional)" name="address-line2" autoComplete="address-line2" value={form.address2} onChange={(v) => setForm({ ...form, address2: v })} onFocus={(e) => revealField(e.currentTarget)} onBlur={touch('line2')} error={(touched.line2 || showErrors) ? errors.line2 : null} />
 
-            <Field label="Full name" name="name" autoComplete="name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} error={showErrors ? errors.name : null} />
-            <Field label="Flat / House / Building no." name="address-line1" autoComplete="address-line1" value={form.address1} onChange={(v) => setForm({ ...form, address1: v })} error={showErrors ? errors.line1 : null} />
-            <Field label="Area, street, landmark (optional)" name="address-line2" autoComplete="address-line2" value={form.address2} onChange={(v) => setForm({ ...form, address2: v })} error={showErrors ? errors.line2 : null} />
+            {/* Pincode, city and state are one answer from one pincode lookup, so they sit together and are
+                read-only — changing the pincode means going Back to step one, which re-resolves all three.
+                City stays editable only when the lookup could not supply one (older / unknown pincodes). */}
+            <div className="grid grid-cols-[0.8fr_1.25fr_1.1fr] gap-2">
+              <LockedField label="Pincode" value={form.pincode} />
+              {pin.cityLocked ? (
+                <LockedField label="City" value={form.city} />
+              ) : (
+                <Field label="City" required name="address-level2" autoComplete="address-level2" value={form.city} onChange={(v) => setForm({ ...form, city: v })} onFocus={(e) => revealField(e.currentTarget)} onBlur={touch('city')} error={(touched.city || showErrors) ? errors.city : null} />
+              )}
+              <LockedField label="State" value={pin.state} />
+            </div>
 
             <div>
               <span className="mb-1.5 block text-[12px] font-medium text-ink-muted">Save address as</span>
@@ -231,11 +269,15 @@ export function AddressForm({
           would see nothing and press Save again (New-App StickyCta rule). */}
       {step === 2 && (
         <footer className="shrink-0 border-t border-surface-border p-4">
-          {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
+          {err ? (
+            <p className="mb-2 text-[13px] text-danger">{err}</p>
+          ) : !canSave ? (
+            <p className="mb-2 text-[12px] text-ink-muted">{saveHint}</p>
+          ) : null}
           <button
             type="submit"
-            disabled={busy}
-            className="w-full rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+            disabled={busy || !canSave}
+            className="w-full rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? 'Saving…' : 'Save address'}
           </button>
@@ -264,6 +306,30 @@ function PlaceCard({ city, state, pincode, onEdit }: { city: string; state: stri
   );
 }
 
+/** A resolved, read-only location value (pincode / city / state): visibly non-editable, with a confirm
+ *  tick. The three sit in one row — one lookup supplied them all, so they are changed together via Back. */
+function LockedField({ label, value }: { label: string; value: string }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[12px] font-medium text-ink-muted">{label}</span>
+      <div className="relative">
+        <input
+          readOnly
+          tabIndex={-1}
+          aria-readonly="true"
+          value={value}
+          className="w-full rounded-lg border border-surface-border bg-surface-strong/40 px-3 py-2.5 pr-8 text-sm text-ink-soft outline-none"
+        />
+        {value ? (
+          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-success" aria-hidden>
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M8.5 12.5l2.5 2.5 4.5-5" /></svg>
+          </span>
+        ) : null}
+      </div>
+    </label>
+  );
+}
+
 function Field({
   label, value, onChange, inputMode, readOnly, error, hint, inputRef, name, autoComplete, autoFocus,
   placeholder, required, onFocus, onBlur,
@@ -271,7 +337,7 @@ function Field({
   label: string; value: string; onChange: (v: string) => void;
   inputMode?: 'numeric' | 'text'; readOnly?: boolean; error?: string | null; hint?: string;
   inputRef?: React.RefObject<HTMLInputElement>; name?: string; autoComplete?: string; autoFocus?: boolean;
-  placeholder?: string; required?: boolean; onFocus?: () => void; onBlur?: () => void;
+  placeholder?: string; required?: boolean; onFocus?: (e: React.FocusEvent<HTMLInputElement>) => void; onBlur?: () => void;
 }) {
   return (
     <label className="block">

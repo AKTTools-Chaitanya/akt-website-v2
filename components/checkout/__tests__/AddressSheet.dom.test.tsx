@@ -75,8 +75,8 @@ describe('AddressSheet — inline add (never leaves checkout)', () => {
     await waitFor(() => expect(screen.getByText(/Bengaluru, Karnataka/)).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: /^Continue$/ }));
     // STEP 2 (details) — the resolved place carries forward; complete name + house and save.
-    await userEvent.type(screen.getByLabelText('Full name'), 'Rahul Verma');
-    await userEvent.type(screen.getByLabelText('Flat / House / Building no.'), 'B-12, Orchard');
+    await userEvent.type(screen.getByLabelText(/full name/i), 'Rahul Verma');
+    await userEvent.type(screen.getByLabelText(/flat \/ house \/ building no\./i), 'B-12, Orchard');
     await userEvent.click(screen.getByRole('button', { name: /Save address/ }));
 
     await waitFor(() => expect(onAdded).toHaveBeenCalledWith(NEXT));
