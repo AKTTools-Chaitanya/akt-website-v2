@@ -4,6 +4,7 @@ import { useCart, type CartItem } from '@/lib/cart';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem } from '@/lib/analytics';
 import { formatINR } from '@/lib/price';
+import { packStepper } from '@/lib/pack-stepper';
 
 /**
  * PDP mobile sticky add bar (New-App parity). On <lg it pins the price + Add-to-cart to the bottom of
@@ -29,23 +30,21 @@ export function ProductStickyBuy({
 }) {
   const { items, add, setQty, isSoldOut } = useCart();
   const qty = items.find((i) => i.id === item.id)?.qty ?? 0;
-  const cap = pack.max ?? Number.POSITIVE_INFINITY;
-  const canBuy = available && !priceUnavailable;
-  const soldOut = (!available || isSoldOut(item.id)) && qty === 0;
+  // AKT-PACKSTEP: the MOQ add/stepper decisions (cap, below-min removal, sold-out vs no-price control)
+  // are a tested pure function in lib/pack-stepper.ts; this component only renders + tracks.
+  const step = packStepper({ pack, qty, available, priceUnavailable, soldOutRefusal: isSoldOut(item.id) });
 
   const unit = (q: number) => itemFromCartItem({ id: item.id, name: item.name, price: item.price, qty: q });
   const onAdd = () => { add(item, pack.min); track.addToCart(unit(pack.min)); };
   const inc = () => {
-    const next = Math.min(cap, qty + pack.jump);
-    if (next > qty) { setQty(item.id, next); track.addToCart(unit(next - qty)); }
+    if (step.incTo > qty) { setQty(item.id, step.incTo); track.addToCart(unit(step.incTo - qty)); }
   };
   const dec = () => {
-    const next = qty - pack.jump;
-    if (next < pack.min) { track.removeFromCart(unit(qty)); setQty(item.id, 0); } // below MOQ → remove the line
-    else { setQty(item.id, next); track.removeFromCart(unit(pack.jump)); }
+    if (step.dec.removes) { track.removeFromCart(unit(qty)); setQty(item.id, 0); } // below MOQ → remove the line
+    else { setQty(item.id, step.dec.to); track.removeFromCart(unit(pack.jump)); }
   };
 
-  const unitLabel = pack.min > 1 ? `Min ${pack.min}${pack.jump > 1 ? ` · ×${pack.jump}` : ''}` : 'per piece';
+  const unitLabel = step.unitLabel;
 
   return (
     <div
@@ -65,17 +64,17 @@ export function ProductStickyBuy({
           )}
         </div>
 
-        {soldOut || !canBuy ? (
+        {step.mode === 'unavailable' ? (
           <span className="rounded-xl bg-surface-alt px-6 py-3 text-[15px] font-semibold text-ink-muted">
-            {!available ? 'Out of stock' : 'Unavailable'}
+            {step.unavailableLabel}
           </span>
-        ) : qty === 0 ? (
+        ) : step.mode === 'add' ? (
           <button
             type="button"
             onClick={onAdd}
             className="h-12 min-w-[9.5rem] rounded-xl bg-brand px-6 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-700"
           >
-            {pack.min > 1 ? `Add pack of ${pack.min}` : 'Add to cart'}
+            {step.addLabel}
           </button>
         ) : (
           <div className="inline-flex h-12 items-center rounded-xl bg-brand text-white" aria-label="Quantity in cart">
@@ -83,7 +82,7 @@ export function ProductStickyBuy({
               −
             </button>
             <span className="w-10 text-center text-[15px] font-bold tabular-nums">{qty}</span>
-            <button type="button" onClick={inc} disabled={qty >= cap} aria-label="Increase quantity" className="flex h-full w-12 items-center justify-center text-xl leading-none disabled:opacity-40">
+            <button type="button" onClick={inc} disabled={step.incDisabled} aria-label="Increase quantity" className="flex h-full w-12 items-center justify-center text-xl leading-none disabled:opacity-40">
               +
             </button>
           </div>
