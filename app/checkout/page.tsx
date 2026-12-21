@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, payGateView } from '@/lib/checkout-gate';
+import { walletRowView } from '@/lib/wallet-row';
 import { effectiveDefaultId } from '@/lib/address-validation';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
@@ -640,9 +641,11 @@ export default function CheckoutPage() {
   const savingsPaise = cart?.totals.savings_paise ?? 0;
   // Pay bar amount: when the wallet covers part of the order, the customer pays the online remainder;
   // otherwise the full grand total. Every figure here is the server's (summary.wallet / totals).
-  // `walletOn` keys off the SERVER's applied amount too, so a RESUMED order whose wallet was committed
-  // (committed > 0) reads as "on" even if the live toggle is off — the money is already allocated.
-  const walletOn = useWallet || (w?.applied_paise ?? 0) > 0;
+  // AKT-WALLETROW: the wallet-row state (on / show / caption / toggle label) is a tested pure function in
+  // lib/wallet-row.ts; the route maps its caption KIND to copy. `on` keys off the SERVER's applied amount
+  // too, so a RESUMED order whose wallet was committed reads "on" even if the live toggle is off.
+  const wr = walletRowView({ wallet: w ?? null, useWalletToggle: useWallet, restoring: walletRestoring });
+  const walletOn = wr.on;
   // New App parity (AKT-V2-P1-05): the delivery charge and the headline total are computed by the pure
   // `checkoutDisplayPricing` helper — before a courier is chosen it shows no charge ("—") and a
   // shipping-excluded total, so the panel never contradicts the "Select delivery option" pay button.
@@ -661,21 +664,20 @@ export default function CheckoutPage() {
   // applied/held → "Applied to this order" (never a bare "₹0 available" while money is held); else the
   // spendable balance. The row shows whenever there is a balance, an applied/held amount, or a restore
   // in flight — otherwise it is hidden (New App: a zero balance with no allocation hides the option).
-  const walletApplied = w ? w.applied_paise / 100 : 0;
-  const walletHeld = w ? w.held_paise / 100 : 0;
-  const showWalletRow = !!w && (w.available_paise > 0 || w.applied_paise > 0 || w.held_paise > 0 || walletRestoring);
-  const walletCaption = walletRestoring
+  const walletApplied = wr.appliedPaise / 100;
+  const walletHeld = wr.heldPaise / 100;
+  const showWalletRow = wr.show;
+  // The caption KIND is decided in walletRowView; the copy lives here (AKT-V2-P1-10: just "₹X available",
+  // like the New App — V2 applies a PARTIAL wallet, so no "usable only when it covers the full order").
+  const walletCaption = wr.caption === 'restoring'
     ? 'Checking your payment — your amount is protected'
-    : walletApplied > 0
-      ? (w!.outstanding ? 'Applied to this order · safe, released if the payment doesn’t complete' : 'Applied to this order')
-      : walletHeld > 0
-        ? `${inr(walletHeld)} held for this order — safe, released if the payment doesn’t complete`
-        // AKT-V2-P1-10: just "₹X available", like the New App. The old "· usable only when it covers the
-        // full order" clause was false — V2 applies a PARTIAL wallet (min(balance, grand), summary route)
-        // exactly like the New App, so the wallet is usable below the order total. The clause only flashed
-        // transiently while the summary refetched after the toggle flipped on, wrongly telling the customer
-        // their wallet could not be used. combined_enabled is a derived display label, never a payment gate.
-        : `${inr((w?.available_paise ?? 0) / 100)} available`;
+    : wr.caption === 'applied'
+      ? 'Applied to this order'
+      : wr.caption === 'applied_outstanding'
+        ? 'Applied to this order · safe, released if the payment doesn’t complete'
+        : wr.caption === 'held'
+          ? `${inr(walletHeld)} held for this order — safe, released if the payment doesn’t complete`
+          : `${inr(wr.availablePaise / 100)} available`;
   // AKT-CKGATE: the pay-button gating lives in lib/checkout-gate.ts (payGateView) so every permutation —
   // every server reason, the needs-a-courier case, placing, and the resumed-order "Continue payment" — is
   // unit-tested without a DOM. The route only maps the returned reason CODES to copy (REASON) and wires
