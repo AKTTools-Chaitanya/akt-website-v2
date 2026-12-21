@@ -989,7 +989,7 @@ export default function CheckoutPage() {
                 <div className="text-sm font-bold text-ink">{payLabel === 'Pay online' ? 'Pay online now' : 'Total amount'}</div>
                 <div className="text-[11.5px] text-ink-muted">{!deliveryChosen ? 'Delivery charge is added once you choose a courier' : 'Confirmed by AKT before payment'}</div>
               </div>
-              <div className="text-lg font-bold tabular-nums text-ink">{inr(payOnline)}</div>
+              <div className="t-price text-ink">{inr(payOnline)}</div>
             </div>
           </section>
   );
@@ -1016,7 +1016,7 @@ export default function CheckoutPage() {
                       {it.image ? (/* eslint-disable-next-line @next/next/no-img-element */ <img src={mediaUrl('', it.image)} alt={it.name} className="h-full w-full object-contain" />) : null}
                     </div>
                     <div className="min-w-0 flex-1 text-[12.5px]"><div className="line-clamp-1 text-ink">{it.name}</div><div className="text-ink-muted">Qty {it.qty}</div></div>
-                    <div className="text-[13px] font-semibold tabular-nums text-ink">{inr((it.unit_paise * it.qty) / 100)}</div>
+                    <div className="text-[13px] font-black tabular-nums text-ink">{inr((it.unit_paise * it.qty) / 100)}</div>
                   </div>
                 ))}
               </div>
@@ -1062,7 +1062,7 @@ export default function CheckoutPage() {
             {placeErr && <p className="mb-3 text-[12px] text-danger">{placeErr}</p>}
             <div className="mb-3 flex items-center justify-between">
               <span className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">{payLabel}</span>
-              <span className="text-xl font-bold tabular-nums text-ink">{inr(payOnline)}</span>
+              <span className="t-price text-ink">{inr(payOnline)}</span>
             </div>
             <button disabled={payDisabled} onClick={payAction} className="flex w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
               {payPrimary}
@@ -1095,7 +1095,7 @@ export default function CheckoutPage() {
           <div className="text-sm font-bold text-ink">{payLabel === 'Pay online' ? 'Pay online now' : 'Total amount'}</div>
           <div className="text-[11.5px] text-ink-muted">{!deliveryChosen ? 'Delivery charge is added once you choose a courier' : 'Confirmed by AKT before payment'}</div>
         </div>
-        <div className="text-xl font-bold tabular-nums text-ink">{inr(payOnline)}</div>
+        <div className="t-price text-ink">{inr(payOnline)}</div>
       </div>
       {payExtras}
       {payReasons.length > 0 && (
@@ -1165,7 +1165,7 @@ export default function CheckoutPage() {
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="truncate text-[11px] font-medium uppercase tracking-wide text-ink-muted">{payLabel}</div>
-            <div className="text-lg font-bold leading-tight tabular-nums text-ink">{inr(payOnline)}</div>
+            <div className="t-price leading-tight text-ink">{inr(payOnline)}</div>
             {/* When an invalid coupon is what's blocking Pay, the REMOVE lives in the Coupons card far up
                 the scroll — out of reach from this fixed bar. Surface the action here so the customer can
                 clear it at the exact spot they're tapping, instead of a dead-end truncated hint. */}
