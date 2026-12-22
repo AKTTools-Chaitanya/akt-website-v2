@@ -122,14 +122,15 @@ export default function CartPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-36 pt-5 sm:pb-10 lg:max-w-7xl">
-      {/* On mobile the global top bar already shows "Your cart" — don't repeat the H1; keep the
-          piece-count line + Continue shopping. On desktop (no top bar) show the full header. */}
+      {/* On mobile the global top bar already shows "Your cart" AND the "Continue shopping" shortcut
+          (MobileTopBar, aligned on one row — New App CartScreen parity), so here we keep only the
+          piece-count line. On desktop (no top bar) show the full header: title + Continue shopping. */}
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h1 className="hidden text-lg font-semibold text-ink sm:block">Your cart</h1>
           <p className="text-[12px] text-ink-muted sm:mt-0.5">{itemCount} item{itemCount !== 1 ? 's' : ''} · {pieceCount} piece{pieceCount !== 1 ? 's' : ''}</p>
         </div>
-        <Link href="/" className="shrink-0 text-[13px] font-semibold text-brand hover:text-brand-700">Continue shopping</Link>
+        <Link href="/" className="hidden shrink-0 text-[13px] font-semibold text-brand hover:text-brand-700 sm:inline-block">Continue shopping</Link>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">

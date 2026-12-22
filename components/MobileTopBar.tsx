@@ -91,6 +91,17 @@ export function MobileTopBar() {
             </Link>
           </>
         )}
+        {/* Cart: a "Continue shopping" shortcut ON the title row, aligned with the "Your cart" title
+            (New App CartScreen header parity). This replaces the separate Continue-shopping row the
+            cart page used to draw below the title on mobile, so the cart content starts higher. */}
+        {pathname === '/cart' && (
+          <Link
+            href="/"
+            className="whitespace-nowrap rounded-full px-2.5 py-1 text-[13px] font-semibold text-brand transition hover:bg-surface-strong"
+          >
+            Continue shopping
+          </Link>
+        )}
         {/* PDP: a search icon (keeps the gallery high), mirroring the New App's Product header. Opens
             the keyboard-aware search sheet (a bare /search link would redirect to /categories). */}
         {chrome.search === 'icon' && <SearchSheet variant="icon" />}
