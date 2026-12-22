@@ -23,19 +23,38 @@ export function shouldApplySummary(args: {
   requestedAddressId: number | string | null;
   /** the address id the server echoed in the response it priced (summary.address?.id) */
   responseAddressId: number | string | null | undefined;
+  /** the shipping_method (courier id) this request asked the server to price, or null if none sent */
+  requestedShippingId?: string | null;
+  /** the courier id the server echoed in the response it priced (summary.shipping?.id) */
+  responseShippingId?: string | null | undefined;
 }): boolean {
-  const { reqId, latestReqId, requestedAddressId, responseAddressId } = args;
+  const { reqId, latestReqId, requestedAddressId, responseAddressId, requestedShippingId, responseShippingId } = args;
   // 1. Sequencing: a newer pricing request has been issued — this response is stale, drop it.
   if (reqId !== latestReqId) return false;
-  // 2. Basket-identity echo: the server echoes the address it actually priced. If it priced a different
-  //    address than we asked for, the response does not describe our current basket — refuse it, so its
-  //    committed-wallet allocation (if any) is never shown against the wrong basket. A null on either
-  //    side (no address requested yet, or a since-deleted address the server returned as null) is not a
-  //    mismatch — the server's own `no_address` reason and the live reprice cover that path.
+  // 2. Basket-identity echo (address): the server echoes the address it actually priced. If it priced a
+  //    different address than we asked for, the response does not describe our current basket — refuse it,
+  //    so its committed-wallet allocation (if any) is never shown against the wrong basket. A null on
+  //    either side (no address requested yet, or a since-deleted address the server returned as null) is
+  //    not a mismatch — the server's own `no_address` reason and the live reprice cover that path.
   if (
     requestedAddressId != null &&
     responseAddressId != null &&
     String(responseAddressId) !== String(requestedAddressId)
+  ) {
+    return false;
+  }
+  // 3. Basket-identity echo (courier) — AKT-UPIRETURN2. The outstanding order's committed-wallet match
+  //    (sameBasket) is keyed on the courier too, so a response priced for a DIFFERENT courier than the
+  //    one this request asked for does not describe our restored basket — refuse it, so a committed
+  //    allocation tied to the restored courier is never dropped by, or shown against, another courier's
+  //    pricing. A null on either side (no courier sent yet, or the server's default pick before the
+  //    customer chooses) is not a mismatch: the checkout's deterministic restore gate (`restoreReady`)
+  //    guarantees a RESUME never prices before its courier is restored, while a fresh checkout
+  //    legitimately prices the server default until the customer picks a courier.
+  if (
+    requestedShippingId != null &&
+    responseShippingId != null &&
+    String(responseShippingId) !== String(requestedShippingId)
   ) {
     return false;
   }

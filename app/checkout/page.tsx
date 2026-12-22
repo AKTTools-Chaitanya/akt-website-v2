@@ -84,6 +84,13 @@ export default function CheckoutPage() {
   // (cheapest standard); a chosen id re-prices server-side via the summary's shipping_method param.
   const [shippingMethod, setShippingMethod] = useState<string | null>(null);
   const [repricing, setRepricing] = useState(false);
+  // AKT-UPIRETURN2 — deterministic restore gate. Stays false until the on-entry restore effect has
+  // resolved the address + courier (restored from the outstanding order, or the default). `loadSummary`
+  // refuses to price while it is false, so NO incomplete-basket summary request (one missing the
+  // restored courier) is ever issued on a resume — that was the request whose response missed
+  // `sameBasket` and silently dropped the committed wallet. The server stays the sole money authority;
+  // this only sequences WHEN the first priced request is allowed to carry the full restored basket.
+  const [restoreReady, setRestoreReady] = useState(false);
   // AKT-CKDELIVCTA parity: the delivery options live in a sheet, opened BOTH from the delivery row
   // and from the "Select delivery option" pay button. One piece of state so the two can't disagree.
   const [deliverySheetOpen, setDeliverySheetOpen] = useState(false);
@@ -177,6 +184,11 @@ export default function CheckoutPage() {
       if (entry.shippingId) setShippingMethod(entry.shippingId);
       if (entry.openAddressSheet) setAddressSheetMode('delivery');
       setLoading(false);
+      // AKT-UPIRETURN2: the restored address + courier are now set in the SAME render batch as this flag,
+      // so when `loadSummary` next runs it carries the full restored basket on its FIRST priced request —
+      // `sameBasket` matches the outstanding order and its committed wallet is restored deterministically,
+      // instead of racing an earlier courier-less request that would drop it.
+      setRestoreReady(true);
     })();
   }, [ready, mode]);
 
@@ -279,6 +291,12 @@ export default function CheckoutPage() {
     // trip. Stamp each call and apply only the latest; this changes no pricing — the server stays the
     // sole money authority, we just stop applying a response a newer request has already superseded.
     const reqId = ++summaryReqRef.current;
+    // AKT-UPIRETURN2 — deterministic restore: do not price until the on-entry restore has resolved the
+    // address + courier. Pricing earlier issues an INCOMPLETE-basket request (no shipping_method), whose
+    // response misses `sameBasket` and drops the committed wallet; this gate guarantees every resume
+    // summary carries the restored courier. It never deadlocks a fresh checkout — the restore effect sets
+    // the flag as soon as it resolves (restored courier, or the default address with no courier).
+    if (!restoreReady) return;
     if (!addressId) { setSummary(null); return; }
     const q = new URLSearchParams({ address_id: String(addressId) });
     if (cart?.cart_hash) q.set('cart_hash', cart.cart_hash);
@@ -295,7 +313,13 @@ export default function CheckoutPage() {
       // AKT-UPIRETURN: apply only if this is still the latest request AND the server priced the address
       // we asked for — so a stale or mismatched response can never overwrite the restored, basket-matched
       // summary (and silently drop its committed wallet). The server stays the money authority.
-      if (!shouldApplySummary({ reqId, latestReqId: summaryReqRef.current, requestedAddressId: addressId, responseAddressId: j?.data?.address?.id ?? null })) return;
+      if (!shouldApplySummary({
+        reqId, latestReqId: summaryReqRef.current,
+        requestedAddressId: addressId, responseAddressId: j?.data?.address?.id ?? null,
+        // AKT-UPIRETURN2: also reject a response priced for a different courier than we asked for, so a
+        // stale/reordered reply can never drop the committed wallet tied to the restored courier.
+        requestedShippingId: shippingMethod, responseShippingId: j?.data?.shipping?.id ?? null,
+      })) return;
       if (j.ok) {
         setSummary(j.data);
         // New App parity (DeliveryOptions): NOTHING is pre-selected. The customer must choose a
@@ -304,7 +328,7 @@ export default function CheckoutPage() {
         // did not choose. The chosen id re-prices server-side via shipping_method.
       }
     } finally { if (reqId === summaryReqRef.current) setRepricing(false); }
-  }, [addressId, gstNumber, gstCompany, useWallet, shippingMethod, cart?.cart_hash]);
+  }, [addressId, gstNumber, gstCompany, useWallet, shippingMethod, cart?.cart_hash, restoreReady]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
   // Changing the address invalidates the courier selection (a different pincode has different

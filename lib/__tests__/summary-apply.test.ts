@@ -41,6 +41,26 @@ describe('shouldApplySummary — pricing-response sequencing + basket-identity e
     expect(shouldApplySummary({ ...base, requestedAddressId: 10, responseAddressId: null })).toBe(true);
     expect(shouldApplySummary({ ...base, requestedAddressId: 10, responseAddressId: undefined })).toBe(true);
   });
+
+  // AKT-UPIRETURN2 — courier echo. sameBasket (the committed-wallet match) is keyed on the courier too,
+  // so a response priced for a different courier than requested must not overwrite the restored summary.
+  it('applies a response priced for the requested courier', () => {
+    expect(shouldApplySummary({ ...base, requestedShippingId: 'standard:Borzo', responseShippingId: 'standard:Borzo' })).toBe(true);
+  });
+
+  it('drops a response the server priced for a DIFFERENT courier than requested', () => {
+    expect(shouldApplySummary({ ...base, requestedShippingId: 'standard:Borzo', responseShippingId: 'fast:Delhivery' })).toBe(false);
+  });
+
+  it('a null courier on either side is not a mismatch (none sent on a resume gate, or server default pick)', () => {
+    expect(shouldApplySummary({ ...base, requestedShippingId: null, responseShippingId: 'standard:Borzo' })).toBe(true);
+    expect(shouldApplySummary({ ...base, requestedShippingId: 'standard:Borzo', responseShippingId: null })).toBe(true);
+    expect(shouldApplySummary({ ...base, requestedShippingId: 'standard:Borzo', responseShippingId: undefined })).toBe(true);
+  });
+
+  it('a courier-less request (both omitted) is unaffected — back-compat with the 4-arg call', () => {
+    expect(shouldApplySummary(base)).toBe(true);
+  });
 });
 
 describe('shouldForwardCartToCheckout — cart remount recovery truth table (AKT-UPIRETURN / AKT-UPIRETURN-FWD)', () => {
