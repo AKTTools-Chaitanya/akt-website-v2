@@ -19,7 +19,10 @@ const LEFT: Item[] = [
 ];
 const RIGHT: Item[] = [
   { key: 'wishlist', label: 'Wishlist', href: '/account/wishlist', icon: 'heart' },
-  { key: 'support', label: 'Support', href: '/contact-us', icon: 'help' },
+  // Support goes to the in-account Help & Support hub (Track order / Get support / My requests),
+  // matching the mobile top-bar's Support icon and the New App's HelpScreen — not the public
+  // /contact-us page, which stays reachable from the footer.
+  { key: 'support', label: 'Support', href: '/account/support', icon: 'help' },
 ];
 
 /** Which nav entry is "current" (hidden). A category/subcategory listing hides nothing — you can step up. */
@@ -29,7 +32,7 @@ function currentKey(path: string): string | null {
   if (path === '/categories') return 'categories';
   if (path === '/brands') return 'brands';
   if (path === '/account/wishlist') return 'wishlist';
-  if (path === '/contact-us') return 'support';
+  if (path.startsWith('/account/support')) return 'support';
   return null;
 }
 
