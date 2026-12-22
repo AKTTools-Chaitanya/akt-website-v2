@@ -643,6 +643,32 @@ export default function CheckoutPage() {
     return installReturnToCheckoutGuard(() => setPay(null));
   }, [payOpen]);
 
+  // AKT-UPIRETURN3 — survive the reload-on-return so Back never exits the browser to the launching app.
+  // When the customer opened the site from an external link (e.g. a WhatsApp link), the Chrome tab is
+  // rooted at that app, and a UPI payment that deep-links out (PhonePe/GPay/…) RELOADS this tab on
+  // return — discarding the in-memory overlay guard above. With no guard and a history rooted at the
+  // launcher, the next Back walks out of Chrome back to WhatsApp instead of staying on the resumable
+  // order (the reported "Back threw me to WhatsApp" defect). So whenever a resumable outstanding order
+  // is shown on the FORM (no overlay — the reloaded-return state), keep ONE sentinel history entry; the
+  // first Back then stays IN the app by routing to /cart. We clear the payment marker first so /cart
+  // does not auto-forward straight back here (no loop); the order stays resumable server-side, so the
+  // customer can re-enter checkout from the cart. The overlay case keeps its own guard (above); this one
+  // is scoped to `!payOpen`, so the two never both arm.
+  useEffect(() => {
+    if (!(hasOutstanding && !payOpen)) return;
+    if (typeof window === 'undefined' || typeof window.history?.pushState !== 'function') return;
+    let active = true;
+    try { window.history.pushState({ aktResumeGuard: true }, ''); } catch { return; }
+    const onPop = () => {
+      if (!active) return;
+      active = false;
+      clearPaymentInFlight(); // so /cart shows the cart instead of bouncing back to /checkout
+      window.location.assign('/cart'); // in-app, never out to the launching app
+    };
+    window.addEventListener('popstate', onPop);
+    return () => { active = false; window.removeEventListener('popstate', onPop); };
+  }, [hasOutstanding, payOpen]);
+
   // AKT-UPIRETURN: a CONFIRMED PAID verdict ends the excursion — clear the resume marker. A paid order
   // deliberately KEEPS its checkout identity (so PurchaseTracker can fire), so /api/checkout/outstanding
   // would still return it as resumable; without this, a later cart visit could forward the customer back
