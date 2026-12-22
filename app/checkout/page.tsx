@@ -6,6 +6,8 @@ import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection, type OutstandingSelection } from '@/lib/checkout-gate';
 import { installReturnToCheckoutGuard } from '@/lib/checkout-nav';
+import { shouldApplySummary } from '@/lib/summary-apply';
+import { markPaymentInFlight, clearPaymentInFlight } from '@/lib/checkout-resume-marker';
 import { effectiveDefaultId } from '@/lib/address-validation';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
@@ -48,6 +50,8 @@ export default function CheckoutPage() {
   // effect). `skipShipResetRef` lets that one restore set address + courier together without the
   // addressId-change effect nulling the courier it just restored.
   const selectionRestoredRef = useRef(false);
+  // AKT-UPIRETURN: monotonic id so only the latest /api/checkout/summary response is applied (see loadSummary).
+  const summaryReqRef = useRef(0);
   const skipShipResetRef = useRef(false);
 
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -266,6 +270,15 @@ export default function CheckoutPage() {
   }, [rememberGst]);
 
   const loadSummary = useCallback(async () => {
+    // AKT-UPIRETURN: sequence the pricing calls. On a resume, several loadSummary runs can be in flight
+    // at once (the on-entry restore sets the address, the cart then settles its cart_hash, and the
+    // visibility recheck fires on return from the UPI app). Each hits the same setSummary; without a
+    // guard an EARLIER, default-basket response can land AFTER the restored, basket-matched one and
+    // overwrite it — which silently drops the committed wallet (the basketKey no longer matches the
+    // outstanding order). That race is timing-dependent, so the wallet "sometimes" survives the round
+    // trip. Stamp each call and apply only the latest; this changes no pricing — the server stays the
+    // sole money authority, we just stop applying a response a newer request has already superseded.
+    const reqId = ++summaryReqRef.current;
     if (!addressId) { setSummary(null); return; }
     const q = new URLSearchParams({ address_id: String(addressId) });
     if (cart?.cart_hash) q.set('cart_hash', cart.cart_hash);
@@ -279,6 +292,10 @@ export default function CheckoutPage() {
     try {
       const r = await fetch(`/api/checkout/summary?${q.toString()}`);
       const j = await r.json();
+      // AKT-UPIRETURN: apply only if this is still the latest request AND the server priced the address
+      // we asked for — so a stale or mismatched response can never overwrite the restored, basket-matched
+      // summary (and silently drop its committed wallet). The server stays the money authority.
+      if (!shouldApplySummary({ reqId, latestReqId: summaryReqRef.current, requestedAddressId: addressId, responseAddressId: j?.data?.address?.id ?? null })) return;
       if (j.ok) {
         setSummary(j.data);
         // New App parity (DeliveryOptions): NOTHING is pre-selected. The customer must choose a
@@ -286,7 +303,7 @@ export default function CheckoutPage() {
         // the radio stays unchosen and Pay is gated until they pick, so the charge is never one they
         // did not choose. The chosen id re-prices server-side via shipping_method.
       }
-    } finally { setRepricing(false); }
+    } finally { if (reqId === summaryReqRef.current) setRepricing(false); }
   }, [addressId, gstNumber, gstCompany, useWallet, shippingMethod, cart?.cart_hash]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
@@ -594,8 +611,23 @@ export default function CheckoutPage() {
   const payOpen = pay !== null;
   useEffect(() => {
     if (!payOpen) return;
+    // AKT-UPIRETURN: mark that a payment excursion is in progress in this tab. If the browser RELOADS
+    // the tab on return from the UPI app (so the Back guard below is gone with the unmounted page) and
+    // Back lands the customer on /cart, the cart reads this marker and forwards them back to the
+    // resumable checkout. Set when the overlay opens, cleared once that forward fires (or by TTL).
+    markPaymentInFlight();
     return installReturnToCheckoutGuard(() => setPay(null));
   }, [payOpen]);
+
+  // AKT-UPIRETURN: a CONFIRMED PAID verdict ends the excursion — clear the resume marker. A paid order
+  // deliberately KEEPS its checkout identity (so PurchaseTracker can fire), so /api/checkout/outstanding
+  // would still return it as resumable; without this, a later cart visit could forward the customer back
+  // onto a settled order. TERMINATED/EXPIRED already flag the identity terminal (outstanding then returns
+  // null), so PAID is the one outcome that needs this. Only a real PAID clears it — a still-resumable
+  // 'failed'/dropped attempt keeps the marker so a genuine remount can still recover the live order.
+  useEffect(() => {
+    if (pay?.phase === 'result' && pay.outcome === 'PAID') clearPaymentInFlight();
+  }, [pay?.phase, pay?.outcome]);
 
   async function placeOrder() {
     if (!addressId || placing || pay) return;
