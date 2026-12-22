@@ -43,17 +43,15 @@ describe('shouldApplySummary — pricing-response sequencing + basket-identity e
   });
 });
 
-describe('shouldForwardCartToCheckout — cart remount recovery truth table (AKT-UPIRETURN)', () => {
-  it('forwards ONLY when returning from a payment AND a resumable order exists', () => {
-    expect(shouldForwardCartToCheckout({ returningFromPayment: true, hasResumableOrder: true })).toBe(true);
+describe('shouldForwardCartToCheckout — cart remount recovery truth table (AKT-UPIRETURN / AKT-UPIRETURN-FWD)', () => {
+  // The forward keys on a resumable outstanding order ALONE — NOT on the per-tab sessionStorage marker,
+  // which is lost exactly when the UPI return reloads/recreates the tab (the case this recovery exists
+  // for). Reproduced on a physical Android device: with the marker gone and an outstanding order, the
+  // old AND-logic stranded the customer on /cart.
+  it('forwards whenever a resumable outstanding order exists (robust to a lost return marker — point 5)', () => {
+    expect(shouldForwardCartToCheckout({ hasResumableOrder: true })).toBe(true);
   });
-  it('does NOT redirect an ordinary cart visit (no payment in flight), even with a resumable order', () => {
-    expect(shouldForwardCartToCheckout({ returningFromPayment: false, hasResumableOrder: true })).toBe(false);
-  });
-  it('does NOT redirect when returning from payment but nothing resumable remains (e.g. it was paid)', () => {
-    expect(shouldForwardCartToCheckout({ returningFromPayment: true, hasResumableOrder: false })).toBe(false);
-  });
-  it('does NOT redirect a plain cart visit', () => {
-    expect(shouldForwardCartToCheckout({ returningFromPayment: false, hasResumableOrder: false })).toBe(false);
+  it('does NOT redirect an ordinary cart visit with no outstanding order (point 6)', () => {
+    expect(shouldForwardCartToCheckout({ hasResumableOrder: false })).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart';
-import { paymentInFlightRecently, clearPaymentInFlight } from '@/lib/checkout-resume-marker';
+import { clearPaymentInFlight } from '@/lib/checkout-resume-marker';
 import { shouldForwardCartToCheckout } from '@/lib/summary-apply';
 import { mediaUrl } from '@/lib/media';
 import { RewardsTrack } from '@/components/cart/RewardsTrack';
@@ -31,16 +31,21 @@ export default function CartPage() {
   // The code the customer just applied — armed on a successful apply, disarmed when the server's
   // totals confirm it (then CouponWin fires). Never fires for a coupon already on the basket at load.
   const winArmed = useRef<string | null>(null);
-  // AKT-UPIRETURN: remount recovery. A mobile browser may RELOAD this tab on return from the external
-  // UPI/Cashfree app, so the browser's Back lands the customer here (/cart) instead of the checkout they
-  // left — and the in-page Back guard is gone with the unmounted checkout page. When a payment excursion
-  // was in progress in THIS tab (the resume marker) AND a resumable, non-terminal order still exists,
-  // forward to the resumable checkout (the New App never leaves its Review screen across the round trip).
-  // Both are required, so an ordinary Cart visit is never redirected; the forward only navigates — it
-  // creates no order and no payment attempt (checkout resumes the existing one via the restore path).
+  // AKT-UPIRETURN / AKT-UPIRETURN-FWD: remount recovery. A mobile browser may RELOAD this tab — or land
+  // the Cashfree/UPI return in a freshly recreated or different tab — on return from the external UPI
+  // app, so the browser's Back lands the customer here (/cart) instead of the checkout they left, and
+  // the in-page Back guard is gone with the unmounted checkout page. If a resumable, non-terminal order
+  // still exists (server truth, reload-proof), forward to the resumable checkout so the order — with its
+  // wallet/coupon/courier — is never lost (the New App never leaves its Review screen across the round
+  // trip). The decision keys on the server's /api/checkout/outstanding ALONE, NOT on the per-tab
+  // sessionStorage marker: that marker is lost exactly when the return reloads/recreates the tab (the
+  // case this recovery exists for), which stranded the customer on /cart (reproduced on a physical
+  // device). An ordinary Cart visit with no outstanding order is never redirected. The forward only
+  // navigates (router.replace, so /cart is off the back stack) — it creates no order and no payment
+  // attempt; checkout resumes the existing one via the restore path.
   const resumeCheckedRef = useRef(false);
   useEffect(() => {
-    if (resumeCheckedRef.current || !paymentInFlightRecently()) return;
+    if (resumeCheckedRef.current) return;
     resumeCheckedRef.current = true;
     let alive = true;
     (async () => {
@@ -50,8 +55,8 @@ export default function CartPage() {
         if (r.ok) hasResumableOrder = !!(await r.json())?.data?.order_id;
       } catch { hasResumableOrder = false; }
       if (!alive) return;
-      clearPaymentInFlight(); // consume the marker — forward at most once per excursion
-      if (shouldForwardCartToCheckout({ returningFromPayment: true, hasResumableOrder })) {
+      clearPaymentInFlight(); // marker no longer gates the forward; clear any stale one for cleanliness
+      if (shouldForwardCartToCheckout({ hasResumableOrder })) {
         router.replace('/checkout');
       }
     })();
