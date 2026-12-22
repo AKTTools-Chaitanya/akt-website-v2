@@ -64,25 +64,33 @@ export function shouldApplySummary(args: {
 /**
  * AKT-UPIRETURN — the cart → checkout remount-recovery decision. Pure + total.
  *
- * A mobile browser may fully RELOAD the checkout tab — or land the Cashfree/UPI return in a freshly
- * recreated or different tab — when it returns from the external UPI app. That throws away the checkout
- * page (and its in-page history Back guard), so the browser's Back lands the customer on /cart instead
- * of the checkout they left. When there is still a resumable, non-terminal outstanding order, the cart
- * forwards them back to the resumable checkout so they never lose the order they were paying for — the
- * New App never leaves its Review screen across the round trip.
+ * On return from the Cashfree/UPI excursion a mobile browser may RELOAD the checkout tab, restore it
+ * from the back-forward cache, or (rarely) land the return in a different tab — throwing away the
+ * checkout page and its in-page history Back guard, so the browser's Back lands the customer on /cart
+ * instead of the checkout they left. When that happens AND a resumable, non-terminal order still
+ * exists, the cart forwards them back to the resumable checkout so they never lose the order they were
+ * paying for (the New App never leaves its Review screen across the round trip).
  *
- * AKT-UPIRETURN-FWD (physical-device fix): the forward keys on `hasResumableOrder` ALONE and must NOT
- * depend on a per-tab sessionStorage "returning from payment" marker. That marker is scoped to the tab
- * and is LOST exactly when the return reloads/recreates the tab — the very case this recovery exists
- * for — so requiring it stranded the customer on /cart (reproduced on a physical Android device). The
- * authoritative, reload-proof signal is the server's own `/api/checkout/outstanding`, which already
- * excludes terminal/paid orders; an ORDINARY cart visit (no outstanding order) is therefore never
- * redirected (point 6). The forward only NAVIGATES — it creates no order and starts no payment attempt
- * (checkout resumes the existing order, with its wallet/coupon/courier, through the normal restore
- * path), and it uses router.replace so /cart is not left on the back stack.
+ * BOTH conditions are required, and that is the whole point:
+ *  - `returningFromPayment` — a payment excursion was launched in THIS tab within the TTL
+ *    (`paymentInFlightRecently`, a sessionStorage marker SET when the gateway opens). It SURVIVES a
+ *    same-tab reload and a bfcache restore (the common return cases — sessionStorage is cleared only
+ *    when the tab itself is closed/recreated, NOT on reload), and it is consumed once the forward fires.
+ *    Without this gate a DELIBERATE Cart visit while an unpaid order is outstanding is bounced straight
+ *    to checkout, so the customer can never open their cart (the reported regression, reproduced on a
+ *    physical device). The marker is precisely what tells a return-from-payment apart from a Cart tap.
+ *  - `hasResumableOrder` — the server's own `/api/checkout/outstanding` still reports a non-terminal
+ *    order to resume. An ORDINARY cart visit with no outstanding order is never redirected either.
+ *
+ * The one case the marker cannot cover is a genuinely recreated/different tab (sessionStorage is
+ * per-tab): there the customer simply sees their cart with a "Proceed to checkout" CTA that resumes the
+ * same order — a safe fallback, never a trap. The forward only NAVIGATES (router.replace, so /cart is
+ * off the back stack); it creates no order and starts no payment — checkout resumes the existing order,
+ * with its wallet/coupon/courier, through the normal restore path.
  */
 export function shouldForwardCartToCheckout(args: {
   hasResumableOrder: boolean;
+  returningFromPayment: boolean;
 }): boolean {
-  return args.hasResumableOrder;
+  return args.hasResumableOrder && args.returningFromPayment;
 }

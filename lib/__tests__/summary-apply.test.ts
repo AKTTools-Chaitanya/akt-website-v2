@@ -63,15 +63,19 @@ describe('shouldApplySummary — pricing-response sequencing + basket-identity e
   });
 });
 
-describe('shouldForwardCartToCheckout — cart remount recovery truth table (AKT-UPIRETURN / AKT-UPIRETURN-FWD)', () => {
-  // The forward keys on a resumable outstanding order ALONE — NOT on the per-tab sessionStorage marker,
-  // which is lost exactly when the UPI return reloads/recreates the tab (the case this recovery exists
-  // for). Reproduced on a physical Android device: with the marker gone and an outstanding order, the
-  // old AND-logic stranded the customer on /cart.
-  it('forwards whenever a resumable outstanding order exists (robust to a lost return marker — point 5)', () => {
-    expect(shouldForwardCartToCheckout({ hasResumableOrder: true })).toBe(true);
+describe('shouldForwardCartToCheckout — cart remount recovery truth table (AKT-UPIRETURN / AKT-UPIRETURN2)', () => {
+  // The forward requires BOTH a resumable outstanding order AND a recent return-from-payment marker.
+  // The marker is what tells a genuine payment return apart from a deliberate Cart tap: without it, a
+  // Cart visit while an unpaid order is outstanding would be bounced to checkout forever, so the
+  // customer could never open their cart (a reported, physical-device-reproduced regression).
+  it('forwards only when returning from payment AND a resumable order exists', () => {
+    expect(shouldForwardCartToCheckout({ hasResumableOrder: true, returningFromPayment: true })).toBe(true);
   });
-  it('does NOT redirect an ordinary cart visit with no outstanding order (point 6)', () => {
-    expect(shouldForwardCartToCheckout({ hasResumableOrder: false })).toBe(false);
+  it('does NOT redirect a deliberate Cart visit (no recent payment marker) even with an outstanding order', () => {
+    expect(shouldForwardCartToCheckout({ hasResumableOrder: true, returningFromPayment: false })).toBe(false);
+  });
+  it('does NOT redirect an ordinary cart visit with no outstanding order', () => {
+    expect(shouldForwardCartToCheckout({ hasResumableOrder: false, returningFromPayment: true })).toBe(false);
+    expect(shouldForwardCartToCheckout({ hasResumableOrder: false, returningFromPayment: false })).toBe(false);
   });
 });

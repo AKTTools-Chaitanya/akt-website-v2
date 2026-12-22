@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart';
-import { clearPaymentInFlight } from '@/lib/checkout-resume-marker';
+import { clearPaymentInFlight, paymentInFlightRecently } from '@/lib/checkout-resume-marker';
 import { shouldForwardCartToCheckout } from '@/lib/summary-apply';
 import { mediaUrl } from '@/lib/media';
 import { RewardsTrack } from '@/components/cart/RewardsTrack';
@@ -31,32 +31,32 @@ export default function CartPage() {
   // The code the customer just applied — armed on a successful apply, disarmed when the server's
   // totals confirm it (then CouponWin fires). Never fires for a coupon already on the basket at load.
   const winArmed = useRef<string | null>(null);
-  // AKT-UPIRETURN / AKT-UPIRETURN-FWD: remount recovery. A mobile browser may RELOAD this tab — or land
-  // the Cashfree/UPI return in a freshly recreated or different tab — on return from the external UPI
-  // app, so the browser's Back lands the customer here (/cart) instead of the checkout they left, and
-  // the in-page Back guard is gone with the unmounted checkout page. If a resumable, non-terminal order
-  // still exists (server truth, reload-proof), forward to the resumable checkout so the order — with its
-  // wallet/coupon/courier — is never lost (the New App never leaves its Review screen across the round
-  // trip). The decision keys on the server's /api/checkout/outstanding ALONE, NOT on the per-tab
-  // sessionStorage marker: that marker is lost exactly when the return reloads/recreates the tab (the
-  // case this recovery exists for), which stranded the customer on /cart (reproduced on a physical
-  // device). An ordinary Cart visit with no outstanding order is never redirected. The forward only
-  // navigates (router.replace, so /cart is off the back stack) — it creates no order and no payment
-  // attempt; checkout resumes the existing one via the restore path.
-  // AKT-UPIRETURN2 — the forward MUST survive a Back-Forward (bfcache) restore. A mount-only effect is
-  // not enough: when Android Chrome restores /cart from the back-forward cache on the Back press after a
-  // payment excursion, the component is NOT re-mounted and `useEffect` does NOT re-run — so a mount-only
-  // check never fires and the customer is stranded on /cart with a resumable order (the reproduced
-  // defect). So the resume check runs on mount AND on every signal that the page has been shown again
-  // from cache or the tab regained focus: `pageshow` with `event.persisted` (the canonical bfcache
-  // restore signal) and `visibilitychange` → visible (a return that did not fully reload). The check is
-  // idempotent and server-authoritative — each run reads /api/checkout/outstanding; it forwards ONLY
-  // when a resumable, non-terminal order exists, so an ordinary cart with none is never redirected.
+  // AKT-UPIRETURN / AKT-UPIRETURN2 — return-from-payment recovery, and NOTHING ELSE. On return from the
+  // Cashfree/UPI excursion a mobile browser may reload this tab, restore it from the back-forward cache,
+  // or land the return here (/cart) instead of the checkout the customer left — and the in-page Back
+  // guard is gone with the unmounted checkout page. Only THEN do we forward to the resumable checkout so
+  // the order (with its wallet/coupon/courier) is never lost. TWO things must BOTH hold, so an ORDINARY
+  // Cart tap is NEVER redirected (the reported regression: an unpaid order trapped the customer on
+  // checkout and they could not open their cart at all):
+  //   (a) a payment excursion was launched in THIS tab within the TTL — a sessionStorage marker
+  //       (`paymentInFlightRecently`, set when the gateway opens) that SURVIVES a same-tab reload and a
+  //       bfcache restore (sessionStorage is dropped only when the tab is closed/recreated, not on
+  //       reload) and is consumed the moment the forward fires, so it forwards at most once per
+  //       excursion; and
+  //   (b) the server's /api/checkout/outstanding still reports a resumable, non-terminal order.
+  // A deliberate Cart visit has no recent marker, so it shows the cart and never even probes the server.
+  // The check runs on mount AND on `pageshow`(persisted) (the canonical bfcache-restore signal — a
+  // mount-only effect does NOT re-run when Android Chrome restores /cart from cache) AND on
+  // visibilitychange→visible. It only NAVIGATES (router.replace, so /cart is off the back stack) — it
+  // creates no order and no payment attempt; checkout resumes the existing one via the restore path.
   const forwardingRef = useRef(false); // guards against overlapping checks / a double replace
   useEffect(() => {
     let alive = true;
     const check = async () => {
       if (forwardingRef.current) return; // a check is in flight or a forward is already under way
+      // Gate on the per-tab marker FIRST: only a genuine return-from-payment may auto-forward. A
+      // deliberate Cart visit (no recent marker) shows the cart — never bounce it to checkout.
+      if (!paymentInFlightRecently()) return;
       forwardingRef.current = true;
       let hasResumableOrder = false;
       try {
@@ -64,8 +64,8 @@ export default function CartPage() {
         if (r.ok) hasResumableOrder = !!(await r.json())?.data?.order_id;
       } catch { hasResumableOrder = false; }
       if (!alive) { forwardingRef.current = false; return; }
-      clearPaymentInFlight(); // marker no longer gates the forward; clear any stale one for cleanliness
-      if (shouldForwardCartToCheckout({ hasResumableOrder })) {
+      if (shouldForwardCartToCheckout({ hasResumableOrder, returningFromPayment: true })) {
+        clearPaymentInFlight(); // consume the marker — forward at most once per excursion
         router.replace('/checkout'); // navigating away — keep the latch set so no second replace fires
       } else {
         forwardingRef.current = false; // nothing to resume — allow a later bfcache/visibility re-check
