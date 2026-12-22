@@ -60,6 +60,14 @@ export interface CheckoutIdentity {
    */
   addressId?: string;
   shippingId?: string | null;
+  /**
+   * AKT-WALLETHOLD: the ORDER'S CONTENTS fingerprint (lines + coupon + price; NOT address/courier/wallet),
+   * so a resumed checkout can re-display the HELD committed wallet even when the delivery selection did not
+   * re-resolve byte-identically across the UPI round-trip. Record-only; never enters the hashed `key`, is
+   * never used for minting, and changes no amount/order/hold. Absent on identities written before this
+   * release (then the wallet restores through the full-basket path only, i.e. the pre-fix behaviour).
+   */
+  contentsKey?: string;
   /** the backend-authoritative Cashfree payable for this order (rupees) — server order_amount. */
   orderAmount?: number;
   /** set only on a CONFIRMED terminal verdict (Group 2); a terminal order fails same-basket restoration. */
@@ -99,6 +107,23 @@ export function basketKey(i: BasketKeyInput): string {
 /** F10: a stable, collision-resistant fingerprint of the canonical basket key. */
 export function hashKey(canonical: string): string {
   return createHash('sha256').update(canonical).digest('base64url');
+}
+
+/**
+ * AKT-WALLETHOLD — the ORDER'S CONTENTS fingerprint: what is ordered (lines) + the coupon + the price,
+ * and DELIBERATELY nothing about the delivery selection (address, courier) or the wallet toggle.
+ *
+ * The committed wallet is HELD against the order on the backend regardless of which delivery address or
+ * courier is shown, and `serverGrandTotal` already EXCLUDES shipping — so a resumed order's held wallet
+ * must not be dropped from view just because the delivery selection failed to re-resolve byte-identically
+ * across the UPI round-trip (a page reload re-resolves the courier id, which is pincode/tier-dependent,
+ * and may re-select a different address). The full `basketKey` (which includes address + courier) still
+ * governs order minting/idempotency UNCHANGED; this coarser key is used ONLY to decide whether the
+ * same cart is being resumed, so the held wallet can be RE-DISPLAYED. It changes no hold, order or amount.
+ */
+export function contentsKey(i: Pick<BasketKeyInput, 'lines' | 'couponId' | 'serverGrandTotal'>): string {
+  const lines = [...i.lines].map((l) => `${l.pid}:${l.qty}`).sort().join(',');
+  return hashKey([`l=${lines}`, `c=${i.couponId ?? ''}`, `t=${i.serverGrandTotal}`].join('|'));
 }
 
 /** A website-distinct, idempotency-regex-safe ref: web1-<base36 time>-<rand>. */

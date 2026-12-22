@@ -4,7 +4,7 @@ import { getOrCreateDeviceId } from '@/lib/device';
 import { sharedCart } from '@/lib/shared-cart';
 import { listAddresses } from '@/lib/addresses-api';
 import { viewCheckout, courierCharges, submitCheckout, dropTransaction, shippingRateParam, toPaise, type CourierOption, type SubmitResult, CheckoutUnavailableError } from '@/lib/checkout-api';
-import { resolveIdentity, readIdentity, writeIdentity, clearIdentity, secretMisconfigured } from '@/lib/checkout-identity';
+import { resolveIdentity, readIdentity, writeIdentity, clearIdentity, secretMisconfigured, contentsKey } from '@/lib/checkout-identity';
 import { parse, placeOrderBody } from '@/lib/validate';
 import type { PlaceResult } from '@/lib/cart-types';
 
@@ -177,6 +177,10 @@ export async function POST(req: NextRequest) {
       // in memory. Record-only; never enters the hashed key, changes no amount/order/hold.
       addressId,
       shippingId: option.id,
+      // AKT-WALLETHOLD: the contents fingerprint (lines + coupon + price), so a resumed checkout can
+      // re-display this order's HELD wallet even if the delivery selection re-resolves differently on
+      // return. Record-only — never minting, never an amount.
+      contentsKey: contentsKey(input),
       ...(serverAmount !== null ? { orderAmount: serverAmount } : {}), // omitted (= unavailable) when the backend gave none
     }, uid);
 

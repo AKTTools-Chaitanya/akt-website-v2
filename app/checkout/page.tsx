@@ -316,9 +316,8 @@ export default function CheckoutPage() {
       if (!shouldApplySummary({
         reqId, latestReqId: summaryReqRef.current,
         requestedAddressId: addressId, responseAddressId: j?.data?.address?.id ?? null,
-        // AKT-UPIRETURN2: also reject a response priced for a different courier than we asked for, so a
-        // stale/reordered reply can never drop the committed wallet tied to the restored courier.
-        requestedShippingId: shippingMethod, responseShippingId: j?.data?.shipping?.id ?? null,
+        // AKT-WALLETHOLD: no courier echo — the committed wallet now restores from the order's CONTENTS,
+        // not the courier, so a response priced for a re-resolved courier still carries the held wallet.
       })) return;
       if (j.ok) {
         setSummary(j.data);

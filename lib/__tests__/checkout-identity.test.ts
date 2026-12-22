@@ -16,7 +16,7 @@ vi.mock('../config', () => ({ config: { authCookieSecret: 'x'.repeat(32), cookie
 
 import { config } from '../config';
 import {
-  basketKey, hashKey, newOrderRef, readIdentity, writeIdentity, clearIdentity, resolveIdentity,
+  basketKey, hashKey, contentsKey, newOrderRef, readIdentity, writeIdentity, clearIdentity, resolveIdentity,
   secretMisconfigured,
 } from '../checkout-identity';
 
@@ -43,6 +43,36 @@ describe('basketKey + hashKey (F10)', () => {
     const payload = Buffer.from(raw.split('.')[0], 'base64url').toString('utf8');
     expect(payload).not.toContain('l='); // the raw basket key is not present
     expect(raw.length).toBeLessThan(600); // bounded regardless of cart size
+  });
+});
+
+describe('contentsKey (AKT-WALLETHOLD) — wallet-hold resume fingerprint', () => {
+  it('is stable regardless of line order', () => {
+    expect(contentsKey(BK)).toBe(contentsKey({ ...BK, lines: [{ pid: 7, qty: 1 }, { pid: 11, qty: 2 }] }));
+  });
+  it('IGNORES the delivery selection: a different address or courier yields the SAME key', () => {
+    // This is the whole point — the held wallet survives a re-resolved address/courier on return.
+    // Typed variables (not inline literals) so the delivery fields are carried but structurally ignored.
+    const diffAddr: typeof BK = { ...BK, addressId: '99999' };
+    const diffCourier: typeof BK = { ...BK, shippingId: 'fast:SomethingElse' };
+    const walletOff: typeof BK = { ...BK, useWallet: false };
+    expect(contentsKey(diffAddr)).toBe(contentsKey(BK));
+    expect(contentsKey(diffCourier)).toBe(contentsKey(BK));
+    expect(contentsKey(walletOff)).toBe(contentsKey(BK));
+  });
+  it('CHANGES when what is ordered or its price changes (lines, coupon, grand total)', () => {
+    const moreQty: typeof BK = { ...BK, lines: [{ pid: 11, qty: 3 }, { pid: 7, qty: 1 }] };
+    const diffCoupon: typeof BK = { ...BK, couponId: '9999' };
+    const diffTotal: typeof BK = { ...BK, serverGrandTotal: 901 };
+    expect(contentsKey(moreQty)).not.toBe(contentsKey(BK));
+    expect(contentsKey(diffCoupon)).not.toBe(contentsKey(BK));
+    expect(contentsKey(diffTotal)).not.toBe(contentsKey(BK));
+    // a coupon present vs absent must also differ (built via the input type to allow null)
+    expect(contentsKey({ lines: BK.lines, couponId: null, serverGrandTotal: BK.serverGrandTotal }))
+      .not.toBe(contentsKey(BK));
+  });
+  it('differs from the full basketKey fingerprint (it is a distinct, coarser key)', () => {
+    expect(contentsKey(BK)).not.toBe(hashKey(basketKey(BK)));
   });
 });
 

@@ -42,24 +42,19 @@ describe('shouldApplySummary — pricing-response sequencing + basket-identity e
     expect(shouldApplySummary({ ...base, requestedAddressId: 10, responseAddressId: undefined })).toBe(true);
   });
 
-  // AKT-UPIRETURN2 — courier echo. sameBasket (the committed-wallet match) is keyed on the courier too,
-  // so a response priced for a different courier than requested must not overwrite the restored summary.
-  it('applies a response priced for the requested courier', () => {
-    expect(shouldApplySummary({ ...base, requestedShippingId: 'standard:Borzo', responseShippingId: 'standard:Borzo' })).toBe(true);
+  // AKT-WALLETHOLD — there is deliberately NO courier echo guard. The committed wallet restores from the
+  // order's CONTENTS (lines + coupon + price), independent of the courier, so a response the server priced
+  // for a courier that re-resolved differently across the UPI round-trip STILL carries the correct held
+  // wallet and must be applied — the former courier guard dropped it from view (the reported defect).
+  // Sequencing (guard 1) still prevents a stale response from overwriting a newer one.
+  it('applies the latest response regardless of which courier the server resolved (no courier guard)', () => {
+    // Same address, latest request: a courier difference must NOT block application anymore.
+    expect(shouldApplySummary({ reqId: 2, latestReqId: 2, requestedAddressId: 10, responseAddressId: 10 })).toBe(true);
   });
 
-  it('drops a response the server priced for a DIFFERENT courier than requested', () => {
-    expect(shouldApplySummary({ ...base, requestedShippingId: 'standard:Borzo', responseShippingId: 'fast:Delhivery' })).toBe(false);
-  });
-
-  it('a null courier on either side is not a mismatch (none sent on a resume gate, or server default pick)', () => {
-    expect(shouldApplySummary({ ...base, requestedShippingId: null, responseShippingId: 'standard:Borzo' })).toBe(true);
-    expect(shouldApplySummary({ ...base, requestedShippingId: 'standard:Borzo', responseShippingId: null })).toBe(true);
-    expect(shouldApplySummary({ ...base, requestedShippingId: 'standard:Borzo', responseShippingId: undefined })).toBe(true);
-  });
-
-  it('a courier-less request (both omitted) is unaffected — back-compat with the 4-arg call', () => {
-    expect(shouldApplySummary(base)).toBe(true);
+  it('still drops a courier-differing response ONLY because it is stale (sequencing), never for the courier itself', () => {
+    // reqId < latestReqId → dropped by guard 1; the courier plays no part.
+    expect(shouldApplySummary({ reqId: 1, latestReqId: 2, requestedAddressId: 10, responseAddressId: 10 })).toBe(false);
   });
 });
 

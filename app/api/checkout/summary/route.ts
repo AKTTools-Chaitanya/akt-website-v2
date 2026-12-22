@@ -4,7 +4,7 @@ import { getOrCreateDeviceId } from '@/lib/device';
 import { sharedCart } from '@/lib/shared-cart';
 import { listAddresses } from '@/lib/addresses-api';
 import { viewCheckout, courierCharges, toPaise, type CourierOption, CheckoutUnavailableError } from '@/lib/checkout-api';
-import { resolveIdentity } from '@/lib/checkout-identity';
+import { resolveIdentity, readIdentity, contentsKey } from '@/lib/checkout-identity';
 import type { CheckoutSummary, UnavailableLine } from '@/lib/cart-types';
 
 /**
@@ -71,12 +71,28 @@ export async function GET(req: NextRequest) {
     // F5 / AKT-WRESUME: matching uses the stored wallet selection (bound to this user), so a resumed
     // wallet order is not invalidated just because the live toggle reads differently.
     const uid = String(session.user.id);
+    const lineKey = cart.items.map((l) => ({ pid: l.pid, qty: l.qty }));
     const { identity, sameBasket } = resolveIdentity({
-      lines: cart.items.map((l) => ({ pid: l.pid, qty: l.qty })),
+      lines: lineKey,
       addressId, shippingId: option?.id ?? null, useWallet, couponId: totals.coupon?.id ?? null, serverGrandTotal: totals.grandTotal,
     }, uid);
-    const committed = sameBasket && identity.orderId && typeof identity.walletAmount === 'number' && identity.walletAmount > 0
-      ? Math.min(identity.walletAmount, grand)
+    // AKT-WALLETHOLD — restore the HELD committed wallet on resume from the ORDER'S CONTENTS, not the
+    // delivery selection. The wallet is held against the order on the backend regardless of which
+    // address/courier is shown; across the UPI round-trip the page reloads and re-resolves the courier
+    // (pincode/tier-dependent) and may re-select a different address, so keying the wallet restore on the
+    // FULL basket (address + courier) dropped the held wallet from view — the reported "wallet not
+    // restored" defect, reproduced on the live build. The full-basket match still applies; this ADDS a
+    // contents-level match (lines + coupon + price) so the delivery selection can never drop the wallet.
+    // The stored identity is the sole source of the held allocation; order minting/idempotency is
+    // UNCHANGED (the place route still keys on the full basket). Changes no hold, order or amount.
+    const stored = readIdentity(uid);
+    const resumeHold = !!stored?.orderId && stored.terminal !== true
+      && typeof stored.walletAmount === 'number' && stored.walletAmount > 0
+      && typeof stored.contentsKey === 'string'
+      && stored.contentsKey === contentsKey({ lines: lineKey, couponId: totals.coupon?.id ?? null, serverGrandTotal: totals.grandTotal });
+    const fullMatch = sameBasket && !!identity.orderId && typeof identity.walletAmount === 'number' && identity.walletAmount > 0;
+    const committed = (fullMatch || resumeHold) && typeof stored?.walletAmount === 'number' && stored.walletAmount > 0
+      ? Math.min(stored.walletAmount, grand)
       : null;
     const walletApplied = committed ?? (useWallet ? Math.min(totals.walletBalance, grand) : 0);
     const payable = Math.max(0, grand - walletApplied);
