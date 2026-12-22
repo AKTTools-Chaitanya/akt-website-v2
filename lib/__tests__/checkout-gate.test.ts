@@ -49,6 +49,32 @@ describe('checkoutGateView', () => {
   it('cart contents (count) are irrelevant while signed out — sign-in comes first, cart is preserved', () => {
     expect(checkoutGateView({ ...base, isServer: false, modalOpen: true, cartCount: 0 })).toBe('signin');
   });
+
+  // AKT-UPIRETURN — the gate is outstanding-order aware so a UPI round-trip return is never stranded on
+  // "empty cart". The approved truth table:
+  //   cart has items / no outstanding  → ready (normal checkout)
+  //   cart has items / outstanding     → ready (resume existing order)
+  //   cart empty     / outstanding     → ready (allow resumption)
+  //   cart empty     / no outstanding  → empty
+  it('has items + no outstanding order → ready (normal checkout)', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 3, hasOutstanding: false })).toBe('ready');
+  });
+  it('has items + an outstanding order → ready (resume)', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 3, hasOutstanding: true })).toBe('ready');
+  });
+  it('empty cart + an outstanding order → ready (resume, NOT empty) — the UPI-return case', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 0, hasOutstanding: true })).toBe('ready');
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: null, hasOutstanding: true })).toBe('ready');
+  });
+  it('empty cart + no outstanding order → empty', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 0, hasOutstanding: false })).toBe('empty');
+  });
+  it('a signed-out customer with an outstanding order still sees sign-in first (order is user-bound)', () => {
+    expect(checkoutGateView({ ...base, isServer: false, modalOpen: true, cartCount: 0, hasOutstanding: true })).toBe('signin');
+  });
+  it('omitted hasOutstanding keeps the prior behaviour (empty cart → empty)', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 0 })).toBe('empty');
+  });
 });
 
 /**

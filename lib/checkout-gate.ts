@@ -29,11 +29,19 @@ export function checkoutGateView(args: {
   isServer: boolean;     // cart mode === 'server' (a validated sign-in)
   modalOpen: boolean;    // the shared LoginModal is open
   cartCount: number | null;
+  hasOutstanding?: boolean; // a resumable, non-terminal outstanding order exists (AKT-UPIRETURN)
 }): CheckoutGateView {
-  const { ready, isServer, modalOpen, cartCount } = args;
+  const { ready, isServer, modalOpen, cartCount, hasOutstanding } = args;
   if (!ready) return 'loading';
   if (!isServer) return modalOpen ? 'signin' : 'signin-dismissed';
-  if ((cartCount ?? 0) === 0) return 'empty';
+  // AKT-UPIRETURN: the empty-cart gate fires ONLY when there is no resumable order to continue. A
+  // customer returning from an external UPI app has an outstanding, non-terminal order whose basket the
+  // live cart may momentarily not back (a remount re-read, or a cart changed elsewhere); treating that
+  // as "empty cart" would strand them off the resumable checkout. The New App keeps its Review screen up
+  // on the outstanding order, never the raw cart. So: empty cart WITH an outstanding order → resume
+  // (ready); empty cart WITHOUT one → empty. `hasOutstanding` comes from the authoritative
+  // /api/checkout/outstanding, which already excludes terminal/expired orders.
+  if ((cartCount ?? 0) === 0 && !hasOutstanding) return 'empty';
   return 'ready';
 }
 

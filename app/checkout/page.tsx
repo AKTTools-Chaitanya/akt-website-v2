@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection, type OutstandingSelection } from '@/lib/checkout-gate';
+import { installReturnToCheckoutGuard } from '@/lib/checkout-nav';
 import { effectiveDefaultId } from '@/lib/address-validation';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
@@ -50,6 +51,9 @@ export default function CheckoutPage() {
   const skipShipResetRef = useRef(false);
 
   const [addresses, setAddresses] = useState<Address[]>([]);
+  // AKT-UPIRETURN: a resumable, non-terminal outstanding order exists (from /api/checkout/outstanding).
+  // Keeps the checkout gate from showing "empty cart" when a UPI round-trip leaves an order to resume.
+  const [hasOutstanding, setHasOutstanding] = useState(false);
   const [addressId, setAddressId] = useState<number | null>(null);
   // Which address picker is open, if any. Delivery and billing share one <AddressSheet> (New App parity
   // — "Change" opens a focused address list, not an inline radio list expanding on the checkout page).
@@ -149,8 +153,14 @@ export default function CheckoutPage() {
       const list: Address[] = addrRes.ok ? ((await addrRes.json()).data?.addresses ?? []) : [];
       setAddresses(list);
       let restored: OutstandingSelection | null = null;
-      if (!selectionRestoredRef.current && outRes && outRes.ok) {
-        try { restored = (await outRes.json()).data ?? null; } catch { restored = null; }
+      if (outRes && outRes.ok) {
+        let data: (OutstandingSelection & { order_id?: string }) | null = null;
+        try { data = (await outRes.json()).data ?? null; } catch { data = null; }
+        // AKT-UPIRETURN: a non-terminal outstanding order (the endpoint already excludes terminal ones)
+        // keeps the checkout resumable even if the live cart momentarily does not back it, so a return
+        // from the UPI round-trip never falls through to the empty-cart gate.
+        setHasOutstanding(!!data?.order_id);
+        if (!selectionRestoredRef.current) restored = data;
       }
       // `resolveEntrySelection` (pure, unit-tested) decides what to pre-select: the outstanding order's
       // address + courier when its address still exists, else the default address.
@@ -575,6 +585,18 @@ export default function CheckoutPage() {
     return () => { window.removeEventListener('focus', onIdleReturn); document.removeEventListener('visibilitychange', onIdleReturn); };
   }, [pay, placing, refresh, loadSummary]);
 
+  // AKT-UPIRETURN: while the payment overlay is open, guard the browser Back button so returning from
+  // an external UPI app and pressing Back lands on the RESUMABLE checkout (dismiss the overlay to the
+  // checkout form, where the in-memory selection + committed wallet are intact) instead of navigating
+  // to /cart. Keyed on `payOpen` (a boolean) so it installs once when the overlay opens and tears down
+  // when it closes — phase transitions (launching→verifying→result) do not re-install. Scoped to the
+  // overlay, so Back is untouched everywhere else. (New App parity: its payment returns to Review.)
+  const payOpen = pay !== null;
+  useEffect(() => {
+    if (!payOpen) return;
+    return installReturnToCheckoutGuard(() => setPay(null));
+  }, [payOpen]);
+
   async function placeOrder() {
     if (!addressId || placing || pay) return;
     // Best-effort profile save on submit (G1-1): catches details populated without a trailing blur
@@ -647,7 +669,7 @@ export default function CheckoutPage() {
     if (pay.outcome === 'EXPIRED') return <TerminalScreen ctx={pay.ctx} expired />;
     return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} />; // ACTIVE / UNKNOWN — resumable
   }
-  const gate = checkoutGateView({ ready, isServer: mode === 'server', modalOpen: loginOpen, cartCount: cart?.count ?? null });
+  const gate = checkoutGateView({ ready, isServer: mode === 'server', modalOpen: loginOpen, cartCount: cart?.count ?? null, hasOutstanding });
   // Signed out, modal open → a CALM, STATIC backdrop sits behind the sign-in sheet.
   if (gate === 'signin') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Please sign in to continue — your cart is saved.</p></Gate>;
   // Signed out, modal dismissed → a quiet fallback that reopens sign-in; the cart is preserved.
