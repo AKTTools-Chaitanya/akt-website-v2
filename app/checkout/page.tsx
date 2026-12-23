@@ -18,6 +18,7 @@ import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
 import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
+import { ResumePanel, type ResumeView } from '@/components/checkout/ResumePanel';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
 import { CouponWin } from '@/components/cart/CouponWin';
@@ -58,6 +59,10 @@ export default function CheckoutPage() {
   // AKT-UPIRETURN: a resumable, non-terminal outstanding order exists (from /api/checkout/outstanding).
   // Keeps the checkout gate from showing "empty cart" when a UPI round-trip leaves an order to resume.
   const [hasOutstanding, setHasOutstanding] = useState(false);
+  // AKT-ORDERRESUME: the FROZEN outstanding order (from /api/checkout/resume → api-view-order). When
+  // present, Checkout re-presents THIS order (frozen items/total/wallet) instead of re-pricing the live
+  // cart — the New App's "Continue payment" behaviour, now that a web remount can't keep it in memory.
+  const [resumeView, setResumeView] = useState<ResumeView | null>(null);
   const [addressId, setAddressId] = useState<number | null>(null);
   // Which address picker is open, if any. Delivery and billing share one <AddressSheet> (New App parity
   // — "Change" opens a focused address list, not an inline radio list expanding on the checkout page).
@@ -157,9 +162,13 @@ export default function CheckoutPage() {
       // wallet restoration fires. The wallet toggle is deliberately NOT forced on here — it returns
       // through the committed/outstanding path once the basket matches, so the wallet is never
       // auto-applied to a genuinely different basket.
-      const [addrRes, outRes] = await Promise.all([
+      const [addrRes, outRes, resumeRes] = await Promise.all([
         fetch('/api/addresses'),
         fetch('/api/checkout/outstanding').catch(() => null),
+        // AKT-ORDERRESUME: fetch the FROZEN outstanding order alongside, so a remounted Checkout can
+        // re-present the order exactly as placed instead of re-pricing the live (possibly drifted) cart.
+        // Returns null when there is no resumable order — then Checkout falls through to the normal flow.
+        fetch('/api/checkout/resume').catch(() => null),
       ]);
       const list: Address[] = addrRes.ok ? ((await addrRes.json()).data?.addresses ?? []) : [];
       setAddresses(list);
@@ -172,6 +181,14 @@ export default function CheckoutPage() {
         // from the UPI round-trip never falls through to the empty-cart gate.
         setHasOutstanding(!!data?.order_id);
         if (!selectionRestoredRef.current) restored = data;
+      }
+      // AKT-ORDERRESUME: load the frozen order BEFORE clearing `loading`, so the resume view is known on
+      // first paint and the live-cart form never flashes in front of a resumable order.
+      if (resumeRes && resumeRes.ok) {
+        try {
+          const rv = (await resumeRes.json()).data as ResumeView | null;
+          setResumeView(rv && Array.isArray(rv.items) && rv.items.length > 0 ? rv : null);
+        } catch { setResumeView(null); }
       }
       // `resolveEntrySelection` (pure, unit-tested) decides what to pre-select: the outstanding order's
       // address + courier when its address still exists, else the default address.
@@ -510,6 +527,39 @@ export default function CheckoutPage() {
   }, [runPayment]);
 
   /**
+   * AKT-ORDERRESUME — resume from the FROZEN order (the reload case, where the in-memory session is
+   * gone). Re-open the order's ORIGINAL Cashfree session (from api-view-order), carrying the order's
+   * OWN frozen amount + items — never the live cart. No new order or ref is minted (the backend keeps
+   * the unpaid order ACTIVE); this just re-presents the one payment, exactly like `continuePayment`.
+   */
+  const continueResume = useCallback(() => {
+    const rv = resumeView;
+    if (!rv || !rv.resume.ok) return;
+    const ctx: PaymentCtx = {
+      orderId: rv.order_id,
+      amount: rv.wallet.online_paise / 100, // the order's own payable, not the live cart's
+      items: rv.items.map((it) => ({ item_id: String(it.pid), item_name: it.name, price: it.unit_paise / 100, quantity: it.qty })),
+      extras: {
+        ...(rv.totals.shipping_paise ? { shipping: rv.totals.shipping_paise / 100 } : {}),
+        ...(rv.totals.tax_paise ? { tax: rv.totals.tax_paise / 100 } : {}),
+      },
+    };
+    markPaymentInFlight(); // survive a deep-link-out reload so /cart forwards back to the resumable order
+    void runPayment(ctx, rv.resume.session_id);
+  }, [resumeView, runPayment]);
+
+  /**
+   * AKT-ORDERRESUME — "Change items": leave the resumable order and go to the cart. Deliberately editing
+   * the basket there starts a NEW order on the next checkout (the backend mints a fresh ref), so a
+   * genuinely changed basket never overwrites the outstanding one; the old order stays safe + resumable.
+   * Clear the in-flight marker first so /cart shows the cart instead of forwarding straight back here.
+   */
+  const changeItems = useCallback(() => {
+    clearPaymentInFlight();
+    window.location.assign('/cart');
+  }, []);
+
+  /**
    * One ownership-gated status read (used by the result screens and by focus/return). Backend-only.
    * `reconcile` (D1) is set ONLY on the "they came back from an external surface while an attempt was
    * unresolved" path: it reconciles the order first (idempotent, RECONCILE-safe — see `resolveDropped`)
@@ -757,6 +807,16 @@ export default function CheckoutPage() {
   if (gate === 'signin-dismissed') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Please sign in to continue — your cart is saved.</p><button onClick={openLogin} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">Sign in</button><Link href="/cart" className="mt-3 text-[13px] font-semibold text-ink-muted hover:text-ink">Back to cart</Link></Gate>;
   if (gate === 'empty') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Your cart is empty.</p><Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white">Browse parts</Link></Gate>;
   if (loading) return <CheckoutSkeleton />;
+
+  // AKT-ORDERRESUME (New-App parity): a resumable OUTSTANDING order re-presents ITSELF — the frozen
+  // items, total and held wallet from api-view-order — instead of re-pricing the live (possibly drifted)
+  // cart. This is the fix for "returned from UPI and the basket/total/wallet were wrong": the placed
+  // order is authoritative on return. `pay` (an in-flight attempt) is handled above and takes precedence;
+  // this is the reload/entry case where the in-memory session is gone. "Change items" is the explicit,
+  // never-silent path to a new basket (→ /cart → a fresh order on next checkout).
+  if (resumeView) {
+    return <ResumePanel view={resumeView} onContinue={continueResume} onChangeItems={changeItems} busy={placing || pay !== null} />;
+  }
 
   const t = summary?.totals;
   const selected = addresses.find((a) => a.id === addressId);

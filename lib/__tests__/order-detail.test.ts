@@ -91,6 +91,60 @@ describe('mapOrderDetail', () => {
     expect(empty.lines).toEqual([]);
     expect(empty.paid).toBe(false);
   });
+
+  it('carries the line pid through (resume needs it for keys + unavailable matching)', () => {
+    expect(d.lines[0].pid).toBe(101);
+    expect(d.lines[1].pid).toBe(102);
+  });
+
+  // AKT-ORDERRESUME: the resume fields api-view-order carries for an UNPAID order, fed to resumeEligibility.
+  describe('resume fields (AKT-ORDERRESUME)', () => {
+    const UNPAID = {
+      orders: [{ pro_id: 12455, pro_name: 'MT30', pro_image: 'm.jpg', qty: 2, price: 1017, order_status: 0, payment_status: 0 }],
+      order_status: 'Payment Pending',
+      payment_status: 'Pending',
+      order_total: 2034,
+      order_sale_price: 2034,
+      payment_session_id: 'session_abc123',
+      order_expiry_time: '2026-12-25T10:00:00.000Z',
+      resume_wallet_applied: 500,
+      resume_block_reason: '',
+      resume_block_pids: '',
+    };
+
+    it('reads session / expiry / wallet / block from an unpaid order', () => {
+      const u = mapOrderDetail('o1', UNPAID);
+      expect(u.lane).toBe('unpaid');
+      expect(u.resumeSessionId).toBe('session_abc123');
+      expect(u.resumeExpiresAt).toBe('2026-12-25T10:00:00.000Z');
+      expect(u.walletApplied).toBe(500);
+      expect(u.resumeBlockedReason).toBeNull(); // empty string → null
+      expect(u.unavailablePids).toEqual([]);
+    });
+
+    it('parses resume_block_pids into a number list and carries the block reason', () => {
+      const blocked = mapOrderDetail('o2', { ...UNPAID, resume_block_reason: 'Some items are out of stock', resume_block_pids: '12455, 12738 , x, 0' });
+      expect(blocked.resumeBlockedReason).toBe('Some items are out of stock');
+      expect(blocked.unavailablePids).toEqual([12455, 12738]); // non-numeric + zero dropped
+    });
+
+    it('NULLS every resume field on the paid lane — a paid order is never resumable', () => {
+      const paid = mapOrderDetail('o3', { ...UNPAID, orders: [{ ...UNPAID.orders[0], payment_status: 1 }] });
+      expect(paid.lane).toBe('paid');
+      expect(paid.resumeSessionId).toBeNull();
+      expect(paid.resumeExpiresAt).toBeNull();
+      expect(paid.resumeBlockedReason).toBeNull();
+      expect(paid.walletApplied).toBe(0);
+    });
+
+    it('defaults cleanly when the backend omits the resume fields (older rows / flag off)', () => {
+      const u = mapOrderDetail('o4', { orders: [{ pro_id: 1, pro_name: 'X', qty: 1, price: 10, payment_status: 0 }] });
+      expect(u.resumeSessionId).toBeNull();
+      expect(u.resumeExpiresAt).toBeNull();
+      expect(u.walletApplied).toBe(0);
+      expect(u.unavailablePids).toEqual([]);
+    });
+  });
 });
 
 describe('mapTracking', () => {

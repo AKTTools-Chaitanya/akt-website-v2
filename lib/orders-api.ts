@@ -171,7 +171,7 @@ export async function buyAgainHistory(
  * shows GST as INCLUDED — never taxable + gst on top. `resume_*` fields exist but are NOT read here
  * (payment recovery is a later phase). Delivered is NEVER inferred from order_status.
  */
-export interface OrderLineItem { name: string; qty: number; price: number; image: string }
+export interface OrderLineItem { pid: number; name: string; qty: number; price: number; image: string }
 export interface OrderMoney { items: number; discount: number; shipping: number; taxable: number; gst: number; total: number }
 export interface OrderTimeline { placedAt: string | null; packedAt: string | null; shippedAt: string | null; deliveredAt: string | null }
 export interface OrderDetail {
@@ -189,6 +189,18 @@ export interface OrderDetail {
   billingAddress: string;
   courier: string | null;
   trackingLink: string | null;
+  /**
+   * AKT-ORDERRESUME — the resume fields api-view-order carries for an UNPAID order (added behind the
+   * server's `app_resume_payment` flag). They let the web Checkout re-open the ORIGINAL payment for this
+   * exact order on return, instead of re-pricing the live cart. All null/0 off the unpaid lane (and on
+   * older rows / when the flag is off), so they must be treated as optional forever. Fed to the tested
+   * `resumeEligibility` gate (lib/resume.ts); this closes that file's documented wiring gap.
+   */
+  walletApplied: number;              // resume_wallet_applied — wallet already DEBITED/HELD against this unpaid order
+  resumeSessionId: string | null;     // the ORIGINAL Cashfree payment_session_id (unpaid, in-stock, unexpired only)
+  resumeExpiresAt: string | null;     // Cashfree order_expiry_time
+  resumeBlockedReason: string | null; // server's own refusal wording (today only stock)
+  unavailablePids: number[];          // resume_block_pids — the exact short lines
 }
 
 /** A server timestamp, or null for empty / all-zero dates. Returned as-written (IST, not TZ-shifted). */
@@ -206,6 +218,7 @@ export function mapOrderDetail(orderId: string, d: Record<string, unknown>): Ord
   const stageCode = Number(head.order_status ?? 0);
   const lines: OrderLineItem[] = lineRows
     .map((r) => ({
+      pid: Number(r.pro_id ?? 0),
       name: String(r.pro_name ?? '').trim(),
       qty: Number(r.qty ?? 0),
       price: Number(r.price ?? 0),
@@ -238,6 +251,17 @@ export function mapOrderDetail(orderId: string, d: Record<string, unknown>): Ord
     billingAddress: cleanAddress(d.billing_address),
     courier: String(head.courior_name ?? '').trim() || null,
     trackingLink: String(d.tracking_link ?? '').trim() || null,
+    // AKT-ORDERRESUME: resume fields — meaningful only off the paid lane. The backend WITHHOLDS the
+    // session for a paid / blocked / out-of-stock / expired order, so a present session IS the "still
+    // payable" signal; `resumeEligibility` (lib/resume.ts) is the single gate that interprets them.
+    walletApplied: payCode === 1 ? 0 : Math.max(0, Number(d.resume_wallet_applied ?? 0)),
+    resumeSessionId: payCode === 1 ? null : (String(d.payment_session_id ?? '').trim() || null),
+    resumeExpiresAt: payCode === 1 ? null : (String(d.order_expiry_time ?? '').trim() || null),
+    resumeBlockedReason: payCode === 1 ? null : (String(d.resume_block_reason ?? '').trim() || null),
+    unavailablePids: String(d.resume_block_pids ?? '')
+      .split(',')
+      .map((x) => Number(x.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0),
   };
 }
 
