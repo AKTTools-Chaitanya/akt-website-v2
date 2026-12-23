@@ -44,6 +44,11 @@ export async function GET() {
         address_id: id.addressId ?? null,
         shipping_id: id.shippingId ?? null,
         wallet: id.wallet === true,
+        // AKT-GSTCALLER: the GST invoice + caller this order was placed with, re-shown on resume so the
+        // resumed checkout matches what the customer submitted. Record-only; both sections stay editable.
+        gst_company: id.gstCompany ?? null,
+        gst_number: id.gstNumber ?? null,
+        agent_id: id.agentId ?? null,
       },
     },
     { headers: NO_STORE },

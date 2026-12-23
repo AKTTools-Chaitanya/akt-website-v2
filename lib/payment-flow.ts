@@ -178,11 +178,12 @@ export async function postDropped(
 }
 
 /**
- * AKT-PAIDFRESH — release a SETTLED order's checkout identity (POST /api/checkout/start-fresh) so the
- * next checkout is a fresh order rather than the same "already paid" ResumePanel. The BFF clears only a
- * confirmed-paid order (owner-scoped re-read); an unpaid order is a server-side no-op. Never throws — a
- * failure resolves to {cleared:false} and the caller still navigates to /cart, so the worst case is the
- * prior behaviour (the identity lingers to its 2h TTL).
+ * AKT-PAIDFRESH / AKT-ONESCREEN — release a SETTLED order's checkout identity (POST
+ * /api/checkout/start-fresh) so the next checkout is a fresh order instead of resuming the paid one.
+ * Checkout now calls this on EVERY entry (New App parity: clear identity on PAID), so a return after
+ * paying lands on a clean checkout, never a pending-order screen. The BFF clears only a confirmed-paid
+ * order (owner-scoped re-read); an unpaid order is a server-side no-op. Never throws — a failure resolves
+ * to {cleared:false} and entry proceeds as if there were no paid order (the prior, safe behaviour).
  */
 export async function postStartFresh(fetchImpl: typeof fetch = fetch): Promise<{ cleared: boolean }> {
   try {

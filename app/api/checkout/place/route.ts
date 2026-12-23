@@ -182,6 +182,12 @@ export async function POST(req: NextRequest) {
       // return. Record-only — never minting, never an amount.
       contentsKey: contentsKey(input),
       ...(serverAmount !== null ? { orderAmount: serverAmount } : {}), // omitted (= unavailable) when the backend gave none
+      // AKT-GSTCALLER: record-only, re-shown on resume (the New App records gst/billing on its identity).
+      // GST and the caller change neither what is ordered nor its price, so they never enter the hashed
+      // key and change no amount/order/hold — stored exactly like addressId/shippingId above.
+      ...(gstCompany ? { gstCompany } : {}),
+      ...(gstNumber ? { gstNumber } : {}),
+      ...(agentId ? { agentId } : {}),
     }, uid);
 
     const data: PlaceResult = {

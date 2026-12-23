@@ -145,6 +145,12 @@ export function checkoutDisplayPricing(args: {
 export interface OutstandingSelection {
   address_id: string | null;
   shipping_id: string | null;
+  // AKT-GSTCALLER: record-only GST invoice + caller the resumed order was placed with, re-shown on
+  // entry. Not used by resolveEntrySelection (they do not affect the delivery selection); the page
+  // prefills them only alongside a genuinely restored selection. Absent on pre-release orders.
+  gst_company?: string | null;
+  gst_number?: string | null;
+  agent_id?: string | null;
 }
 export interface EntrySelection {
   /** The address to select, or null when the customer has none (then openAddressSheet is true). */

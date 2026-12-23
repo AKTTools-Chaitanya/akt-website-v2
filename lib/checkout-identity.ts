@@ -61,6 +61,16 @@ export interface CheckoutIdentity {
   addressId?: string;
   shippingId?: string | null;
   /**
+   * AKT-GSTCALLER — the GST invoice + caller/agent this ref was submitted with, so a remounted Checkout
+   * re-shows them on resume (the New App records `gst`/`billing` on its own checkout identity). RECORD-ONLY,
+   * exactly like `addressId`/`shippingId`: GST and the caller change neither what is ordered nor its price,
+   * so they NEVER enter the hashed `key` and change no amount, order or hold. Absent on identities written
+   * before this release — the GST/caller sections then simply start empty on resume (the prior behaviour).
+   */
+  gstCompany?: string;
+  gstNumber?: string;
+  agentId?: string;
+  /**
    * AKT-WALLETHOLD: the ORDER'S CONTENTS fingerprint (lines + coupon + price; NOT address/courier/wallet),
    * so a resumed checkout can re-display the HELD committed wallet even when the delivery selection did not
    * re-resolve byte-identically across the UPI round-trip. Record-only; never enters the hashed `key`, is

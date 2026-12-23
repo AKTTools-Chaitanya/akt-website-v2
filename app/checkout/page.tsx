@@ -18,7 +18,6 @@ import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
 import { pollOrderOutcome, fetchOrderOutcome, postDropped, postStartFresh, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
-import { ResumePanel, type ResumeView } from '@/components/checkout/ResumePanel';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
 import { CouponWin } from '@/components/cart/CouponWin';
@@ -59,10 +58,6 @@ export default function CheckoutPage() {
   // AKT-UPIRETURN: a resumable, non-terminal outstanding order exists (from /api/checkout/outstanding).
   // Keeps the checkout gate from showing "empty cart" when a UPI round-trip leaves an order to resume.
   const [hasOutstanding, setHasOutstanding] = useState(false);
-  // AKT-ORDERRESUME: the FROZEN outstanding order (from /api/checkout/resume → api-view-order). When
-  // present, Checkout re-presents THIS order (frozen items/total/wallet) instead of re-pricing the live
-  // cart — the New App's "Continue payment" behaviour, now that a web remount can't keep it in memory.
-  const [resumeView, setResumeView] = useState<ResumeView | null>(null);
   const [addressId, setAddressId] = useState<number | null>(null);
   // Which address picker is open, if any. Delivery and billing share one <AddressSheet> (New App parity
   // — "Change" opens a focused address list, not an inline radio list expanding on the checkout page).
@@ -162,18 +157,26 @@ export default function CheckoutPage() {
       // wallet restoration fires. The wallet toggle is deliberately NOT forced on here — it returns
       // through the committed/outstanding path once the basket matches, so the wallet is never
       // auto-applied to a genuinely different basket.
-      const [addrRes, outRes, resumeRes] = await Promise.all([
+      // AKT-ONESCREEN: on entry, release a CONFIRMED-PAID order's identity. A paid order is never flagged
+      // terminal, so without this its identity keeps /api/checkout/outstanding returning it and the
+      // customer is stranded on a settled order (the post-payment lockout the 9fb154d "Start a new order"
+      // button cleared manually). `postStartFresh` reuses that same owner-scoped BFF, which clears ONLY a
+      // confirmed-paid order — a no-op on an unpaid (resumable) order and when there is no identity. It
+      // runs alongside the reads; when it clears, we IGNORE the (pre-clear) outstanding result and fall
+      // through to the normal fresh/empty flow. This is the New App's behaviour: it clears its checkout
+      // identity on PAID so a return to Checkout is a clean new order, never a pending-order screen. The
+      // PaidScreen's PurchaseTracker has already run its ownership-gated /api/payment/status read before
+      // any such re-entry, so GA4 `purchase` is unaffected.
+      const [addrRes, outRes, fresh] = await Promise.all([
         fetch('/api/addresses'),
         fetch('/api/checkout/outstanding').catch(() => null),
-        // AKT-ORDERRESUME: fetch the FROZEN outstanding order alongside, so a remounted Checkout can
-        // re-present the order exactly as placed instead of re-pricing the live (possibly drifted) cart.
-        // Returns null when there is no resumable order — then Checkout falls through to the normal flow.
-        fetch('/api/checkout/resume').catch(() => null),
+        postStartFresh(),
       ]);
       const list: Address[] = addrRes.ok ? ((await addrRes.json()).data?.addresses ?? []) : [];
       setAddresses(list);
+      const paidReleased = fresh.cleared === true;
       let restored: OutstandingSelection | null = null;
-      if (outRes && outRes.ok) {
+      if (!paidReleased && outRes && outRes.ok) {
         let data: (OutstandingSelection & { order_id?: string }) | null = null;
         try { data = (await outRes.json()).data ?? null; } catch { data = null; }
         // AKT-UPIRETURN: a non-terminal outstanding order (the endpoint already excludes terminal ones)
@@ -182,20 +185,24 @@ export default function CheckoutPage() {
         setHasOutstanding(!!data?.order_id);
         if (!selectionRestoredRef.current) restored = data;
       }
-      // AKT-ORDERRESUME: load the frozen order BEFORE clearing `loading`, so the resume view is known on
-      // first paint and the live-cart form never flashes in front of a resumable order.
-      if (resumeRes && resumeRes.ok) {
-        try {
-          const rv = (await resumeRes.json()).data as ResumeView | null;
-          setResumeView(rv && Array.isArray(rv.items) && rv.items.length > 0 ? rv : null);
-        } catch { setResumeView(null); }
-      }
       // `resolveEntrySelection` (pure, unit-tested) decides what to pre-select: the outstanding order's
       // address + courier when its address still exists, else the default address.
       const entry = resolveEntrySelection({ restored, addresses: list });
       if (entry.restored) {
         selectionRestoredRef.current = true;
         skipShipResetRef.current = true; // the addressId change below must not null the restored courier
+        // AKT-GSTCALLER: re-show the GST invoice + caller this order was placed with, alongside the
+        // address + courier restore — the record-only facts the New App keeps on its checkout identity.
+        // Both sections stay fully editable. Only when a genuine selection was restored (a since-deleted
+        // address falls back to the default — a genuinely different basket — so nothing is force-kept),
+        // and `gstPrefilledRef` latches so the saved-GST-profile prefill never overwrites the order's GST.
+        if (restored?.gst_number && restored?.gst_company) {
+          setGstCompany(restored.gst_company);
+          setGstNumber(restored.gst_number);
+          setGstOpen(true);
+          gstPrefilledRef.current = true;
+        }
+        if (restored?.agent_id) setAgentId(restored.agent_id);
       }
       setAddressId(entry.addressId);
       if (entry.shippingId) setShippingMethod(entry.shippingId);
@@ -527,53 +534,6 @@ export default function CheckoutPage() {
   }, [runPayment]);
 
   /**
-   * AKT-ORDERRESUME — resume from the FROZEN order (the reload case, where the in-memory session is
-   * gone). Re-open the order's ORIGINAL Cashfree session (from api-view-order), carrying the order's
-   * OWN frozen amount + items — never the live cart. No new order or ref is minted (the backend keeps
-   * the unpaid order ACTIVE); this just re-presents the one payment, exactly like `continuePayment`.
-   */
-  const continueResume = useCallback(() => {
-    const rv = resumeView;
-    if (!rv || !rv.resume.ok) return;
-    const ctx: PaymentCtx = {
-      orderId: rv.order_id,
-      amount: rv.wallet.online_paise / 100, // the order's own payable, not the live cart's
-      items: rv.items.map((it) => ({ item_id: String(it.pid), item_name: it.name, price: it.unit_paise / 100, quantity: it.qty })),
-      extras: {
-        ...(rv.totals.shipping_paise ? { shipping: rv.totals.shipping_paise / 100 } : {}),
-        ...(rv.totals.tax_paise ? { tax: rv.totals.tax_paise / 100 } : {}),
-      },
-    };
-    markPaymentInFlight(); // survive a deep-link-out reload so /cart forwards back to the resumable order
-    void runPayment(ctx, rv.resume.session_id);
-  }, [resumeView, runPayment]);
-
-  /**
-   * AKT-ORDERRESUME — "Change items": leave the resumable order and go to the cart. Deliberately editing
-   * the basket there starts a NEW order on the next checkout (the backend mints a fresh ref), so a
-   * genuinely changed basket never overwrites the outstanding one; the old order stays safe + resumable.
-   * Clear the in-flight marker first so /cart shows the cart instead of forwarding straight back here.
-   */
-  const changeItems = useCallback(() => {
-    clearPaymentInFlight();
-    window.location.assign('/cart');
-  }, []);
-
-  /**
-   * AKT-PAIDFRESH — "Start a new order" from a SETTLED (paid) pending-order panel. A paid order is never
-   * flagged terminal, so its identity cookie otherwise keeps resume/outstanding returning it (and the
-   * "already paid" panel replacing the form) for the 2h TTL — a post-payment checkout lockout. Release
-   * the paid order's identity server-side FIRST (BFF clears only a confirmed-paid order), then go to the
-   * cart, so the next checkout is a fresh order. Best-effort: on failure we still navigate (the identity
-   * would at worst persist to its TTL, the prior behaviour), and we never block the customer on it.
-   */
-  const startFresh = useCallback(async () => {
-    clearPaymentInFlight();
-    try { await postStartFresh(); } catch { /* best-effort — still navigate */ }
-    window.location.assign('/cart');
-  }, []);
-
-  /**
    * One ownership-gated status read (used by the result screens and by focus/return). Backend-only.
    * `reconcile` (D1) is set ONLY on the "they came back from an external surface while an attempt was
    * unresolved" path: it reconciles the order first (idempotent, RECONCILE-safe — see `resolveDropped`)
@@ -822,15 +782,12 @@ export default function CheckoutPage() {
   if (gate === 'empty') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Your cart is empty.</p><Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white">Browse parts</Link></Gate>;
   if (loading) return <CheckoutSkeleton />;
 
-  // AKT-ORDERRESUME (New-App parity): a resumable OUTSTANDING order re-presents ITSELF — the frozen
-  // items, total and held wallet from api-view-order — instead of re-pricing the live (possibly drifted)
-  // cart. This is the fix for "returned from UPI and the basket/total/wallet were wrong": the placed
-  // order is authoritative on return. `pay` (an in-flight attempt) is handled above and takes precedence;
-  // this is the reload/entry case where the in-memory session is gone. "Change items" is the explicit,
-  // never-silent path to a new basket (→ /cart → a fresh order on next checkout).
-  if (resumeView) {
-    return <ResumePanel view={resumeView} onContinue={continueResume} onChangeItems={changeItems} onStartNewOrder={startFresh} busy={placing || pay !== null} />;
-  }
+  // AKT-ONESCREEN (New-App parity): a resumable OUTSTANDING order is resumed IN the one Checkout screen
+  // — NOT a separate frozen-order panel. The normal section stack renders; the delivery address, GST,
+  // caller and delivery option stay editable; a "Previous payment is pending" note + the "Continue
+  // payment" label (below) mark the resume, and the existing place-route lifecycle (same ref → original
+  // session; a changed amount re-keys to a new order) carries it. This mirrors the New App's ReviewScreen,
+  // which keeps its single screen up on an outstanding order and never swaps in a different layout.
 
   const t = summary?.totals;
   const selected = addresses.find((a) => a.id === addressId);
@@ -1347,6 +1304,17 @@ export default function CheckoutPage() {
         )}
 
         {unavailableBanner}
+
+        {/* AKT-ONESCREEN (New App ReviewScreen "Previous payment is pending" note): a resumable
+            same-basket order is resumed IN this screen — the note marks it and the pay button reads
+            "Continue payment". Keyed on the same `w?.outstanding` signal as that label so the two never
+            disagree. The sections below stay editable; changing the address/delivery re-prices and, if the
+            amount moves, places a new order (the old one stays resumable) — never a stale-session charge. */}
+        {w?.outstanding && (
+          <div className="mb-3 rounded-xl border border-brand/25 bg-brand/[0.05] px-4 py-2.5 text-[12.5px] font-medium text-ink" role="status" data-testid="checkout-outstanding-note">
+            Previous payment is pending — continue below to finish paying. Your items, wallet and total are kept; you can still update the address, delivery, GST or agent.
+          </div>
+        )}
 
         {/* Mobile & tablet (below lg): one stacked column, in the approved New-App order. Unchanged. */}
         <div className="space-y-3 lg:hidden">

@@ -216,6 +216,31 @@ describe('AKT-SELRESTORE — raw addressId + shippingId are recorded for on-entr
   });
 });
 
+describe('AKT-GSTCALLER — raw GST invoice + caller are recorded for the resume prefill', () => {
+  it('round-trips the GST company/number and the agent id unchanged (all read back)', () => {
+    writeIdentity({ key: 'k', ref: 'web1-x-abc', orderId: 'O1', gstCompany: 'Acme Pvt Ltd', gstNumber: '07AACCA1234A1Z5', agentId: 'agent-42' }, UID);
+    const id = readIdentity(UID)!;
+    expect(id.gstCompany).toBe('Acme Pvt Ltd');
+    expect(id.gstNumber).toBe('07AACCA1234A1Z5');
+    expect(id.agentId).toBe('agent-42');
+  });
+  it('are RECORD-ONLY: GST and caller never enter the hashed key, so changing them keeps the same basket', () => {
+    // GST and the caller change neither what is ordered nor its price, exactly like addressId/shippingId
+    // above — they must not re-key the basket or the resumed order would be needlessly demoted.
+    writeIdentity({ ...resolveIdentity(BK, UID).identity, orderId: 'O1', wallet: true, gstCompany: 'Acme', gstNumber: '07AACCA1234A1Z5', agentId: 'agent-42' }, UID);
+    const r = resolveIdentity(BK, UID); // the live read carries NO gst/agent, yet the basket is unchanged
+    expect(r.sameBasket).toBe(true);
+    expect(r.identity.orderId).toBe('O1');
+  });
+  it('a legacy cookie without the fields reads them back as undefined (GST/caller start empty on resume)', () => {
+    writeIdentity({ key: 'k', ref: 'web1-x-abc', orderId: 'O1' }, UID);
+    const id = readIdentity(UID)!;
+    expect(id.gstCompany).toBeUndefined();
+    expect(id.gstNumber).toBeUndefined();
+    expect(id.agentId).toBeUndefined();
+  });
+});
+
 describe('F5 — AKT-WRESUME: resolveIdentity', () => {
   it('REUSES a wallet-funded order even when the live toggle reads OFF (does not invalidate)', () => {
     writeIdentity({ ...resolveIdentity(BK, UID).identity, orderId: 'O1', wallet: true, walletAmount: 500, orderAmount: 400 }, UID);

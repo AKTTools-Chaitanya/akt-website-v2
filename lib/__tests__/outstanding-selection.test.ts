@@ -36,9 +36,9 @@ const INPUT: BasketKeyInput = {
 };
 
 /** Place an order under a minted ref, recording the raw selection — mirrors /api/checkout/place. */
-function seedOutstanding(orderId = 'O1'): void {
+function seedOutstanding(orderId = 'O1', extras?: { gstCompany?: string; gstNumber?: string; agentId?: string }): void {
   const { identity } = resolveIdentity(INPUT, UID);
-  writeIdentity({ ...identity, orderId, wallet: INPUT.useWallet, walletAmount: 400, addressId: INPUT.addressId, shippingId: INPUT.shippingId }, UID);
+  writeIdentity({ ...identity, orderId, wallet: INPUT.useWallet, walletAmount: 400, addressId: INPUT.addressId, shippingId: INPUT.shippingId, ...extras }, UID);
 }
 const call = async () => (await GET()).json();
 
@@ -50,7 +50,17 @@ describe('/api/checkout/outstanding', () => {
     seedOutstanding('O1');
     const j = await call();
     expect(j.ok).toBe(true);
-    expect(j.data).toEqual({ order_id: 'O1', address_id: '59301', shipping_id: 'standard:Delhivery', wallet: true });
+    expect(j.data).toEqual({ order_id: 'O1', address_id: '59301', shipping_id: 'standard:Delhivery', wallet: true, gst_company: null, gst_number: null, agent_id: null });
+  });
+
+  it('AKT-GSTCALLER: re-exposes the GST invoice + caller the order was placed with, for the resume prefill', async () => {
+    seedOutstanding('O1', { gstCompany: 'Acme Pvt Ltd', gstNumber: '07AACCA1234A1Z5', agentId: 'agent-42' });
+    const j = await call();
+    expect(j.ok).toBe(true);
+    expect(j.data).toEqual({
+      order_id: 'O1', address_id: '59301', shipping_id: 'standard:Delhivery', wallet: true,
+      gst_company: 'Acme Pvt Ltd', gst_number: '07AACCA1234A1Z5', agent_id: 'agent-42',
+    });
   });
 
   it('returns null when there is no identity at all (nothing to restore)', async () => {
@@ -87,6 +97,6 @@ describe('/api/checkout/outstanding', () => {
     const { identity } = resolveIdentity(INPUT, UID);
     writeIdentity({ ...identity, orderId: 'O1', wallet: true }, UID); // pre-AKT-SELRESTORE shape
     const j = await call();
-    expect(j.data).toEqual({ order_id: 'O1', address_id: null, shipping_id: null, wallet: true });
+    expect(j.data).toEqual({ order_id: 'O1', address_id: null, shipping_id: null, wallet: true, gst_company: null, gst_number: null, agent_id: null });
   });
 });

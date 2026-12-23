@@ -7,13 +7,12 @@ import { getOrderDetail } from '@/lib/orders-api';
  * AKT-PAIDFRESH — release a SETTLED order's checkout identity so the customer can start a new order.
  *
  * WHY. A PAID order is deliberately NEVER flagged terminal (a paid order is not terminal — see
- * lib/checkout-identity `markIdentityTerminal`), so its identity cookie keeps /api/checkout/resume and
- * /api/checkout/outstanding returning it for the whole 2h cookie TTL. Checkout then renders the
- * "already paid — Your pending order" ResumePanel IN PLACE OF the form, and that panel's
- * "Start a new order" button — tapped precisely to buy something else — previously went to /cart
- * WITHOUT releasing the identity, so the next checkout re-showed the same paid order. The net effect was
- * a post-payment checkout LOCKOUT that lasted until the cookie expired. This endpoint releases the
- * identity ON THAT ONE EXPLICIT ACTION, so the next checkout starts a fresh order.
+ * lib/checkout-identity `markIdentityTerminal`), so its identity cookie keeps /api/checkout/outstanding
+ * returning it for the whole 2h cookie TTL. Without releasing it, a return to Checkout after paying would
+ * keep resuming the settled order — a post-payment checkout LOCKOUT lasting until the cookie expired.
+ * AKT-ONESCREEN: Checkout now POSTs here on EVERY entry (New App parity — clear identity on PAID), so a
+ * confirmed-paid order's identity is released automatically and the next checkout starts a fresh order.
+ * (This subsumes the earlier manual "Start a new order" button; the endpoint itself is unchanged.)
  *
  * SAFETY / SCOPE:
  *   - Clears ONLY when the stored order is confirmed PAID, re-read via the owner-scoped api-view-order
