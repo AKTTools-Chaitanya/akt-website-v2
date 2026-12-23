@@ -16,7 +16,7 @@ import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
-import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
+import { pollOrderOutcome, fetchOrderOutcome, postDropped, postStartFresh, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { ResumePanel, type ResumeView } from '@/components/checkout/ResumePanel';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
@@ -560,6 +560,20 @@ export default function CheckoutPage() {
   }, []);
 
   /**
+   * AKT-PAIDFRESH — "Start a new order" from a SETTLED (paid) pending-order panel. A paid order is never
+   * flagged terminal, so its identity cookie otherwise keeps resume/outstanding returning it (and the
+   * "already paid" panel replacing the form) for the 2h TTL — a post-payment checkout lockout. Release
+   * the paid order's identity server-side FIRST (BFF clears only a confirmed-paid order), then go to the
+   * cart, so the next checkout is a fresh order. Best-effort: on failure we still navigate (the identity
+   * would at worst persist to its TTL, the prior behaviour), and we never block the customer on it.
+   */
+  const startFresh = useCallback(async () => {
+    clearPaymentInFlight();
+    try { await postStartFresh(); } catch { /* best-effort — still navigate */ }
+    window.location.assign('/cart');
+  }, []);
+
+  /**
    * One ownership-gated status read (used by the result screens and by focus/return). Backend-only.
    * `reconcile` (D1) is set ONLY on the "they came back from an external surface while an attempt was
    * unresolved" path: it reconciles the order first (idempotent, RECONCILE-safe — see `resolveDropped`)
@@ -815,7 +829,7 @@ export default function CheckoutPage() {
   // this is the reload/entry case where the in-memory session is gone. "Change items" is the explicit,
   // never-silent path to a new basket (→ /cart → a fresh order on next checkout).
   if (resumeView) {
-    return <ResumePanel view={resumeView} onContinue={continueResume} onChangeItems={changeItems} busy={placing || pay !== null} />;
+    return <ResumePanel view={resumeView} onContinue={continueResume} onChangeItems={changeItems} onStartNewOrder={startFresh} busy={placing || pay !== null} />;
   }
 
   const t = summary?.totals;

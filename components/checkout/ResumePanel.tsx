@@ -19,6 +19,11 @@ import { mediaUrl } from '@/lib/media';
  *   - Change items → go to the cart. Deliberately editing the basket there starts a NEW order on the
  *     next checkout (the backend mints a fresh ref), so a genuinely changed basket never overwrites the
  *     outstanding one. The old order stays safe and resumable until it is paid, reconciled or expires.
+ *
+ * When the order is NOT resumable the secondary CTA reads "Start a new order" and fires `onStartNewOrder`
+ * (AKT-PAIDFRESH) instead of `onChangeItems`: a SETTLED order is never flagged terminal, so its identity
+ * must be released explicitly here or the next checkout re-shows this same "already paid" panel for the
+ * whole 2h cookie TTL. `onStartNewOrder` releases a confirmed-paid identity server-side, then → /cart.
  */
 
 export interface ResumeItem {
@@ -57,11 +62,13 @@ export function ResumePanel({
   view,
   onContinue,
   onChangeItems,
+  onStartNewOrder,
   busy,
 }: {
   view: ResumeView;
   onContinue: () => void;
   onChangeItems: () => void;
+  onStartNewOrder: () => void;
   busy: boolean;
 }) {
   const resumable = view.resume.ok;
@@ -156,7 +163,7 @@ export function ResumePanel({
           </button>
         ) : null}
         <button
-          onClick={onChangeItems}
+          onClick={resumable ? onChangeItems : onStartNewOrder}
           disabled={busy}
           className={`w-full rounded-xl px-6 py-3 text-sm font-semibold active:scale-[0.99] disabled:opacity-60 ${
             resumable ? 'bg-surface-strong text-ink' : 'bg-brand text-white'
