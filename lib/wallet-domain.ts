@@ -86,6 +86,39 @@ export function classifyTopupState(state: string): TopupOutcome {
   return 'failed';
 }
 
+/* --------------------------------- resumable (in-flight) top-up --------------------------------- */
+
+/** Minutes a just-created top-up stays worth auto-resuming on screen entry. Matches the backend hold
+ *  sweeper cadence (≤60 min, config/akt_whold.php); a pending row older than this is a genuinely
+ *  abandoned top-up and is left as ordinary history, never auto-resumed. */
+export const RESUMABLE_TOPUP_WINDOW_MS = 30 * 60_000;
+
+/**
+ * The newest UNSETTLED top-up still worth resuming when the wallet screen (re)mounts — i.e. the latest
+ * `pending` CREDIT row created within {@link RESUMABLE_TOPUP_WINDOW_MS}. This is how a browser refresh,
+ * a navigate-away-and-return, or a reopen recovers an in-flight top-up WITHOUT any new backend surface:
+ * the pending row is already on the history page (api-user-wallets), and its `reference` is the Cashfree
+ * order id the status endpoint verifies against. Pure + total — unit-tested.
+ *
+ * `history` is newest-first, so the first qualifying row is the latest. Only `add` rows (credits) can be
+ * a resumable top-up; a `held` debit is never one. A row whose timestamp cannot be parsed is treated as
+ * resumable (the newest-row signal stands) rather than silently dropped. NEVER returns a settled row, so
+ * money is never presented as spendable from here — the available balance stays the server's figure.
+ */
+export function findResumableTopup(
+  history: WalletTxn[],
+  now: number = Date.now(),
+  withinMs: number = RESUMABLE_TOPUP_WINDOW_MS,
+): WalletTxn | null {
+  for (const t of history) {
+    if (t.direction !== 'credit' || t.status !== 'pending') continue;
+    const ts = Date.parse((t.createdAt || '').replace(' ', 'T'));
+    if (Number.isFinite(ts) && now - ts > withinMs) continue; // too old → abandoned, leave as history
+    return t;
+  }
+  return null;
+}
+
 /* --------------------------------- top-up amount validation --------------------------------- */
 // Client-enforced because the server validates only `amount: required`. Whole rupees (INT column).
 

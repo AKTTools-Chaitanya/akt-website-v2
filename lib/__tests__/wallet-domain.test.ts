@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   walletTxnStatus, WALLET_TXN_LABEL, amountSign, classifyTopupState,
   validateTopupAmount, makeSingleFlight, TOPUP_MIN, TOPUP_MAX,
+  findResumableTopup, RESUMABLE_TOPUP_WINDOW_MS, type WalletTxn,
 } from '../wallet-domain';
 
 /**
@@ -98,5 +99,43 @@ describe('makeSingleFlight (duplicate-submission latch)', () => {
     const sf = makeSingleFlight();
     expect(await sf.run(async () => 1)).toBe(1);
     expect(await sf.run(async () => 2)).toBe(2);
+  });
+});
+
+describe('findResumableTopup (recover an in-flight top-up on screen entry)', () => {
+  const NOW = Date.parse('2026-12-23T15:00:00Z');
+  const row = (over: Partial<WalletTxn> = {}): WalletTxn => ({
+    id: '1', direction: 'credit', amount: 500, status: 'pending', label: 'Pending',
+    remarks: 'Add Money By App', reference: 'AKTW-1', orderId: null,
+    createdAt: new Date(NOW - 60_000).toISOString(), ...over,
+  });
+
+  it('returns the newest recent PENDING credit (the just-paid top-up)', () => {
+    const t = findResumableTopup([row()], NOW);
+    expect(t?.reference).toBe('AKTW-1');
+  });
+
+  it('ignores a SETTLED credit — money is never resumed/shown as spendable from here', () => {
+    expect(findResumableTopup([row({ status: 'successful' })], NOW)).toBeNull();
+  });
+
+  it('ignores a pending DEBIT (an order hold is never a top-up)', () => {
+    expect(findResumableTopup([row({ direction: 'debit', status: 'held' })], NOW)).toBeNull();
+  });
+
+  it('ignores a STALE pending top-up older than the resume window', () => {
+    const stale = row({ createdAt: new Date(NOW - RESUMABLE_TOPUP_WINDOW_MS - 60_000).toISOString() });
+    expect(findResumableTopup([stale], NOW)).toBeNull();
+  });
+
+  it('picks the pending top-up even when a newer non-topup row sits above it (hold placed after top-up)', () => {
+    // History is newest-first: a hold (debit) created after the pending top-up is on top.
+    const hold = row({ id: '2', direction: 'debit', status: 'held', reference: 'ORD-9', createdAt: new Date(NOW - 10_000).toISOString() });
+    const pendingTopup = row({ id: '1', reference: 'AKTW-1', createdAt: new Date(NOW - 120_000).toISOString() });
+    expect(findResumableTopup([hold, pendingTopup], NOW)?.reference).toBe('AKTW-1');
+  });
+
+  it('treats an unparseable timestamp as resumable (the newest-row signal stands)', () => {
+    expect(findResumableTopup([row({ createdAt: '' })], NOW)?.reference).toBe('AKTW-1');
   });
 });
