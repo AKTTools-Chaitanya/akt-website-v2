@@ -103,6 +103,13 @@ export async function GET(req: NextRequest) {
     // describes the current hold, it never creates or releases one.
     const outstanding = committed !== null;
     const held = committed ?? 0;
+    // AKT-ONESCREEN — a resumable, same-basket outstanding order exists: the live basket still matches the
+    // order that was placed (resolveIdentity returns sameBasket=false for a terminal identity, so this is
+    // inherently non-terminal). This is the GENERAL resume signal the one-screen Checkout keys its
+    // "Previous payment is pending" note + "Continue payment" label on — unlike `wallet.outstanding`,
+    // which is wallet-specific (a HELD allocation) and false for a non-wallet order. Record-only; the
+    // place route still owns minting/idempotency and prices nothing here.
+    const resumable = sameBasket && !!identity.orderId;
 
     // AKT-RESVVIEW: name an unavailable item HERE, not only at Place Order. api-get-cart judges stock
     // on PHYSICAL qty; api-view-checkout judges on AVAILABILITY (physical minus live reservations) —
@@ -132,6 +139,7 @@ export async function GET(req: NextRequest) {
       changed: passedCartHash !== '' && cart.cart_hash !== '' && passedCartHash !== cart.cart_hash,
       ready: reasons.length === 0,
       reasons,
+      resumable,
       cart_hash: cart.cart_hash,
       items: cart.items,
       unavailable,

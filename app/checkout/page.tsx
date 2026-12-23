@@ -202,7 +202,7 @@ export default function CheckoutPage() {
           setGstOpen(true);
           gstPrefilledRef.current = true;
         }
-        if (restored?.agent_id) setAgentId(restored.agent_id);
+        if (restored?.agent_id) { setAgentId(restored.agent_id); loadAgents(); }
       }
       setAddressId(entry.addressId);
       if (entry.shippingId) setShippingMethod(entry.shippingId);
@@ -376,10 +376,11 @@ export default function CheckoutPage() {
     })();
   }, []);
 
-  // Agent picker — lazy-load the roster the first time it opens (New App loadAgents). A failure is
-  // silent; attribution is optional, so an empty list just means "no one to credit".
-  const openAgentPicker = useCallback(() => {
-    setAgentPicker(true);
+  // Agent roster loader — fetched once (New App loadAgents). A failure is silent; attribution is
+  // optional, so an empty list just means "no one to credit". AKT-GSTCALLER: this is needed BOTH when the
+  // picker opens AND on a resume that restored an agent — without the roster the restored agentId can't
+  // resolve to a NAME, so the Agent row would read "Not selected" even though the order carries a caller.
+  const loadAgents = useCallback(() => {
     if (agentsLoadedRef.current) return;
     agentsLoadedRef.current = true;
     setAgentsLoading(true);
@@ -388,6 +389,7 @@ export default function CheckoutPage() {
       finally { setAgentsLoading(false); }
     })();
   }, []);
+  const openAgentPicker = useCallback(() => { setAgentPicker(true); loadAgents(); }, [loadAgents]);
 
   // Apply / remove go through the existing BFF routes; the backend owns the reservation. On success we
   // re-read BOTH the cart (so the badge/drawer reflect the new total) and the checkout summary (the
@@ -796,6 +798,12 @@ export default function CheckoutPage() {
   const effDefaultId = effectiveDefaultId(addresses);
   const items = summary?.items ?? [];
   const w = summary?.wallet;
+  // AKT-ONESCREEN: the one-screen resume signal — a same-basket outstanding order is being resumed. The
+  // general `summary.resumable` covers ANY resumable order (the fix for non-wallet orders, which the
+  // wallet-only `w.outstanding` missed); `w.outstanding` is kept in the OR so a wallet HELD allocation on
+  // a contents-matched order still counts (AKT-WALLETHOLD). Drives the "Previous payment is pending" note
+  // and the "Continue payment" label — placing re-uses the same ref (sameBasket) to resume the order.
+  const resuming = summary?.resumable === true || !!w?.outstanding;
   const deliveryOptions = summary?.shipping_options ?? [];
   // New App parity: the selection is the customer's explicit choice only — never the server default,
   // so the row reads "unchosen" until they pick, and Pay is gated below on `deliveryChosen`.
@@ -861,7 +869,7 @@ export default function CheckoutPage() {
     : [];
   // New App parity: an outstanding same-basket order resumes rather than places anew, so the button
   // reads "Continue payment" (the backend answers the re-used ref with the existing order + session).
-  const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : (w?.outstanding ? 'Continue payment' : 'Place order');
+  const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : (resuming ? 'Continue payment' : 'Place order');
   // AKT-CKDELIVCTA: "Select delivery option" is enabled and OPENS the list — choosing a courier spends
   // no money, places no order and cannot fail, so the control never refuses the tap. Gated on there
   // being options to open (needsDelivery already implies deliveryOptions.length > 0). Once a courier is
@@ -1307,10 +1315,10 @@ export default function CheckoutPage() {
 
         {/* AKT-ONESCREEN (New App ReviewScreen "Previous payment is pending" note): a resumable
             same-basket order is resumed IN this screen — the note marks it and the pay button reads
-            "Continue payment". Keyed on the same `w?.outstanding` signal as that label so the two never
+            "Continue payment". Keyed on the same `resuming` signal as that label so the two never
             disagree. The sections below stay editable; changing the address/delivery re-prices and, if the
             amount moves, places a new order (the old one stays resumable) — never a stale-session charge. */}
-        {w?.outstanding && (
+        {resuming && (
           <div className="mb-3 rounded-xl border border-brand/25 bg-brand/[0.05] px-4 py-2.5 text-[12.5px] font-medium text-ink" role="status" data-testid="checkout-outstanding-note">
             Previous payment is pending — continue below to finish paying. Your items, wallet and total are kept; you can still update the address, delivery, GST or agent.
           </div>

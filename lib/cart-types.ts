@@ -79,6 +79,9 @@ export interface CheckoutSummary {
   changed: boolean;
   ready: boolean;
   reasons: string[];
+  /** AKT-ONESCREEN: a resumable, same-basket outstanding order exists (the one-screen resume signal —
+   *  drives the "Previous payment is pending" note + "Continue payment" label). Absent on older servers. */
+  resumable?: boolean;
   cart_hash: string;
   items: CartLine[];
   unavailable: UnavailableLine[];
