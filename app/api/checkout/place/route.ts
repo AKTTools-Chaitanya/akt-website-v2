@@ -188,6 +188,10 @@ export async function POST(req: NextRequest) {
       ...(gstCompany ? { gstCompany } : {}),
       ...(gstNumber ? { gstNumber } : {}),
       ...(agentId ? { agentId } : {}),
+      // AKT-BILLRESTORE (DEFECT B): the separate billing/second address, stored ONLY when a genuine one
+      // was submitted (billingAddr is defined → billingAddressId is set and differs from delivery). Record-
+      // only, never in the hashed key, changes no amount/order/hold — stored exactly like addressId above.
+      ...(billingAddr ? { billingAddressId } : {}),
     }, uid);
 
     const data: PlaceResult = {

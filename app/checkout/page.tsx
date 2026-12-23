@@ -203,6 +203,17 @@ export default function CheckoutPage() {
           gstPrefilledRef.current = true;
         }
         if (restored?.agent_id) { setAgentId(restored.agent_id); loadAgents(); }
+        // DEFECT A — wallet INTENT restore. Set the toggle from the submitted selection, gated on a GENUINE
+        // restore (never on a default fallback), so a terminal return re-checks "Use wallet" and the FRESH
+        // order re-applies the wallet (its old hold was released on reconcile — no double hold). For a
+        // non-terminal resume this mirrors the committed state the summary already restores, so it is
+        // consistent, never an over-apply to a different basket.
+        setUseWallet(restored?.wallet === true);
+        // DEFECT B — billing/second address restore, validated against the live address book (a since-
+        // deleted billing address simply falls back to "same as delivery"). Both sections stay editable.
+        if (restored?.billing_address_id && list.some((a) => String(a.id) === restored!.billing_address_id)) {
+          setBillingAddressId(Number(restored.billing_address_id));
+        }
       }
       setAddressId(entry.addressId);
       if (entry.shippingId) setShippingMethod(entry.shippingId);

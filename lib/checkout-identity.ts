@@ -71,6 +71,15 @@ export interface CheckoutIdentity {
   gstNumber?: string;
   agentId?: string;
   /**
+   * AKT-BILLRESTORE — the separate billing/second address id this order was placed with, so a remounted
+   * Checkout re-shows it on return (DEFECT B). RECORD-ONLY exactly like `addressId`/`agentId`: billing is
+   * invoice-only, changes neither what is ordered nor its price, so it NEVER enters the hashed `key` and
+   * changes no amount/order/hold. Stored only when a GENUINE separate billing was submitted (different from
+   * the delivery address). Absent on identities written before this release — billing then starts "same as
+   * delivery" on resume (the prior behaviour).
+   */
+  billingAddressId?: string | null;
+  /**
    * AKT-WALLETHOLD: the ORDER'S CONTENTS fingerprint (lines + coupon + price; NOT address/courier/wallet),
    * so a resumed checkout can re-display the HELD committed wallet even when the delivery selection did not
    * re-resolve byte-identically across the UPI round-trip. Record-only; never enters the hashed `key`, is

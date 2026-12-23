@@ -145,12 +145,21 @@ export function checkoutDisplayPricing(args: {
 export interface OutstandingSelection {
   address_id: string | null;
   shipping_id: string | null;
+  // The wallet INTENT the order was submitted with (record-only), re-checked on entry alongside a
+  // genuinely restored selection so a terminal return re-applies the wallet to the fresh order.
+  wallet?: boolean;
   // AKT-GSTCALLER: record-only GST invoice + caller the resumed order was placed with, re-shown on
   // entry. Not used by resolveEntrySelection (they do not affect the delivery selection); the page
   // prefills them only alongside a genuinely restored selection. Absent on pre-release orders.
   gst_company?: string | null;
   gst_number?: string | null;
   agent_id?: string | null;
+  // AKT-BILLRESTORE (DEFECT B): record-only separate billing/second address, re-shown on entry alongside a
+  // genuinely restored selection. The page validates it against the live book before applying.
+  billing_address_id?: string | null;
+  // DEFECT A: false when the restored order is terminal — its SELECTIONS are restored but it is NOT a
+  // resumable order (the page shows a fresh "Pay", not "Continue payment"). `order_id` is null in that case.
+  resumable?: boolean;
 }
 export interface EntrySelection {
   /** The address to select, or null when the customer has none (then openAddressSheet is true). */
