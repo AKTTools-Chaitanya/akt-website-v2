@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection, type OutstandingSelection } from '@/lib/checkout-gate';
-import { installReturnToCheckoutGuard } from '@/lib/checkout-nav';
+import { installReturnToCheckoutGuard, shouldArmFormBackGuard } from '@/lib/checkout-nav';
 import { shouldApplySummary } from '@/lib/summary-apply';
-import { markPaymentInFlight, clearPaymentInFlight } from '@/lib/checkout-resume-marker';
+import { markPaymentInFlight, clearPaymentInFlight, paymentInFlightRecently } from '@/lib/checkout-resume-marker';
 import { effectiveDefaultId } from '@/lib/address-validation';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
@@ -58,6 +58,11 @@ export default function CheckoutPage() {
   // AKT-UPIRETURN: a resumable, non-terminal outstanding order exists (from /api/checkout/outstanding).
   // Keeps the checkout gate from showing "empty cart" when a UPI round-trip leaves an order to resume.
   const [hasOutstanding, setHasOutstanding] = useState(false);
+  // AKT-UPIRETURN3: capture the reload-surviving "returned from a payment excursion" marker ONCE at
+  // mount. It is synchronous (unlike `hasOutstanding`, which is false on a terminal return and only
+  // flips true after the async /outstanding read), so the form Back-guard can arm immediately and for
+  // terminal returns too — closing the window where the first Back walked out to the launching app.
+  const [returnedFromPayment] = useState(() => typeof window !== 'undefined' && paymentInFlightRecently());
   const [addressId, setAddressId] = useState<number | null>(null);
   // Which address picker is open, if any. Delivery and billing share one <AddressSheet> (New App parity
   // — "Change" opens a focused address list, not an inline radio list expanding on the checkout page).
@@ -690,8 +695,13 @@ export default function CheckoutPage() {
   // does not auto-forward straight back here (no loop); the order stays resumable server-side, so the
   // customer can re-enter checkout from the cart. The overlay case keeps its own guard (above); this one
   // is scoped to `!payOpen`, so the two never both arm.
+  // Arm when the FORM is showing and either a resumable order exists OR we just returned from a payment
+  // excursion (terminal return / pre-/outstanding window). Keyed on this one boolean so the sentinel is
+  // pushed exactly once per armed period: it stays true as `hasOutstanding` resolves, and only tears
+  // down when the overlay opens (payOpen) — then re-arms when it closes.
+  const armFormBackGuard = shouldArmFormBackGuard({ payOpen, hasOutstanding, returnedFromPayment });
   useEffect(() => {
-    if (!(hasOutstanding && !payOpen)) return;
+    if (!armFormBackGuard) return;
     if (typeof window === 'undefined' || typeof window.history?.pushState !== 'function') return;
     let active = true;
     try { window.history.pushState({ aktResumeGuard: true }, ''); } catch { return; }
@@ -703,7 +713,7 @@ export default function CheckoutPage() {
     };
     window.addEventListener('popstate', onPop);
     return () => { active = false; window.removeEventListener('popstate', onPop); };
-  }, [hasOutstanding, payOpen]);
+  }, [armFormBackGuard]);
 
   // AKT-UPIRETURN: a CONFIRMED PAID verdict ends the excursion — clear the resume marker. A paid order
   // deliberately KEEPS its checkout identity (so PurchaseTracker can fire), so /api/checkout/outstanding
