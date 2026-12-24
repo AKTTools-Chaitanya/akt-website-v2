@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useCart } from '@/lib/cart';
+import { useCart, packOf, stepUp, stepDown } from '@/lib/cart';
 import { mediaUrl } from '@/lib/media';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem } from '@/lib/analytics';
@@ -74,7 +74,8 @@ export function CartDrawer() {
           <>
             <div className="flex-1 divide-y divide-ink/10 overflow-y-auto px-5">
               {items.map((it) => {
-                const atMax = it.maxOrder ? it.qty >= it.maxOrder : false;
+                const pack = packOf(it);
+                const atMax = pack.max ? it.qty >= pack.max : false;
                 const atStock = it.available != null ? it.qty >= it.available : false;
                 const oos = it.inStock === false;
                 return (
@@ -89,6 +90,9 @@ export function CartDrawer() {
                       <Link href={`/product/details/${it.slug}`} onClick={closeDrawer} className="line-clamp-2 text-[13px] font-medium text-ink hover:text-brand">
                         {it.name}
                       </Link>
+                      {pack.min > 1 ? (
+                        <p className="mt-0.5 text-[11px] text-ink-muted">Pack of {pack.min}{pack.jump > 1 && pack.jump !== pack.min ? ` · steps of ${pack.jump}` : ''}</p>
+                      ) : null}
                       {oos ? (
                         <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-signal"><span className="h-1.5 w-1.5 rounded-full bg-signal" />Out of stock — remove to continue</p>
                       ) : it.lowStock && it.available != null && (
@@ -96,9 +100,9 @@ export function CartDrawer() {
                       )}
                       <div className="mt-2 flex items-center justify-between">
                         <div className="inline-flex h-8 items-center rounded-lg border border-ink/15">
-                          <button onClick={() => setQty(it.id, it.qty - 1)} aria-label="Decrease" className="flex h-full w-8 items-center justify-center text-ink-muted hover:text-ink">−</button>
+                          <button onClick={() => setQty(it.id, stepDown(it))} aria-label={pack.min > 1 && it.qty <= pack.min ? 'Remove' : 'Decrease'} className="flex h-full w-8 items-center justify-center text-ink-muted hover:text-ink">−</button>
                           <span className="w-8 text-center text-[13px] font-semibold tabular-nums">{it.qty}</span>
-                          <button onClick={() => setQty(it.id, it.qty + 1)} disabled={atMax || atStock} aria-label="Increase" className="flex h-full w-8 items-center justify-center text-ink-muted hover:text-ink disabled:opacity-30">+</button>
+                          <button onClick={() => { const n = stepUp(it); if (n > it.qty) setQty(it.id, n); }} disabled={atMax || atStock} aria-label="Increase" className="flex h-full w-8 items-center justify-center text-ink-muted hover:text-ink disabled:opacity-30">+</button>
                         </div>
                         <div className="text-right">
                           <div className="text-[13px] font-semibold tabular-nums text-ink">{inr(it.price * it.qty)}</div>

@@ -86,7 +86,11 @@ export function ProductCard({ p, badge, listName, meta }: { p: Product; badge?: 
           ) : null}
         </span>
         <QuickAdd
-          item={{ id: String(p.pro_id ?? (p as { id?: string }).id), name: p.pro_name, price: pv.price, image: img, slug: p.pro_url }}
+          item={{
+            id: String(p.pro_id ?? (p as { id?: string }).id), name: p.pro_name, price: pv.price, image: img, slug: p.pro_url,
+            minOrder: Number((p as { min_order?: number }).min_order) || undefined,
+            jumpValue: Number((p as { jump_value?: number }).jump_value) || undefined,
+          }}
           disabled={!available}
         />
       </div>

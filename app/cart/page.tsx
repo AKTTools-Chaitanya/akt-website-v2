@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCart } from '@/lib/cart';
+import { useCart, packOf, stepUp, stepDown } from '@/lib/cart';
 import { clearPaymentInFlight, paymentInFlightRecently } from '@/lib/checkout-resume-marker';
 import { shouldForwardCartToCheckout } from '@/lib/summary-apply';
 import { mediaUrl } from '@/lib/media';
@@ -233,7 +233,8 @@ export default function CartPage() {
 
           <div className="overflow-hidden rounded-2xl border border-surface-border bg-surface">
             {items.map((it, i) => {
-              const atMax = it.maxOrder ? it.qty >= it.maxOrder : false;
+              const pack = packOf(it);
+              const atMax = pack.max ? it.qty >= pack.max : false;
               const atStock = it.available != null ? it.qty >= it.available : false;
               const oos = it.inStock === false;
               return (
@@ -267,11 +268,15 @@ export default function CartPage() {
                       )}
                     </div>
 
+                    {pack.min > 1 ? (
+                      <p className="mt-1 text-[11.5px] text-ink-muted">Pack of {pack.min}{pack.jump > 1 && pack.jump !== pack.min ? ` · steps of ${pack.jump}` : ''}</p>
+                    ) : null}
+
                     <div className="mt-2.5 flex items-center justify-between">
                       <div className="inline-flex h-11 items-center rounded-xl border border-surface-border">
-                        <button onClick={() => setQty(it.id, it.qty - 1)} aria-label="Decrease" className="flex h-full w-11 items-center justify-center text-lg text-ink-soft active:text-brand">−</button>
+                        <button onClick={() => setQty(it.id, stepDown(it))} aria-label={pack.min > 1 && it.qty <= pack.min ? 'Remove' : 'Decrease'} className="flex h-full w-11 items-center justify-center text-lg text-ink-soft active:text-brand">−</button>
                         <span className="w-8 text-center text-[14px] font-semibold tabular-nums">{it.qty}</span>
-                        <button onClick={() => setQty(it.id, it.qty + 1)} disabled={atMax || atStock} aria-label="Increase" className="flex h-full w-11 items-center justify-center text-lg text-ink-soft active:text-brand disabled:opacity-30">+</button>
+                        <button onClick={() => { const n = stepUp(it); if (n > it.qty) setQty(it.id, n); }} disabled={atMax || atStock} aria-label="Increase" className="flex h-full w-11 items-center justify-center text-lg text-ink-soft active:text-brand disabled:opacity-30">+</button>
                       </div>
                       <div className="t-price-sm text-ink">{inr(it.price * it.qty)}</div>
                     </div>
