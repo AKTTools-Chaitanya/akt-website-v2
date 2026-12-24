@@ -6,8 +6,6 @@ import {
   purchaseEligible,
   firePurchaseIfPaid,
   wasPurchaseFired,
-  readStoredConsent,
-  applyStoredConsent,
   type PaymentStatusResp,
 } from '../analytics';
 
@@ -96,33 +94,5 @@ describe('firePurchaseIfPaid — fires once on PAID, deduped across refresh/navi
   it('never fires for an unreadable status', () => {
     expect(firePurchaseIfPaid({ status: { ok: false }, orderId: 'o-err', items, extras: {} })).toBe(false);
     expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(0);
-  });
-});
-
-describe('consent defaults + restore (granular analytics/ads)', () => {
-  it('readStoredConsent is null when the customer has made no choice (→ denied by default)', () => {
-    expect(readStoredConsent()).toBeNull();
-  });
-  it('reads the granular JSON choice, incl. analytics-only', () => {
-    store['akt_consent'] = JSON.stringify({ analytics: true, ads: false });
-    expect(readStoredConsent()).toEqual({ analytics: true, ads: false });
-  });
-  it('maps legacy "granted"/"denied" strings to both-true / both-false', () => {
-    store['akt_consent'] = 'granted';
-    expect(readStoredConsent()).toEqual({ analytics: true, ads: true });
-    store['akt_consent'] = 'denied';
-    expect(readStoredConsent()).toEqual({ analytics: false, ads: false });
-  });
-  it('applyStoredConsent re-applies a prior choice via gtag (analytics granted, ads denied), or no-ops when none', () => {
-    const calls: unknown[][] = [];
-    (globalThis as any).window.gtag = (...a: unknown[]) => calls.push(a);
-    expect(applyStoredConsent()).toBeNull(); // no choice → nothing applied
-    expect(calls).toHaveLength(0);
-    store['akt_consent'] = JSON.stringify({ analytics: true, ads: false });
-    expect(applyStoredConsent()).toEqual({ analytics: true, ads: false });
-    expect(calls[0][0]).toBe('consent');
-    expect(calls[0][1]).toBe('update');
-    expect((calls[0][2] as any).analytics_storage).toBe('granted');
-    expect((calls[0][2] as any).ad_storage).toBe('denied');
   });
 });

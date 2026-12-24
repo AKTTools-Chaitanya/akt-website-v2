@@ -3,8 +3,9 @@ import { config } from '@/lib/config';
 
 /**
  * Google Tag Manager + Consent Mode v2. Loaded only when a GTM id is set (so staging stays clean).
- * Consent DEFAULTS to denied and is granted only after the user accepts — compliant by default,
- * while url_passthrough + ads_data_redaction preserve conversion modeling in the meantime.
+ * Consent DEFAULTS to denied and stays denied — the in-app consent banner was removed (2026-12-25),
+ * so optional analytics/ad storage is not granted unless a future consent mechanism grants it;
+ * url_passthrough + ads_data_redaction preserve conversion modeling in the meantime.
  * GA4, Google Ads (Enhanced Conversions, remarketing), and Merchant tags are all managed inside
  * the GTM container — no code changes to add/adjust them later.
  */

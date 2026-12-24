@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { track, gtmPush, updateConsent } from '../gtm';
+import { track, gtmPush } from '../gtm';
 
 /** Minimal browser globals so the dataLayer/consent helpers run in node (no jsdom dependency). */
 type DL = Record<string, unknown>;
@@ -94,31 +94,5 @@ describe('GA4 event payloads (lib/gtm track.*)', () => {
       const ecom = (ev as any).ecommerce;
       if (ecom) for (const k of Object.keys(ecom)) expect(k).not.toMatch(banned);
     }
-  });
-});
-
-describe('Consent Mode v2 (updateConsent) — analytics and ads are SEPARATE', () => {
-  it('accept all → analytics + all three ad signals granted; persisted as JSON', () => {
-    updateConsent({ analytics: true, ads: true });
-    expect(last().consent).toEqual({ ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted', analytics_storage: 'granted' });
-    expect(JSON.parse(store['akt_consent'])).toEqual({ analytics: true, ads: true });
-  });
-
-  it('analytics only → analytics_storage granted but ALL ad signals stay denied (no silent ad grant)', () => {
-    updateConsent({ analytics: true, ads: false });
-    const c = last().consent as any;
-    expect(c.analytics_storage).toBe('granted');
-    expect(c.ad_storage).toBe('denied');
-    expect(c.ad_user_data).toBe('denied');
-    expect(c.ad_personalization).toBe('denied');
-    expect(JSON.parse(store['akt_consent'])).toEqual({ analytics: true, ads: false });
-  });
-
-  it('decline → everything denied (never auto-granted)', () => {
-    updateConsent({ analytics: false, ads: false });
-    const c = last().consent as any;
-    expect(c.analytics_storage).toBe('denied');
-    expect(c.ad_storage).toBe('denied');
-    expect(JSON.parse(store['akt_consent'])).toEqual({ analytics: false, ads: false });
   });
 });

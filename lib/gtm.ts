@@ -2,8 +2,9 @@
 
 /**
  * Consent-gated dataLayer helpers. All GA4 / Google Ads / Merchant events flow through GTM so tags
- * can be managed without redeploys, and everything respects Consent Mode v2 (default denied →
- * granted only after the user accepts). BigQuery-ready via GA4's native export.
+ * can be managed without redeploys, and everything respects Consent Mode v2 (default DENIED). The
+ * in-app consent banner was removed (2026-12-25); optional analytics/ad storage therefore stays
+ * denied unless a future consent mechanism grants it. BigQuery-ready via GA4's native export.
  */
 
 type DL = Record<string, unknown>;
@@ -93,29 +94,3 @@ export const track = {
     gtmPush({ event: 'sign_up', method });
   },
 };
-
-/** Separate analytics vs advertising consent — accepting analytics NEVER implies advertising. */
-export interface ConsentState {
-  analytics: boolean;
-  ads: boolean;
-}
-
-/**
- * Consent Mode v2 update — call when the user makes/changes a choice. `analytics_storage` follows the
- * analytics choice; the three ad signals follow the ads choice, independently. Persisted as JSON so a
- * prior choice is restored on return; url_passthrough + ads_data_redaction keep modeling while denied.
- * Consent is NEVER granted automatically — only this call, from an explicit user action, grants it.
- */
-export function updateConsent(choice: ConsentState): void {
-  const analytics = choice.analytics ? 'granted' : 'denied';
-  const ads = choice.ads ? 'granted' : 'denied';
-  const consent = { ad_storage: ads, ad_user_data: ads, ad_personalization: ads, analytics_storage: analytics };
-  gtmPush({ event: 'consent_update', consent });
-  const w = window as unknown as { gtag?: (...a: unknown[]) => void };
-  w.gtag?.('consent', 'update', consent);
-  try {
-    localStorage.setItem('akt_consent', JSON.stringify(choice));
-  } catch {
-    /* ignore */
-  }
-}
