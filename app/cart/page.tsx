@@ -20,7 +20,7 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigi
 
 /** Cart — mobile-first, single column, sticky checkout bar. Desktop gets a pinned summary. */
 export default function CartPage() {
-  const { items, subtotal, summary, ready, mode, syncing, setQty, remove, applyCoupon, removeCoupon } = useCart();
+  const { items, subtotal, summary, ready, mode, syncing, setQty, remove, applyCoupon, removeCoupon, refresh } = useCart();
   const router = useRouter();
   // Eligible coupons for the rewards track's named offer (New App AKT-CARTREWARD). Loaded when signed
   // in and no coupon is applied; silent on failure — the track just shows the MOV marker then.
@@ -69,6 +69,15 @@ export default function CartPage() {
         router.replace('/checkout'); // navigating away — keep the latch set so no second replace fires
       } else {
         forwardingRef.current = false; // nothing to resume — allow a later bfcache/visibility re-check
+        // AKT-CARTSYNC: returned from a payment excursion but there is NOTHING to resume — the common
+        // cause is that the order is now PAID and the backend (AKT-CARTCLR) already cleared its purchased
+        // rows. The CartProvider is initialised once at app load and is not otherwise re-read on
+        // navigation, so this page would keep showing the STALE pre-payment snapshot while Checkout's
+        // fresh read correctly reports empty (the reported P1 mismatch). Re-read the AUTHORITATIVE server
+        // cart so the two agree. This adopts the server's own state — it never deletes locally — so items
+        // added AFTER the paid order (which the backend's created_on guard preserves) are shown, and a
+        // non-paid order's cart is untouched. Idempotent GET; the marker + forwardingRef keep it bounded.
+        refresh();
       }
     };
     void check(); // mount (and a fresh reload, which fires pageshow with persisted=false → handled below)
@@ -81,7 +90,7 @@ export default function CartPage() {
       window.removeEventListener('pageshow', onPageShow);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [router]);
+  }, [router, refresh]);
   const appliedCode = summary?.coupon?.code;
   // Load the coupon list whenever signed in (not only when nothing is applied) so the sheet's
   // Applied/Used tabs have data; re-fetch when the applied coupon changes so used/applied stay current.
