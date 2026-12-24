@@ -108,6 +108,10 @@ export default function CheckoutPage() {
   const [couponSheetOpen, setCouponSheetOpen] = useState(false);
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponErr, setCouponErr] = useState<string | null>(null);
+  // AKT-COUPONREVAL (P1): a neutral note shown after an ineligible coupon is auto-removed, so the
+  // vanished discount is explained without blocking the customer.
+  const [couponNotice, setCouponNotice] = useState<string | null>(null);
+  const autoRemovedCouponRef = useRef<string | null>(null);
   const [eligible, setEligible] = useState<EligibleCoupon[]>([]);
   const eligibleLoadedRef = useRef(false);
   // CouponWin (New App AKT-CPNWIN): armed on a successful apply, fires when the server totals confirm it.
@@ -430,7 +434,7 @@ export default function CheckoutPage() {
   // The best-offer "APPLY" chip on the card uses the same path; its failure shows under the card.
   const applyCode = useCallback(async (code: string) => {
     if (couponBusy) return;
-    setCouponBusy(true); setCouponErr(null);
+    setCouponBusy(true); setCouponErr(null); setCouponNotice(null);
     const r = await applyCouponResult(code);
     if (r.error) setCouponErr(r.error);
     setCouponBusy(false);
@@ -445,6 +449,28 @@ export default function CheckoutPage() {
     } catch { setCouponErr('Could not remove the coupon.'); }
     finally { setCouponBusy(false); }
   }, [couponBusy, refresh, loadSummary]);
+
+  // AKT-COUPONREVAL (P1): auto-revalidate the applied coupon against the basket. The backend is
+  // authoritative — on every summary read it re-checks the coupon and, when a basket change (quantity
+  // up/down, a removed line) drops the cart below the coupon's own rule, reports `coupon.invalidated`
+  // and blocks Pay with a `coupon_invalid` reason while the dead coupon stays reserved on the cart. That
+  // previously forced the customer to find and tap REMOVE before they could pay. Instead, clear the dead
+  // coupon automatically and let the summary recalculate (subtotal, discount, shipping, wallet, payable
+  // all refresh via loadSummary); the wallet intent is independent of the coupon and is preserved. Keyed
+  // + ref-guarded so it fires exactly once per invalidation and can never loop (after removal the coupon
+  // is gone, so `invalidated` is false and the ref resets).
+  useEffect(() => {
+    const c = summary?.coupon;
+    if (!c?.invalidated) { autoRemovedCouponRef.current = null; return; }
+    const code = c.code ?? '(coupon)';
+    if (autoRemovedCouponRef.current === code || couponBusy) return;
+    autoRemovedCouponRef.current = code;
+    void (async () => {
+      await removeCode();
+      setCouponErr(null);
+      setCouponNotice(`${code} was removed — it no longer applies to this cart.`);
+    })();
+  }, [summary?.coupon?.invalidated, summary?.coupon?.code, couponBusy, removeCode]);
 
   // Unmount: stop any in-flight poll and block late state writes.
   // Set alive TRUE on mount (not just rely on the initial ref): under React StrictMode (dev) the
@@ -1143,6 +1169,7 @@ export default function CheckoutPage() {
               </button>
             )}
             {couponErr && <p className="mt-2 text-[12px] text-danger">{couponErr}</p>}
+            {!couponErr && couponNotice && <p className="mt-2 text-[12px] text-ink-muted">{couponNotice}</p>}
           </section>
   );
   // Price details — collapsible; every figure is the server's own. (Mobile/tablet; the desktop
