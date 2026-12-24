@@ -7,6 +7,12 @@
 
 ---
 
+> **⛔ UPDATE 2026-12-24 (deploy phase) — verdict changed to BLOCKED — DO NOT DEPLOY.**
+> Preparing the deploy uncovered that the repo installer is **stale**: production and staging actually
+> run a newer **AKT-REOPEN-V2** policy (2026-12-22) that the repo has no record of. Running the repo
+> installer would **destroy** that newer code and install older, inconsistent logic. See **§12**.
+> The original readiness analysis (§1–§8, verdict "NOT READY") stands as written; §12 supersedes it.
+
 ## Verdict: ⚠️ NOT READY TO DEPLOY — three pre-deploy actions required
 
 The **feature logic, schema dependency, auth/ownership model, reopen policy, and New-App failure handling are all sound** (see §3–§6). Deployment is blocked only by operational items, not by the code's correctness:
@@ -140,3 +146,78 @@ The patch is additive and the installer asserts the shared support surfaces are 
 3. **Write `SUPPORT-REOPEN-PROD-DEPLOY.md`** (B3) including the reconciliation step.
 
 No schema change, no feature flag, no DNS change, no New-App code change. This audit is READ-ONLY and stops before any production deployment.
+
+---
+
+## 12. Deploy-phase execution log — BLOCKED (2026-12-24)
+
+Acting on approval to correct → reconcile → deploy, I corrected and validated the installer on
+disposable copies, then stopped before any production write when validation exposed a blocking
+divergence. **No production file was modified.** All work was on throwaway fixtures under
+`/root/akt-suppreopen-*` (since deleted), and their archive test-backups were cleaned up.
+
+### 12.1 Installer correction — DONE and validated
+`scripts/backend-patches/suppreopen.php` was corrected to the Buy-Again external-backup model:
+backups now go to `/root/akt-backups/web-bak-archive<path>.bak-suppreopen-<stamp>` (verified by
+size+md5, never overwritten, perms preserved, refuse-on-fail), write-failure restores from the
+external backup, and `--rollback` takes a verified external backup **before** stripping instead of
+requiring a beside-file `.bak` (the old guard made reconciliation impossible on prod). PHP 7.1 lint
+clean. Validation on disposable copies of the current prod files **passed every check**: dry-run
+refuses the half-applied state and writes nothing; `--rollback` reconciles and leaves **no** web-root
+`.bak`; a clean 5-file apply matches all 6 anchors once with all post-conditions + round-trips green;
+re-apply is idempotent (`ALREADY APPLIED`); `--rollback` restores the baseline **byte-for-byte**;
+duplicate anchors are refused; and the `CONFIRM-PRODUCTION-APPLY` gate refuses a live apply without
+the token. The correction itself is sound.
+
+### 12.2 THE BLOCKER — the repo installer is stale; prod/staging run AKT-REOPEN-V2
+
+The reconciliation proof (`strip → apply` should reproduce the live fragment) **failed** for
+`support_workflow_helper.php`: the block live on prod is **not** what the repo installer produces.
+Diffing them showed prod carries a newer, richer implementation the installer knows nothing about:
+
+**`AKT-REOPEN-V2` (dated 2026-12-22)** — a feature-flagged policy (`support_reopen_policy_v2`, dark
+by default) layered onto the reopen code:
+- `support_reopen_window_days()` → **10 calendar days** when the flag is on (else 14).
+- `support_reopen_in_window()` → a v2 branch anchored on **`first_closed_at`** (complaint-only,
+  fail-closed), instead of `closed_at/resolved_at/created_on`.
+- `support_customer_reopen()` → **one-customer-reopen maximum** via a new **`customer_reopen_count`**
+  column, spent atomically in the UPDATE, returning code `REOPEN_USED`.
+
+State across environments (read-only greps + schema probe, 2026-12-24):
+
+| File | Prod (`-live`) | Staging (`mrtechnobaba`) | Repo installer (2026-11-29) |
+|---|---|---|---|
+| `support_workflow_helper.php` | **AKT-REOPEN-V2** (md5 `2fb2f7fc…`) | **AKT-REOPEN-V2** (md5 `2fb2f7fc…` — **identical to prod**) | pre-v2 (14-day, no limit) |
+| `support_query_helper.php` | label (md5 `f84333c1…`) | label (**identical to prod**) | label (identical) |
+| `aktsupport_helper.php` | clean (no `can_reopen`) | **v2-aware `can_reopen`** (SELECTs `first_closed_at, customer_reopen_count`; enforces `< 1`) | old `can_reopen` (no v2 columns) |
+| `User.php` | clean (no endpoint) | `supportreopen_post` present | old `supportreopen_post` |
+| `routes.php` | clean (no route) | `api-support-reopen` present | old route |
+| `akt_ticket_tbl` | `first_closed_at` + `customer_reopen_count` **PRESENT** | — | n/a (patch does no DDL) |
+
+- **The repo has no record of AKT-REOPEN-V2** — not a patch script, not source. The installer that
+  produced it was never committed. Prod + staging are the only copies.
+- **Staging is the authoritative, complete, consistent implementation** (all 5 files in v2 form).
+- Prod carries only the two helper files (both byte-identical to staging) and remains **fully inert**
+  (no `can_reopen`, no endpoint, no route → button never shows, 404 never reachable — §5 still holds).
+
+### 12.3 Why the repo installer must NOT be run against prod
+
+1. Its `--rollback` strips the whole `AKT-SUPPREOPEN-BEGIN…END` block — which on prod **contains the
+   AKT-REOPEN-V2 code** — so reconciliation would **delete three weeks of newer, intentional work**.
+2. Its `--apply` would then install the **pre-v2** `aktsupport_helper.can_reopen` (wrong SELECT, no
+   `customer_reopen_count` predicate) and pre-v2 workflow helper — **inconsistent** with staging and
+   with the `first_closed_at`/`customer_reopen_count` columns already on prod. The result would be an
+   incoherent mix of v2 schema + v1 logic.
+
+### 12.4 Required path (decision for the owner — not taken here)
+
+Treat **staging as the source of truth** and deploy its **AKT-REOPEN-V2** versions of the three files
+prod is missing — `aktsupport_helper.php`, `User.php`, `config/routes.php` — via a proper
+anchored/idempotent installer **built for the v2 variant** (the external-backup mechanics from §12.1
+carry over; the anchors/replacements do not). Prod's `support_workflow_helper.php` and
+`support_query_helper.php` already match staging and need no change. Before enabling anything, confirm
+the `support_reopen_policy_v2` flag row and intended state. **Also recover and commit the AKT-REOPEN-V2
+source into the repo** — production currently runs reopen-policy code with no version-control record.
+
+**Final status: BLOCKED — DO NOT DEPLOY** (with the repo installer). The installer correction (§12.1)
+is complete and valid; the feature itself must be deployed from the v2 implementation, not this one.
