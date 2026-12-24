@@ -124,7 +124,7 @@ export function classifySdkResult(result: unknown): SdkOutcome {
  * "the sheet closed" signal that does not depend on the `checkout()` promise (a residual hidden
  * cashfree iframe can linger after close, so the iframe is NOT a close signal — the container is).
  */
-const MODAL_CONTAINER_ID = 'cashfree-modal-container';
+export const MODAL_CONTAINER_ID = 'cashfree-modal-container';
 
 /**
  * Pure present→absent transition tracker (no DOM dependency, so it is unit-testable). Seed it with a

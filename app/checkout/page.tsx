@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection, type OutstandingSelection } from '@/lib/checkout-gate';
-import { installReturnToCheckoutGuard } from '@/lib/checkout-nav';
+import { installReturnToCheckoutGuard, closeCashfreeModal } from '@/lib/checkout-nav';
 import { shouldApplySummary } from '@/lib/summary-apply';
 import { markPaymentInFlight, clearPaymentInFlight, paymentInFlightRecently } from '@/lib/checkout-resume-marker';
 import { effectiveDefaultId } from '@/lib/address-validation';
@@ -136,6 +136,9 @@ export default function CheckoutPage() {
   const recheckBusyRef = useRef(false);
   const payRef = useRef<PayState | null>(null);
   payRef.current = pay;
+  // AKT-PAYBACK: stable holder for the Back-guard's dismiss action (assigned below, after
+  // returnToCheckout is defined), so the guard effect depends only on the `paymentHeld` boolean.
+  const backHandlerRef = useRef<() => void>(() => {});
   // D1 (New-App parity): at-most-once-per-order client idempotency for the dropped-transaction call.
   // The shared endpoint has no server guard of its own; this guard (settled-set + in-flight latch)
   // guarantees we never double-ask a settled order, while a transient answer leaves it askable again.
@@ -621,11 +624,29 @@ export default function CheckoutPage() {
    * the paid order, so a success is never turned back into a payment.
    */
   const returnToCheckout = useCallback(() => {
+    // AKT-PAYBACK2 (2026-12-24): a Back/return while the Cashfree sheet is open must actually CLOSE the
+    // sheet — the v3 `_modal` has no SDK close, so remove its container (validated safe: same end state as
+    // Cashfree's own ✕, leaving only the SDK's hidden 0×0 comms iframe). Without this the React overlay
+    // dropped but the cross-origin Cashfree iframe stayed on screen, so Back appeared to "do nothing" and
+    // the customer kept pressing Back until the history walked out of AKT. No-op when no sheet is open.
+    closeCashfreeModal();
     payAbortRef.current?.abort(); // stop any in-flight launch/poll — recheck/return now owns the screen
     setVerify(null);
     setPay(null);                 // drop the payment screen → the editable checkout form renders
     void loadSummary();           // re-sync the resume cue (resumable / wallet-outstanding) from the backend
   }, [loadSummary]);
+
+  // AKT-PAYBACK: the Back-guard's dismiss action, kept in a ref so the guard effect can depend ONLY on
+  // the `paymentHeld` boolean (no re-mount churn) while always invoking the latest returnToCheckout.
+  // A no-op when already on the form (pay === null) — Back then simply re-arms and keeps the customer on
+  // /checkout. It only ABORTS the client wait; it NEVER marks the payment failed (the order stays
+  // ACTIVE/resumable and is reconciled by the backend).
+  backHandlerRef.current = () => {
+    // Close any open Cashfree sheet even if the overlay state has already cleared (defensive), then return
+    // to the resumable checkout form. returnToCheckout also closes the sheet, so this is belt-and-braces.
+    closeCashfreeModal();
+    if (payRef.current) returnToCheckout();
+  };
 
   /**
    * AKT-LATEPAID (New-App parity: features/checkout/CheckoutContext.tsx `checkOutstandingPaid`). While
@@ -723,22 +744,28 @@ export default function CheckoutPage() {
     return () => { window.removeEventListener('focus', onIdleReturn); document.removeEventListener('visibilitychange', onIdleReturn); };
   }, [pay, placing, refresh, loadSummary]);
 
-  // AKT-UPIRETURN: while the payment overlay is open, guard the browser Back button so returning from
-  // an external UPI app and pressing Back lands on the RESUMABLE checkout (dismiss the overlay to the
-  // checkout form, where the in-memory selection + committed wallet are intact) instead of navigating
-  // to /cart. Keyed on `payOpen` (a boolean) so it installs once when the overlay opens and tears down
-  // when it closes — phase transitions (launching→verifying→result) do not re-install. Scoped to the
-  // overlay, so Back is untouched everywhere else. (New App parity: its payment returns to Review.)
-  const payOpen = pay !== null;
+  // AKT-PAYBACK (2026-12-24): guard the browser Back button while the payment is HELD, so repeated Back
+  // never walks out of AKT (the field defect: Back during/after the Cashfree modal escaping to a Google
+  // new tab). "Held" = the overlay is shown and NOT in a final state (PAID / confirmed terminal), OR the
+  // overlay was dismissed to the form but a payment LAUNCHED IN THIS TAB is still pending/resumable
+  // (`hasOutstanding` + the in-flight marker). It is NOT armed on a cold outstanding-order entry (no
+  // launch this tab), so ordinary Back is untouched when no payment is active. Each Back dismisses the
+  // overlay to the resumable form (or stays on the form) — it NEVER marks the payment failed. On PAID /
+  // confirmed terminal the hold ends and normal Back is restored. (New App parity: payment returns to Review.)
+  const payFinal = pay?.phase === 'result' && (pay.outcome === 'PAID' || pay.outcome === 'TERMINATED' || pay.outcome === 'EXPIRED');
+  const paymentHeld = pay !== null ? !payFinal : (hasOutstanding && paymentInFlightRecently());
   useEffect(() => {
-    if (!payOpen) return;
-    // AKT-UPIRETURN: mark that a payment excursion is in progress in this tab. If the browser RELOADS
-    // the tab on return from the UPI app (so the Back guard below is gone with the unmounted page) and
-    // Back lands the customer on /cart, the cart reads this marker and forwards them back to the
-    // resumable checkout. Set when the overlay opens, cleared once that forward fires (or by TTL).
+    if (!paymentHeld) return;
+    // AKT-UPIRETURN: mark that a payment excursion is in progress in this tab. If the browser RELOADS the
+    // tab on return from the UPI app (so the Back guard below is gone with the unmounted page) and Back
+    // lands the customer on /cart, the cart reads this marker and forwards them back to the resumable
+    // checkout. Set while held, cleared once that forward fires, on PAID, or by TTL.
     markPaymentInFlight();
-    return installReturnToCheckoutGuard(() => setPay(null));
-  }, [payOpen]);
+    // AKT-PAYBACK: re-arming guard — every Back while held returns to checkout via backHandlerRef (which
+    // dismisses the overlay to the resumable form, or keeps the customer on the form). Disarms when
+    // `paymentHeld` goes false (PAID / confirmed terminal / no longer resumable).
+    return installReturnToCheckoutGuard(() => backHandlerRef.current());
+  }, [paymentHeld]);
 
   // AKT-BACKNAV: the checkout-specific "keep Back in-app" form guard was REMOVED here. It hard-navigated
   // every armed Back to /cart (window.location.assign) — a full reload that flashed a blank screen and
