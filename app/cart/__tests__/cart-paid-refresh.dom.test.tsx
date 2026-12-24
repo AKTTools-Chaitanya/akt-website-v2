@@ -7,14 +7,16 @@ import { markPaymentInFlight, clearPaymentInFlight } from '@/lib/checkout-resume
  * AKT-CARTSYNC (P1 cart-lifecycle fix) — after a backend-confirmed PAID order the backend clears the
  * purchased cart rows (AKT-CARTCLR, verified on staging), but the V2 CartProvider is initialised once at
  * app load and is not otherwise re-read on navigation, so the Cart page kept showing a STALE pre-payment
- * snapshot while Checkout's fresh read correctly reported empty. The fix: on a genuine return from a
- * payment excursion with NOTHING to resume (the PAID case), the cart page re-reads the AUTHORITATIVE
- * server cart via refresh(). These tests pin that wiring and its scope.
+ * snapshot while Checkout's fresh read correctly reported empty. The fix re-reads the AUTHORITATIVE
+ * server cart via refresh() on EVERY cart view — both an ordinary visit and a genuine return from a
+ * payment excursion with nothing to resume (the PAID case) — so a ghost line cleared out-of-band can
+ * never linger. The forward-to-checkout path stays marker-gated (an ordinary visit is never bounced).
+ * These tests pin that wiring and its scope.
  *
  * Covers owner tests: A/B (paid → products gone from Cart, Cart agrees with Checkout via the shared
  * server read), C/D (reload / browser-return re-reads — the durable sessionStorage marker survives both),
  * F (refresh is an idempotent GET; the marker + forwardingRef keep it bounded — no loop), G (an ordinary
- * cart visit with no payment marker never refetches/clears). E (post-order items preserved) is guaranteed
+ * cart visit reconciles with the server but never probes outstanding or forwards). E (post-order items preserved) is guaranteed
  * by adopting server truth: refresh() reads the server cart, which the backend's `created_on` guard leaves
  * post-order additions in — the client never deletes locally.
  */
@@ -66,12 +68,15 @@ describe('Cart page — AKT-CARTSYNC refresh on return from payment', () => {
   });
   afterEach(() => { vi.restoreAllMocks(); clearPaymentInFlight(); });
 
-  it('G: an ordinary cart visit (no payment marker) never refetches or probes outstanding', async () => {
+  it('G: an ordinary cart visit (no payment marker) reconciles with the server but never probes outstanding or forwards', async () => {
     render(<CartPage />);
     // give any async effect a chance to run
     await new Promise((r) => setTimeout(r, 20));
+    // AKT-CARTSYNC: an ordinary view re-reads the authoritative server cart so a ghost line cleared
+    // out-of-band (e.g. by the backend after a PAID order) can never linger while Checkout reports empty.
+    expect(h.cart.refresh).toHaveBeenCalled();
+    // ...but it must NOT probe the outstanding-order endpoint and must NEVER bounce the visit to checkout.
     expect(global.fetch).not.toHaveBeenCalled();
-    expect(h.cart.refresh).not.toHaveBeenCalled();
     expect(h.replace).not.toHaveBeenCalled();
   });
 

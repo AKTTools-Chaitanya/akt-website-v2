@@ -56,7 +56,20 @@ export default function CartPage() {
       if (forwardingRef.current) return; // a check is in flight or a forward is already under way
       // Gate on the per-tab marker FIRST: only a genuine return-from-payment may auto-forward. A
       // deliberate Cart visit (no recent marker) shows the cart — never bounce it to checkout.
-      if (!paymentInFlightRecently()) return;
+      if (!paymentInFlightRecently()) {
+        // AKT-CARTSYNC: an ordinary cart view. The CartProvider is initialised once at app load and is
+        // NOT otherwise re-read on client-side navigation, so an out-of-band change to the server cart —
+        // chiefly the backend (AKT-CARTCLR) clearing purchased rows after a PAID order, but also a change
+        // made from the New App or another tab — leaves this page showing a STALE snapshot while
+        // Checkout's fresh read correctly reports the true (often empty) cart. The reported symptom: Cart
+        // lists a purchased item and "Proceed to checkout" lands on "Your cart is empty". Re-read the
+        // AUTHORITATIVE server cart on every view so the two always agree. This adopts the server's own
+        // state and never deletes locally, so items added AFTER a paid order (preserved by the backend's
+        // created_on guard) still show. Idempotent GET; runs on mount, bfcache restore and tab return. It
+        // never navigates — an ordinary cart visit is still never bounced to checkout.
+        refresh();
+        return;
+      }
       forwardingRef.current = true;
       let hasResumableOrder = false;
       try {
