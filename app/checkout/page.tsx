@@ -17,7 +17,7 @@ import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
 import { pollOrderOutcome, fetchOrderOutcome, postDropped, postStartFresh, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
-import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
+import { PaymentBusyScreen, VerifyingScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
 import { CouponWin } from '@/components/cart/CouponWin';
@@ -123,6 +123,10 @@ export default function CheckoutPage() {
   const [placeErr, setPlaceErr] = useState('');
   const [pay, setPay] = useState<PayState | null>(null);
   const [rechecking, setRechecking] = useState(false);
+  // AKT-PAYUX: the live countdown for the active-poll screen. `seconds` = the real gap until the next
+  // backend check (reported by pollOrderOutcome.onSchedule); null = a check is running now. `nonce`
+  // changes on every schedule so VerifyingScreen resets its per-second ring. Presentational only.
+  const [verify, setVerify] = useState<{ seconds: number | null; nonce: number } | null>(null);
   // AKT-H2UI: true while a drop/reconcile is resolving a wallet hold — mirrors the New App's
   // `walletRestoring`. It drives the "Checking your payment — your amount is protected" wallet caption
   // and disables the wallet toggle, so the customer never sees a raw ₹0 or toggles mid-reconcile.
@@ -542,7 +546,15 @@ export default function CheckoutPage() {
     // runs first and owns the verdict, so an aborted-but-actually-paid attempt still reads PAID.
     const dropStatus = dropStatusForSdk(sdk.kind);
     setPay({ ctx, phase: 'verifying', outcome: null, sessionId });
-    const outcome = await pollOrderOutcome(ctx.orderId, { signal: controller.signal });
+    setVerify({ seconds: null, nonce: 0 }); // "checking now" for the immediate first read; the ring fills in per onSchedule
+    const outcome = await pollOrderOutcome(ctx.orderId, {
+      signal: controller.signal,
+      // AKT-PAYUX: a truthful countdown — pollOrderOutcome reports the REAL gap before each scheduled
+      // check (onSchedule) and when a check runs (onTick). UI-only; it changes neither the schedule nor
+      // the verdict. Ignore late callbacks after unmount/abort.
+      onSchedule: (waitMs) => { if (aliveRef.current && !controller.signal.aborted) setVerify((v) => ({ seconds: Math.max(1, Math.ceil(waitMs / 1000)), nonce: (v?.nonce ?? 0) + 1 })); },
+      onTick: () => { if (aliveRef.current && !controller.signal.aborted) setVerify((v) => ({ seconds: null, nonce: (v?.nonce ?? 0) + 1 })); },
+    });
     if (!aliveRef.current || controller.signal.aborted) return;
     // D1: the attempt ended unresolved (sheet closed / UPI-back / window elapsed) → reconcile the drop
     // promptly, then re-read so a just-applied termination shows now. V2 always sends RECONCILE
@@ -597,6 +609,23 @@ export default function CheckoutPage() {
     setRechecking(false);
     setPay((p) => (p ? { ...p, phase: 'result', outcome } : p));
   }, [resolveDropped]);
+
+  /**
+   * AKT-PAYUX "Return to checkout" — go back to the editable checkout form WITHOUT starting or
+   * duplicating anything. Clearing the in-memory `pay` state re-renders the SAME one-screen checkout; the
+   * pending order is still ACTIVE on the backend (its signed identity cookie is untouched), so the form
+   * re-shows the "Previous payment is pending" note + the "Continue payment" button and keeps the same
+   * order / basket / coupon / wallet reservation. This is pure client state + a read-only summary refresh —
+   * no api-submit-checkout, no new order, no new hold. If the order has since been PAID, the form's own
+   * entry logic (start-fresh-on-PAID, AKT-PAIDFRESH) lands on a clean fresh checkout instead of restarting
+   * the paid order, so a success is never turned back into a payment.
+   */
+  const returnToCheckout = useCallback(() => {
+    payAbortRef.current?.abort(); // stop any in-flight launch/poll — recheck/return now owns the screen
+    setVerify(null);
+    setPay(null);                 // drop the payment screen → the editable checkout form renders
+    void loadSummary();           // re-sync the resume cue (resumable / wallet-outstanding) from the backend
+  }, [loadSummary]);
 
   /**
    * AKT-LATEPAID (New-App parity: features/checkout/CheckoutContext.tsx `checkOutstandingPaid`). While
@@ -794,12 +823,12 @@ export default function CheckoutPage() {
 
   if (pay) {
     if (pay.phase === 'launching') return <PaymentBusyScreen label="Opening secure payment…" />;
-    if (pay.phase === 'verifying') return <PaymentBusyScreen label="Confirming your payment…" />;
-    if (pay.phase === 'session_missing') return <SessionMissingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} />;
+    if (pay.phase === 'verifying') return <VerifyingScreen seconds={verify?.seconds ?? null} nonce={verify?.nonce ?? 0} />;
+    if (pay.phase === 'session_missing') return <SessionMissingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onReturn={returnToCheckout} />;
     if (pay.outcome === 'PAID') return <PaidScreen ctx={pay.ctx} confirmedPaid={pay.confirmedPaid} />;
     if (pay.outcome === 'TERMINATED') return <TerminalScreen ctx={pay.ctx} expired={false} />;
     if (pay.outcome === 'EXPIRED') return <TerminalScreen ctx={pay.ctx} expired />;
-    return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} />; // ACTIVE / UNKNOWN — resumable
+    return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} onReturn={returnToCheckout} />; // ACTIVE / UNKNOWN — resumable
   }
   const gate = checkoutGateView({ ready, isServer: mode === 'server', modalOpen: loginOpen, cartCount: cart?.count ?? null, hasOutstanding });
   // Signed out, modal open → a CALM, STATIC backdrop sits behind the sign-in sheet.

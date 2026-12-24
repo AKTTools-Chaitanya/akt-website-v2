@@ -95,6 +95,16 @@ describe('pollOrderOutcome — 15s UI window; never terminates or mutates the or
     expect(ticks).toEqual(['UNKNOWN', 'ACTIVE', 'PAID']);
   });
 
+  it('reports the REAL gap before each scheduled check via onSchedule (truthful countdown source)', async () => {
+    const readOnce = vi.fn(async () => 'ACTIVE' as OrderOutcome); // never resolves → runs the full schedule
+    const schedule: number[] = [];
+    const c = fakeClock();
+    await pollOrderOutcome('o1', { readOnce, now: c.now, sleep: c.sleep, onSchedule: (ms) => schedule.push(ms) });
+    // one onSchedule per scheduled wait, each the clamped VERIFY_DELAYS gap; the last is clamped to the
+    // 15s window remainder (3+5=8 elapsed → 7s left, not the full 8s). The UI countdown derives from these.
+    expect(schedule).toEqual([3000, 5000, 7000]);
+  });
+
   // New-App parity (boundedVerification.test.tsx "pins the schedule itself"). These pin the ACTUAL
   // ported cadence so "just shorten the 15s window" or a drift back to a flat interval fails here.
   it('pins the New-App schedule: immediate read then gaps [3000,5000,8000], hard-capped at 15s', () => {

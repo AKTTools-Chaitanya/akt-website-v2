@@ -223,6 +223,13 @@ export interface PollOptions {
   signal?: AbortSignal;
   /** Called after every read, so the UI can reflect the latest interim status while polling. */
   onTick?: (outcome: OrderOutcome) => void;
+  /**
+   * Called right before each scheduled wait, with the ACTUAL gap (ms) until the next read — derived from
+   * the real poll schedule (the clamped {@link VERIFY_DELAYS} gap), so the UI can show a truthful
+   * "next check in N seconds" countdown instead of a made-up duration. Presentational only: it never
+   * changes the schedule, the reads, or the verdict.
+   */
+  onSchedule?: (waitMs: number) => void;
 }
 
 const defaultSleep = (ms: number, signal?: AbortSignal) =>
@@ -266,7 +273,9 @@ export async function pollOrderOutcome(orderId: string, opts: PollOptions = {}):
     if (opts.signal?.aborted) return last;
     const remaining = deadline - now();
     if (remaining <= 0) return last; // never schedule past the hard deadline
-    await sleep(Math.min(gap, remaining));
+    const waitMs = Math.min(gap, remaining);
+    opts.onSchedule?.(waitMs); // report the real upcoming gap so the UI countdown is truthful (presentational)
+    await sleep(waitMs);
     if (opts.signal?.aborted) return last;
     last = await readOnce(orderId);
     opts.onTick?.(last);

@@ -51,6 +51,61 @@ export function PaymentBusyScreen({ label }: { label: string }) {
   );
 }
 
+/**
+ * Active-polling screen — shown while the app automatically re-checks the backend payment status. It
+ * replaces the indefinite spinner with a truthful circular countdown DERIVED from the real poll schedule:
+ * the parent passes `seconds` = the actual gap until the next check (from pollOrderOutcome's onSchedule),
+ * and `nonce` changes on each new schedule so the ring resets. At zero the parent performs the scheduled
+ * check (zero is NEVER a failure). `seconds == null` means a check is running right now.
+ *
+ * Accessibility: the numeric ring is aria-hidden (so a screen reader is not spammed every second); a
+ * single stable `role="status"` line conveys the state in words, so meaning never depends on colour.
+ */
+export function VerifyingScreen({ seconds, nonce }: { seconds: number | null; nonce: number }) {
+  const [remaining, setRemaining] = useState<number | null>(seconds);
+  const total = seconds && seconds > 0 ? seconds : 1;
+  useEffect(() => {
+    setRemaining(seconds);
+    if (seconds == null || seconds <= 0) return;
+    const id = setInterval(() => setRemaining((r) => (r == null ? r : Math.max(0, r - 1))), 1000);
+    return () => clearInterval(id);
+  }, [seconds, nonce]);
+
+  const R = 34;
+  const C = 2 * Math.PI * R;
+  const frac = remaining == null ? 1 : Math.max(0, Math.min(1, remaining / total));
+  const checkingNow = remaining == null || remaining <= 0;
+
+  return (
+    <Shell>
+      <div className="relative mb-5 flex h-[88px] w-[88px] items-center justify-center" aria-hidden="true">
+        <svg className={`h-[88px] w-[88px] -rotate-90 ${checkingNow ? 'animate-spin' : ''}`} viewBox="0 0 80 80" fill="none">
+          <circle cx="40" cy="40" r={R} stroke="currentColor" strokeWidth="6" className="text-surface-border" />
+          <circle cx="40" cy="40" r={R} stroke="currentColor" strokeWidth="6" strokeLinecap="round" className="text-brand"
+            strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: 'stroke-dashoffset 1s linear' }} />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          {checkingNow ? (
+            <span className="text-[13px] font-semibold text-ink">Checking</span>
+          ) : (
+            <>
+              <span className="text-2xl font-black tabular-nums leading-none text-ink">{remaining}</span>
+              <span className="text-[11px] font-medium text-ink-muted">sec</span>
+            </>
+          )}
+        </div>
+      </div>
+      <h1 className="text-xl font-semibold text-ink">Checking payment</h1>
+      <p className="mt-1.5 text-sm text-ink-muted" aria-hidden="true">
+        {checkingNow ? 'Checking now…' : `Next check in ${remaining} second${remaining === 1 ? '' : 's'}.`}
+      </p>
+      {/* Stable, non-spammy announcement for assistive tech. */}
+      <p role="status" className="sr-only">We’re checking your payment. You don’t need to pay again.</p>
+      <p className="mt-4 text-[13px] text-ink-soft">You don’t need to pay again. Please don’t close this page.</p>
+    </Shell>
+  );
+}
+
 /** PAID — the only screen that claims success, and the only one that mounts PurchaseTracker. */
 export function PaidScreen({ ctx, confirmedPaid }: { ctx: PaymentCtx; confirmedPaid?: boolean }) {
   const orderHref = `/account/orders/${encodeURIComponent(ctx.orderId)}`;
@@ -125,44 +180,42 @@ function OrderNumberRow({ orderId }: { orderId: string }) {
 }
 
 /**
- * ACTIVE — payment not yet confirmed. Never says "paid". Offers a re-check (focus/return also
- * re-checks) and a safe way to come back. Does NOT start another payment while unresolved.
+ * ACTIVE — payment not yet confirmed. Never says "paid". Simple customer-facing copy (short lines, no
+ * jargon). Offers, in order: Continue payment (resume the SAME order), Return to checkout (edit the same
+ * order, no new order), and a smaller Check payment status. Does NOT start another payment while
+ * unresolved, and never creates a second order.
  */
-export function ProcessingScreen({ ctx, onRecheck, rechecking, onContinue }: { ctx: PaymentCtx; onRecheck: () => void; rechecking: boolean; onContinue?: () => void }) {
+export function ProcessingScreen({ ctx, onRecheck, rechecking, onContinue, onReturn }: { ctx: PaymentCtx; onRecheck: () => void; rechecking: boolean; onContinue?: () => void; onReturn?: () => void }) {
   const resumable = !!onContinue; // we hold the session → the order is ACTIVE and can be continued
   return (
     <Shell>
       <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-signal-soft text-signal">
         <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
       </div>
-      <h1 className="text-xl font-semibold text-ink">{resumable ? 'Finish your payment' : 'Payment processing'}</h1>
+      <h1 className="text-xl font-semibold text-ink">{resumable ? 'Finish your payment' : 'Checking your payment'}</h1>
       <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span> · {inr(ctx.amount)}</p>
-      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-[13px] text-ink-soft">
-        {resumable ? (
-          <>
-            <p className="font-medium text-ink">Your order is reserved</p>
-            <p className="mt-1">You left before the payment finished. Your basket, coupon and wallet amount are saved. Continue below to complete <span className="font-medium text-ink">this same order</span> — you won’t be charged twice and no new order is created. If you already paid, we’ll confirm it automatically.</p>
-          </>
-        ) : (
-          <>
-            <p className="font-medium text-ink">We’re confirming your payment</p>
-            <p className="mt-1">This can take a moment if your bank or UPI app is still finishing up. We’ll update your order as soon as the payment is confirmed — you don’t need to pay again. You can safely leave this page and check My account later.</p>
-          </>
-        )}
+      {/* One short status line — no long explanation, no repeated info. */}
+      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-sm text-ink-soft">
+        <p className="font-semibold text-ink">Your order is saved.</p>
+        <p className="mt-1">{resumable ? 'Continue payment to complete your order.' : 'We’ll confirm your payment shortly. You don’t need to pay again.'}</p>
       </div>
-      {/* AKT-H2UI wallet-safe assurance (New App StatusScreen verbatim): the hold is backend-owned and
-          is released only on a confirmed terminal/expiry — never merely because the customer left. */}
-      <div className="mt-3 flex w-full items-start gap-2 rounded-xl border border-success/25 bg-success/[0.06] p-3 text-left text-[12.5px] text-ink-soft">
+      {/* Wallet reassurance — short, plain. */}
+      <div className="mt-3 flex w-full items-start gap-2 rounded-xl border border-success/25 bg-success/[0.06] p-3 text-left text-[13px] text-ink-soft">
         <svg className="mt-0.5 h-4 w-4 shrink-0 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V6l7-3Z" /><path d="M9 12l2 2 4-4" /></svg>
-        <span><span className="font-medium text-ink">Your wallet money is safe.</span> Any wallet amount reserved for this order will be released if the payment doesn’t complete.</span>
+        <span><span className="font-semibold text-ink">Your wallet money is safe.</span> It will be returned if payment fails.</span>
       </div>
-      {resumable && (
-        <button onClick={onContinue} className="mt-5 w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98]">Continue payment {inr(ctx.amount)}</button>
+      {/* Actions, in priority order. Primary is visually prominent; all are large touch targets. */}
+      {resumable ? (
+        <button onClick={onContinue} className="mt-6 w-full rounded-xl bg-brand py-4 text-base font-semibold text-white active:scale-[0.98]">Continue payment {inr(ctx.amount)}</button>
+      ) : (
+        <button onClick={onRecheck} disabled={rechecking} className="mt-6 w-full rounded-xl bg-brand py-4 text-base font-semibold text-white active:scale-[0.98] disabled:opacity-40">{rechecking ? 'Checking…' : 'Check payment status'}</button>
       )}
-      <button onClick={onRecheck} disabled={rechecking} className={`${resumable ? 'mt-3 border border-surface-border text-ink active:border-brand' : 'mt-5 bg-brand text-white'} w-full rounded-xl py-3 text-sm font-semibold active:scale-[0.98] disabled:opacity-40`}>
-        {rechecking ? 'Checking…' : 'Check payment status'}
-      </button>
-      <Link href="/account" className="mt-3 text-[13px] font-medium text-ink-muted underline active:text-brand">Go to My account</Link>
+      {onReturn && (
+        <button onClick={onReturn} className="mt-3 w-full rounded-xl border border-surface-border py-3.5 text-sm font-semibold text-ink active:border-brand">Return to checkout</button>
+      )}
+      {resumable && (
+        <button onClick={onRecheck} disabled={rechecking} className="mt-3 py-1.5 text-[13px] font-medium text-ink-muted underline active:text-brand disabled:opacity-40">{rechecking ? 'Checking…' : 'Check payment status'}</button>
+      )}
     </Shell>
   );
 }
@@ -191,21 +244,24 @@ export function TerminalScreen({ ctx, expired }: { ctx: PaymentCtx; expired: boo
  * identity is preserved and NOT re-placed. The customer can re-check status (a late session/settlement
  * may still resolve) or come back via My orders. We never silently create a second order.
  */
-export function SessionMissingScreen({ ctx, onRecheck, rechecking }: { ctx: PaymentCtx; onRecheck: () => void; rechecking: boolean }) {
+export function SessionMissingScreen({ ctx, onRecheck, rechecking, onReturn }: { ctx: PaymentCtx; onRecheck: () => void; rechecking: boolean; onReturn?: () => void }) {
   return (
     <Shell>
       <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-signal-soft text-signal">
         <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
       </div>
-      <h1 className="text-xl font-semibold text-ink">Order reserved — payment not started</h1>
-      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span></p>
-      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-[13px] text-ink-soft">
-        <p className="mt-0">Your order is reserved, but we couldn’t start the online payment just now. <span className="font-medium text-ink">Please don’t place the order again.</span> Check the payment status in a moment, or continue from My account — your order and its total are safe.</p>
+      <h1 className="text-xl font-semibold text-ink">Payment not started</h1>
+      <p className="mt-1.5 text-sm text-ink-muted">Order <span className="font-semibold text-ink">{ctx.orderId}</span> · {inr(ctx.amount)}</p>
+      <div className="mt-6 w-full rounded-2xl border border-surface-border bg-surface-alt p-4 text-left text-sm text-ink-soft">
+        <p className="font-semibold text-ink">Your order is saved.</p>
+        <p className="mt-1">We couldn’t start the payment just now. <span className="font-medium text-ink">Please don’t place the order again.</span> Check the status in a moment.</p>
       </div>
-      <button onClick={onRecheck} disabled={rechecking} className="mt-5 w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
+      <button onClick={onRecheck} disabled={rechecking} className="mt-6 w-full rounded-xl bg-brand py-4 text-base font-semibold text-white active:scale-[0.98] disabled:opacity-40">
         {rechecking ? 'Checking…' : 'Check payment status'}
       </button>
-      <Link href="/account" className="mt-3 text-[13px] font-medium text-ink-muted underline active:text-brand">Go to My account</Link>
+      {onReturn && (
+        <button onClick={onReturn} className="mt-3 w-full rounded-xl border border-surface-border py-3.5 text-sm font-semibold text-ink active:border-brand">Return to checkout</button>
+      )}
     </Shell>
   );
 }
