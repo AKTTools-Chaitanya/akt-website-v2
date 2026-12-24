@@ -22,30 +22,6 @@
  * Returns a cleanup that removes the listener. SSR / sandboxed-history safe (a no-op where
  * window.history is unavailable — Back is then simply unguarded, i.e. the pre-fix behaviour).
  */
-/**
- * AKT-UPIRETURN3 — when to arm the FORM Back-guard (the sentinel that keeps the first Back IN the app,
- * routing to /cart, instead of walking out of the browser to the launching app).
- *
- * Arm it whenever the checkout FORM is showing (no payment overlay open) AND there is a reason to
- * protect Back: either a resumable outstanding order (`hasOutstanding`) OR a recent payment excursion
- * in this tab (`returnedFromPayment`, read from the reload-surviving sessionStorage marker). The marker
- * is the part that closes the gap: on a TERMINAL return the order is no longer resumable
- * (`hasOutstanding` is false), and even on a resumable one `hasOutstanding` only flips true AFTER the
- * async /api/checkout/outstanding read — so keying on it alone leaves the first Back unguarded in both
- * windows, which is exactly the "Back threw me out to WhatsApp/home" defect. The marker is synchronous
- * at mount and survives the UPI reload, so it arms immediately and for terminal returns too.
- *
- * It must NOT arm while the overlay is open — that case has its own guard
- * (`installReturnToCheckoutGuard`), and arming both would double-handle one Back.
- */
-export function shouldArmFormBackGuard(args: {
-  payOpen: boolean;
-  hasOutstanding: boolean;
-  returnedFromPayment: boolean;
-}): boolean {
-  return !args.payOpen && (args.hasOutstanding || args.returnedFromPayment);
-}
-
 export function installReturnToCheckoutGuard(onBack: () => void): () => void {
   if (typeof window === 'undefined' || typeof window.history?.pushState !== 'function') {
     return () => {};

@@ -158,15 +158,25 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /** Load the shared device cart and set login-driven mode. */
-  const init = useCallback(async () => {
+  const init = useCallback(async (attempt = 0) => {
     const r = await api('GET', '/api/cart');
     if (r.ok && r.data) {
       applyServer(r.data);
       setMode(r.loggedIn ? 'server' : 'guest');
-    } else {
-      // Backend/network hiccup — show an empty cart; the UI's retry re-runs init().
-      setMode('guest');
+      setReady(true);
+      return;
     }
+    // AKT-BACKNAV: a FAILED /api/cart is a transient fault, NOT a confirmed sign-out. The BFF revalidates
+    // the session on every read and returns null on a network/backend hiccup WITHOUT clearing the cookie
+    // (lib/session.ts), so flipping straight to `guest` here made a still-signed-in customer look logged
+    // out — which auto-opened the sign-in modal over their journey (the recorded S23 defect). Retry a
+    // couple of times before declaring anything; stay in `loading` (skeleton, no modal) meanwhile.
+    if (attempt < 2) {
+      setTimeout(() => { void init(attempt + 1); }, 400 * (attempt + 1));
+      return;
+    }
+    // Persistent failure — fall back to a usable (guest) empty cart; the UI's retry re-runs init().
+    setMode('guest');
     setReady(true);
   }, [applyServer]);
 

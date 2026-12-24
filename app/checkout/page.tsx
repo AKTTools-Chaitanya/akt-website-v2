@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection, type OutstandingSelection } from '@/lib/checkout-gate';
-import { installReturnToCheckoutGuard, shouldArmFormBackGuard } from '@/lib/checkout-nav';
+import { installReturnToCheckoutGuard } from '@/lib/checkout-nav';
 import { shouldApplySummary } from '@/lib/summary-apply';
 import { markPaymentInFlight, clearPaymentInFlight, paymentInFlightRecently } from '@/lib/checkout-resume-marker';
 import { effectiveDefaultId } from '@/lib/address-validation';
@@ -58,11 +58,6 @@ export default function CheckoutPage() {
   // AKT-UPIRETURN: a resumable, non-terminal outstanding order exists (from /api/checkout/outstanding).
   // Keeps the checkout gate from showing "empty cart" when a UPI round-trip leaves an order to resume.
   const [hasOutstanding, setHasOutstanding] = useState(false);
-  // AKT-UPIRETURN3: capture the reload-surviving "returned from a payment excursion" marker ONCE at
-  // mount. It is synchronous (unlike `hasOutstanding`, which is false on a terminal return and only
-  // flips true after the async /outstanding read), so the form Back-guard can arm immediately and for
-  // terminal returns too — closing the window where the first Back walked out to the launching app.
-  const [returnedFromPayment] = useState(() => typeof window !== 'undefined' && paymentInFlightRecently());
   const [addressId, setAddressId] = useState<number | null>(null);
   // Which address picker is open, if any. Delivery and billing share one <AddressSheet> (New App parity
   // — "Change" opens a focused address list, not an inline radio list expanding on the checkout page).
@@ -258,7 +253,13 @@ export default function CheckoutPage() {
   // then offers Sign in again). On success the cart flips to server mode and this same route re-renders
   // into the real checkout, so the customer never leaves /checkout (no redirect) and the cart is kept.
   useEffect(() => {
-    if (shouldAutoOpenLogin(ready, mode === 'server', autoOpenedLoginRef.current)) {
+    // AKT-BACKNAV: never auto-open the sign-in modal while a payment excursion is in progress in this
+    // tab. On a reload-on-return (UPI round-trip, Custom-Tab recreation) the cart bootstrap can briefly
+    // read `guest` if the session re-validation hiccups (lib/session.ts returns null on a transient
+    // fault) — and a customer who is mid-payment was unquestionably signed in. Without this guard the
+    // login modal popped over the live payment journey (the recorded S23 defect). The marker is cleared
+    // on a confirmed PAID verdict and by TTL, so an ordinary signed-out checkout still gets the modal.
+    if (shouldAutoOpenLogin(ready, mode === 'server', autoOpenedLoginRef.current) && !paymentInFlightRecently()) {
       autoOpenedLoginRef.current = true;
       openLogin();
     }
@@ -684,36 +685,13 @@ export default function CheckoutPage() {
     return installReturnToCheckoutGuard(() => setPay(null));
   }, [payOpen]);
 
-  // AKT-UPIRETURN3 — survive the reload-on-return so Back never exits the browser to the launching app.
-  // When the customer opened the site from an external link (e.g. a WhatsApp link), the Chrome tab is
-  // rooted at that app, and a UPI payment that deep-links out (PhonePe/GPay/…) RELOADS this tab on
-  // return — discarding the in-memory overlay guard above. With no guard and a history rooted at the
-  // launcher, the next Back walks out of Chrome back to WhatsApp instead of staying on the resumable
-  // order (the reported "Back threw me to WhatsApp" defect). So whenever a resumable outstanding order
-  // is shown on the FORM (no overlay — the reloaded-return state), keep ONE sentinel history entry; the
-  // first Back then stays IN the app by routing to /cart. We clear the payment marker first so /cart
-  // does not auto-forward straight back here (no loop); the order stays resumable server-side, so the
-  // customer can re-enter checkout from the cart. The overlay case keeps its own guard (above); this one
-  // is scoped to `!payOpen`, so the two never both arm.
-  // Arm when the FORM is showing and either a resumable order exists OR we just returned from a payment
-  // excursion (terminal return / pre-/outstanding window). Keyed on this one boolean so the sentinel is
-  // pushed exactly once per armed period: it stays true as `hasOutstanding` resolves, and only tears
-  // down when the overlay opens (payOpen) — then re-arms when it closes.
-  const armFormBackGuard = shouldArmFormBackGuard({ payOpen, hasOutstanding, returnedFromPayment });
-  useEffect(() => {
-    if (!armFormBackGuard) return;
-    if (typeof window === 'undefined' || typeof window.history?.pushState !== 'function') return;
-    let active = true;
-    try { window.history.pushState({ aktResumeGuard: true }, ''); } catch { return; }
-    const onPop = () => {
-      if (!active) return;
-      active = false;
-      clearPaymentInFlight(); // so /cart shows the cart instead of bouncing back to /checkout
-      window.location.assign('/cart'); // in-app, never out to the launching app
-    };
-    window.addEventListener('popstate', onPop);
-    return () => { active = false; window.removeEventListener('popstate', onPop); };
-  }, [armFormBackGuard]);
+  // AKT-BACKNAV: the checkout-specific "keep Back in-app" form guard was REMOVED here. It hard-navigated
+  // every armed Back to /cart (window.location.assign) — a full reload that flashed a blank screen and
+  // re-ran the cart bootstrap (amplifying the fail-to-guest sign-in-modal race), and it routed Back to
+  // /cart from the FORM instead of the correct parent. "Only Home exits, Back pops to the real parent" is
+  // now handled globally for every route by <BackGuard> (components/BackGuard.tsx + lib/back-nav.ts),
+  // modelled on the New App's exitGuard. The in-page OVERLAY guard above (dismiss the Cashfree sheet on
+  // Back, no navigation) is kept — it is the correct behaviour for an open in-page payment sheet.
 
   // AKT-UPIRETURN: a CONFIRMED PAID verdict ends the excursion — clear the resume marker. A paid order
   // deliberately KEEPS its checkout identity (so PurchaseTracker can fire), so /api/checkout/outstanding

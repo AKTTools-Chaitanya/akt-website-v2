@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { ScrollRestorer } from '@/components/ScrollRestorer';
+import { BackGuard } from '@/components/BackGuard';
 import { Lato } from 'next/font/google';
 import { config, org } from '@/lib/config';
 import { Header } from '@/components/Header';
@@ -69,6 +70,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <AnalyticsNoScript />
         <ScrollRestorer />
+        <BackGuard />
         <CartProvider>
           <AuthModalProvider>
            <WishlistProvider>
