@@ -100,16 +100,27 @@ coupon invalidated — `lib/shared-cart.ts` always sets `false` — so checkout 
 - Results: `tsc` clean; full suite 852 pass / 2 pre-existing fails. **PASS (unit/type).** Staging + sandbox
   final-amount verification: pending deploy.
 
-### New App root cause + fix (separate session — IN PROGRESS)
+### New App root cause + fix (separate branch — DONE, not merged/deployed)
 Same defect, client-side. The New App re-fetches totals on basket change but only renders a manual "Remove"
 button + blocks Pay; its one auto-coupon effect (`AKT-CPNRESEL`, `CheckoutContext.tsx`) fires only on basket
-**growth** to a *better* coupon and bails on any shrink. **Fix (being prepared in its own `nextGenApp`
-branch, not in PR #61):** add an `AKT-CPNREVAL` effect mirroring `AKT-CPNRESEL` that auto-invokes the
-existing `removeCoupon()` when the server signals ineligibility (Case A: `couponDropped === 'below_minimum'`
-with a reservation id; Case B: `totals.coupon` below its `minOrder`, joined from the coupons list via
-`isCouponEligible`), reusing the existing single-flight + `refreshMoney` machinery, guarded like
-`AKT-CPNRESEL`. **No New App production deploy, no merge, no backend change.** Status: **IN PROGRESS** (this
-section updates with that session's `tsc`/Jest results).
+**growth** to a *better* coupon and bails on any shrink. **Fix — branch `claude/coupon-auto-reval-ecedcf`
+(commit `a4b6a71`) in the `nextgen-app` repo, NOT in PR #61:** a new `AKT-CPNREVAL` effect in
+`CheckoutProvider` (`src/features/checkout/CheckoutContext.tsx`), directly after `AKT-CPNRESEL`, auto-invokes
+the existing `removeCoupon()` when the applied coupon is ineligible, driven by a new pure predicate
+`couponToRevalidate(...)` in `src/api/domain/coupon.ts` (mirrors the server's rule; prices/validates
+nothing). Two cases: **A** — `totals.couponDropped === 'below_minimum'` with a `droppedCoupon.id` (server
+already withdrew the discount; previously only a manual button); **B** — `totals.coupon` still non-null and
+below its `minOrder` (joined case/space-insensitively to the prefetched coupons list, `isCouponEligible`) — a
+safety net for an unpatched server/race. Guard is identical to `AKT-CPNRESEL` (`signedIn && active`, phase
+idle, not refreshing/pending/removing) plus a once-per-reservation `revalDoneRef` so it fires once, never
+retries a failed removal, and can't loop. The manual REMOVE stays as a fallback; no navigation; backend stays
+authoritative. **No New App production deploy, no merge, no backend change.**
+- Results: `tsc` clean; full Jest **2902 passed, 0 failed, 37 skipped**. Unit tests for `couponToRevalidate`
+  (both cases, insensitive match, non-positive-basis guard, Case-A precedence) + a provider integration test
+  for Case B; the prior manual-press tests were rewritten to assert the automatic path. **PASS (unit/type).**
+- Needs owner-assisted device/staging testing: confirm which server shape the New App hits on a shrink (A vs
+  B), that after auto-remove the customer stays on Checkout/Review with Place Order enabled at the un-couponed
+  total, and no visible ₹0 flash during the refetch (production's 5-min gcTime should prevent it).
 
 ---
 
@@ -170,7 +181,8 @@ No change to any of these; all are frontend/BFF-only edits with the money lifecy
 - **Commits (this work, logically separated):**
   - `4b4bcd9` — P0 back-nav (global Home-exit model + sign-in-modal race).
   - `a036027` — P1 coupon auto-revalidation (V2).
-  - New App P1 — **separate `nextGenApp` branch** (in progress), NOT in PR #61.
+  - New App P1 — **separate branch `claude/coupon-auto-reval-ecedcf` (commit `a4b6a71`) in the `nextgen-app`
+    repo**, NOT in PR #61, not merged, not deployed. tsc clean; Jest 2902 pass / 0 fail.
 - **Staging build:** NOT built/deployed yet — **awaiting owner approval** (the directive requires owner
   approval for staging deployment of new builds).
 - **Pre-existing test failures (not introduced here):** `components/checkout/__tests__/PaymentResult.dom.test.tsx`
