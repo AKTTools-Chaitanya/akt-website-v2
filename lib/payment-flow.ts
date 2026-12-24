@@ -61,6 +61,29 @@ export function shouldReconcile(outcome: OrderOutcome): boolean {
 }
 
 /**
+ * AKT-NOTERMACTIVE (B1, 2026-12-24): may a CLOSE / Back / tab-return reconcile this order? ONLY when the
+ * gateway itself proved it non-payable (EXPIRED).
+ *
+ * WHY this is NOT `shouldReconcile`. Against the DEPLOYED shared backend, `dropcashfreetransaction` →
+ * `akt_app_wallet_terminate_and_release` calls `akt_app_wallet_terminate_call($order_id)` UNCONDITIONALLY
+ * (the payability check gates only the wallet RELEASE, never the gateway TERMINATE). So sending RECONCILE
+ * on a close/return TERMINATES the gateway order. `shouldReconcile` (= `!isResolved`) is true for ACTIVE and
+ * UNKNOWN — reconciling on those terminated a STILL-PAYABLE, resumable order ("Order closed"), the B1 defect.
+ * A modal close / Back / UPI-app round-trip must never terminate a still-payable order (owner B1):
+ *   - ACTIVE  → still payable → stays resumable (Continue payment); a genuinely abandoned one is released by
+ *               the server-side sweeper, not a client terminate.
+ *   - UNKNOWN → status unreadable → treated as possibly-payable, so never terminated on a close/return.
+ *   - EXPIRED → gateway already non-payable → reconcile IS allowed: the terminate side-effect is harmless and
+ *               the backend's independent re-read must release any wallet HOLD still on it (AKT-EXPNOTTERM).
+ *   - PAID / TERMINATED → final, need nothing.
+ * `shouldReconcile` is retained for any pure "is this attempt still unresolved?" query; it must NOT gate a
+ * close/return reconcile.
+ */
+export function reconcileOnClose(outcome: OrderOutcome): boolean {
+  return outcome === 'EXPIRED';
+}
+
+/**
  * The backend `release_reason` words that mean "settled — never ask about this order again" (the New
  * App's DROP_TERMINAL_REASONS, read from the DEPLOYED `akt_app_wallet_terminate_and_release()`). It is
  * an ALLOWLIST: a terminal reason retires the order client-side; everything ELSE (webhook-busy,

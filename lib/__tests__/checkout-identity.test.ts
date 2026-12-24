@@ -280,3 +280,34 @@ describe('F5 — AKT-WRESUME: resolveIdentity', () => {
     expect(r.identity.walletAmount).toBeUndefined(); // but no allocation is force-restored
   });
 });
+
+/**
+ * B2 — "Continue payment" must NOT create a duplicate order (2026-12-24). The form CTA resumes via the
+ * place route's same-ref idempotency (sessions are in-memory only, F2, so there is nothing else to re-open
+ * from a cold form). The one way that produced duplicates: the resume re-applies the committed wallet, and
+ * an order TERMINATED by a Back/close (B1) can no longer be matched → a fresh client_order_ref is minted.
+ * These lock the contract: a resumable (non-terminal) order with the wallet re-applied keeps its ref, and
+ * the ONLY thing that forces a fresh ref is the order having been made terminal — which the B1 fix prevents
+ * on a mere close/return. See lib/__tests__/payment-flow.test.ts (reconcileOnClose) for the B1 side.
+ */
+describe('B2 — Continue payment reuses the SAME order/ref (no duplicate on resume)', () => {
+  it('a resumable (ACTIVE) order with the wallet RE-APPLIED on resume keeps its ref → NO new order', () => {
+    // Original order placed wallet-OFF (payable ₹900); on resume loadSummary re-applies the committed wallet.
+    const original = { ...resolveIdentity({ ...BK, useWallet: false }, UID).identity, orderId: 'O1', wallet: false };
+    writeIdentity(original, UID);
+    const resumed = resolveIdentity({ ...BK, useWallet: true }, UID); // the CTA re-places with the live (re-applied) toggle
+    expect(resumed.sameBasket).toBe(true);
+    expect(resumed.identity.ref).toBe(original.ref);   // SAME client_order_ref → backend returns the same order
+    expect(resumed.identity.orderId).toBe('O1');       // resumes O1, never mints O2
+  });
+
+  it('a fresh ref is minted ONLY when the order was made terminal (the old B1 terminate-on-close)', () => {
+    const original = { ...resolveIdentity(BK, UID).identity, orderId: 'O1', wallet: true, terminal: true };
+    writeIdentity(original, UID);
+    const resumed = resolveIdentity(BK, UID);
+    expect(resumed.sameBasket).toBe(false);
+    expect(resumed.identity.ref).not.toBe(original.ref); // a terminated order cannot be resumed → duplicate
+    // The B1 fix (reconcileOnClose) keeps a closed-but-payable order ACTIVE, so this terminal→mint path is
+    // not reached by a plain Back/close, which is what eliminated the duplicate orders in practice.
+  });
+});

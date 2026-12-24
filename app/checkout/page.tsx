@@ -16,7 +16,7 @@ import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
 import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
-import { pollOrderOutcome, fetchOrderOutcome, postDropped, postStartFresh, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
+import { pollOrderOutcome, fetchOrderOutcome, postDropped, postStartFresh, makeDropGuard, makeLatePaidGuard, reconcileOnClose, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, VerifyingScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
@@ -559,19 +559,23 @@ export default function CheckoutPage() {
       onTick: () => { if (aliveRef.current && !controller.signal.aborted) setVerify((v) => ({ seconds: null, nonce: (v?.nonce ?? 0) + 1 })); },
     });
     if (!aliveRef.current || controller.signal.aborted) return;
-    // D1: the attempt ended unresolved (sheet closed / UPI-back / window elapsed) → reconcile the drop
-    // promptly, then re-read so a just-applied termination shows now. V2 always sends RECONCILE
-    // (AKT-UPIBACK) — it asserts nothing, so it can neither terminate a settleable order nor override a
-    // late PAID; the authoritative re-read remains the only verdict.
+    // AKT-NOTERMACTIVE (B1, 2026-12-24): reconcile — which, against the DEPLOYED shared backend, TERMINATES
+    // the gateway order and releases its wallet hold — ONLY when the gateway itself proved the order
+    // non-payable (EXPIRED). The old guard reconciled on `shouldReconcile` (ACTIVE/UNKNOWN) too, on the
+    // mistaken belief that RECONCILE "asserts nothing"; the live `akt_app_wallet_terminate_and_release`
+    // actually calls `akt_app_wallet_terminate_call` UNCONDITIONALLY, so sending RECONCILE on a close/return
+    // TERMINATED a still-payable order ("Order closed"). A modal close / Back / UPI-app round-trip must NEVER
+    // terminate a still-payable order (owner B1): an ACTIVE order stays resumable so the customer can
+    // Continue payment, and a genuinely abandoned order is released by the server-side ≤15-min sweeper, not
+    // by a client terminate. UNKNOWN (status unreadable) is treated as possibly-payable for the same
+    // money-safety reason. The backend-authoritative poll above remains the only positive verdict.
     //
-    // AKT-EXPNOTTERM (New-App parity): EXPIRED is reconciled too. The New App's EXPIRED branch
-    // (services/checkout.ts) returns outcome 'failed' and fires `resolveDropped`, because the gateway
-    // order being expired does NOT release a wallet HOLD that may still sit on it — only the backend's
-    // own independent re-read does, and that release would otherwise wait for the ≤15-min sweeper.
-    // RECONCILE is backend-gated (released ONLY when no attempt could still settle), so a pre-expiry
-    // attempt that is still live stays ACTIVE and a late EXPIRED → PAID is never lost — the resting
-    // EXPIRED screen keeps watching for exactly that (checkLatePaid below).
-    if (shouldReconcile(outcome) || outcome === 'EXPIRED') {
+    // AKT-EXPNOTTERM (New-App parity): EXPIRED still reconciles — the gateway order being expired does NOT
+    // release a wallet HOLD that may still sit on it; only the backend's own independent re-read does, and
+    // that release would otherwise wait for the sweeper. An EXPIRED order is already non-payable, so the
+    // terminate side-effect is harmless, and a late EXPIRED → PAID is still caught by the resting EXPIRED
+    // screen (checkLatePaid below).
+    if (reconcileOnClose(outcome)) {
       await resolveDropped(ctx.orderId, dropStatus);
       if (!aliveRef.current || controller.signal.aborted) return;
       const after = await fetchOrderOutcome(ctx.orderId);
@@ -579,8 +583,12 @@ export default function CheckoutPage() {
       setPay({ ctx, phase: 'result', outcome: after, sessionId });
       return;
     }
+    // ACTIVE / UNKNOWN — still resumable. Re-read the summary so the committed wallet re-APPLIES for display
+    // on the resumable screen (AKT-UPIBACK), but WITHOUT reconciling: the wallet re-read and the gateway
+    // termination are SEPARATE operations (owner B1), and only the read-only re-sync is safe here.
+    if (outcome === 'ACTIVE' || outcome === 'UNKNOWN') void loadSummary();
     setPay({ ctx, phase: 'result', outcome, sessionId });
-  }, [resolveDropped]);
+  }, [resolveDropped, loadSummary]);
 
   /**
    * Resume the SAME ACTIVE order by re-opening its stored session — the New-App "Continue payment"
@@ -605,8 +613,16 @@ export default function CheckoutPage() {
     if (!current || recheckBusyRef.current) return;
     recheckBusyRef.current = true;
     setRechecking(true);
-    if (opts?.reconcile) await resolveDropped(current.ctx.orderId);
-    const outcome = await fetchOrderOutcome(current.ctx.orderId);
+    // AKT-NOTERMACTIVE (B1, 2026-12-24): read the AUTHORITATIVE status FIRST, then reconcile (which lets the
+    // backend terminate + release) ONLY if the order is provably non-payable (EXPIRED). The previous order —
+    // reconcile-then-read — sent RECONCILE on every tab-return / UPI-app round-trip, TERMINATING a
+    // still-ACTIVE resumable order. Reading first means a return alone never terminates a payable order. The
+    // manual "Re-check" buttons pass no `reconcile` and stay pure reads either way.
+    let outcome = await fetchOrderOutcome(current.ctx.orderId);
+    if (opts?.reconcile && reconcileOnClose(outcome)) {
+      await resolveDropped(current.ctx.orderId);
+      if (aliveRef.current) outcome = await fetchOrderOutcome(current.ctx.orderId);
+    }
     recheckBusyRef.current = false;
     if (!aliveRef.current) return;
     setRechecking(false);
