@@ -26,9 +26,15 @@ html[data-ui] header button[aria-label="Open cart"].bg-ink { height: 44px; paddi
 
 /* 3. Homepage rails: room for the card shadow, and whole cards across a desktop */
 html[data-ui] main > section > .scrollbar-hide[class~="overflow-x-auto"]:is(.snap-x,.container-x) { padding-top: 10px; padding-bottom: 26px; margin-top: calc(var(--rail-gap, 0px) - 10px); margin-bottom: -22px; }
-html[data-ui] main > section > .scrollbar-hide.snap-x { --rail-gap: 1rem; margin-inline: -8px; padding-inline: 8px; scroll-padding-inline: 8px; }
+html[data-ui] main > section > .scrollbar-hide.snap-x { --rail-gap: 1rem; }
+/* "Order again" is its own page container, so it keeps the container's margins and padding */
+html[data-ui] main > section > .scrollbar-hide.snap-x:not(.container-x) { margin-inline: -8px; padding-inline: 8px; scroll-padding-inline: 8px; }
+html[data-ui] main > section > .scrollbar-hide.snap-x.container-x { scroll-padding-inline: 1rem; }
+@media (min-width: 640px) { html[data-ui] main > section > .scrollbar-hide.snap-x.container-x { scroll-padding-inline: 1.5rem; } }
+@media (min-width: 1024px) { html[data-ui] main > section > .scrollbar-hide.snap-x.container-x { scroll-padding-inline: 2rem; } }
 @media (min-width: 1240px) {
   html[data-ui] main > section > .scrollbar-hide.snap-x > div { width: calc((100% - 60px) / 6); }
+  html[data-ui] main > section > .scrollbar-hide.snap-x[class~="sm:gap-4"] > div { width: calc((100% - 80px) / 6); }
   html[data-ui] main > section > .scrollbar-hide.container-x > a { width: calc((100% - 128px) / 9); }
 }
 
