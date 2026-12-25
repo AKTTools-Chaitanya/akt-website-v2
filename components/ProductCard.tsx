@@ -75,29 +75,34 @@ export function ProductCard({ p, badge, listName, meta }: { p: Product; badge?: 
         </div>
       </SelectItemLink>
 
-      {/* Status note (sold-out / saving / low-stock, same priority as before) — now its OWN full-width
-          line, so a large "Save ₹1,234" is never clipped (it shared the add row before and truncated to
-          "Save ₹1…" on the ~125–155px phone cards). Reserved height keeps the add control aligned. */}
-      <p className="mt-1 min-h-[16px] truncate px-0.5 text-[12px] leading-[16px]">
-        {!available ? (
-          <span className="text-ink-muted">Sold out</span>
-        ) : savings > 0 ? (
-          <span className="text-brand">Save {formatINR(savings)}</span>
-        ) : lowStock ? (
-          <span className="text-signal">Only {qty} left</span>
-        ) : null}
-      </p>
-
-      {/* Add control — its own row, right-aligned; the button itself is unchanged. */}
-      <div className="mt-1 flex items-center justify-end px-0.5 pb-0.5">
-        <QuickAdd
-          item={{
-            id: String(p.pro_id ?? (p as { id?: string }).id), name: p.pro_name, price: pv.price, image: img, slug: p.pro_url,
-            minOrder: Number((p as { min_order?: number }).min_order) || undefined,
-            jumpValue: Number((p as { jump_value?: number }).jump_value) || undefined,
-          }}
-          disabled={!available}
-        />
+      {/* Saving / stock note + Add control on ONE wrapping row. The note (sold-out / saving / low-stock,
+          same priority as before) keeps its full width — it never shrinks or truncates — and the Add
+          control sits to the right (ml-auto). The card stays compact when both fit (matching the current
+          one-row height), and the control drops to its own line only when a long saving (e.g.
+          "Save ₹16,402") or the expanded − n + stepper can't share the row. A card with no note keeps the
+          button on the right. The Add button / stepper itself is unchanged. */}
+      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 px-0.5 pb-0.5">
+        {(!available || savings > 0 || lowStock) && (
+          <span className="shrink-0 whitespace-nowrap text-[12px] leading-[16px]">
+            {!available ? (
+              <span className="text-ink-muted">Sold out</span>
+            ) : savings > 0 ? (
+              <span className="text-brand">Save {formatINR(savings)}</span>
+            ) : (
+              <span className="text-signal">Only {qty} left</span>
+            )}
+          </span>
+        )}
+        <span className="ml-auto shrink-0">
+          <QuickAdd
+            item={{
+              id: String(p.pro_id ?? (p as { id?: string }).id), name: p.pro_name, price: pv.price, image: img, slug: p.pro_url,
+              minOrder: Number((p as { min_order?: number }).min_order) || undefined,
+              jumpValue: Number((p as { jump_value?: number }).jump_value) || undefined,
+            }}
+            disabled={!available}
+          />
+        </span>
       </div>
     </div>
   );
