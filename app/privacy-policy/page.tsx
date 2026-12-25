@@ -12,8 +12,9 @@ export const metadata: Metadata = buildMetadata({
 
 /**
  * Reproduced faithfully from akinfotools.com/privacy-policy (AK Info Tools' own DPDP-compliant policy).
- * The "Cookies and analytics" section matches THIS website's actual behaviour: Google Analytics 4 and the
- * Meta (Facebook) Pixel run for every visitor, with no consent banner — the same as the legacy site.
+ * The "Cookies and analytics" section matches THIS website's actual behaviour: Google Analytics 4 runs for
+ * every visitor, with no consent banner. (The Meta Pixel is wired in the codebase but ships UNCONFIGURED —
+ * no pixel id passed at build — pending a review of the pixel's advanced-matching and server-side settings.)
  */
 export default function PrivacyPolicyPage() {
   return (
@@ -50,16 +51,16 @@ export default function PrivacyPolicyPage() {
       <section>
         <H2>Cookies and analytics</H2>
         <P>
-          We use cookies and similar technologies to keep you signed in, remember your cart, understand how the
-          site is used, and measure our advertising. Analytics and advertising are provided by Google Analytics 4
-          and the Meta (Facebook) Pixel, which set cookies and collect usage data &mdash; such as pages viewed,
-          device and browser information, and actions like viewing a product or completing a purchase &mdash; for
-          every visitor. We do not send your name, phone number, email address or delivery address to these services.
+          We use cookies and similar technologies to keep you signed in, remember your cart, and understand how
+          the site is used. Site analytics are provided by Google Analytics 4, which sets cookies and collects
+          usage data &mdash; such as pages viewed, device and browser information, and actions like viewing a
+          product or completing a purchase &mdash; for every visitor. We do not send your name, phone number,
+          email address or delivery address to Google Analytics.
         </P>
         <UL>
           <li>Essential cookies needed to sign you in and keep your cart work regardless, as they are necessary for the site to function.</li>
           <li>You can control or block cookies through your browser settings.</li>
-          <li>You can opt out of Google Analytics using Google&rsquo;s browser add-on, and manage or limit personalised Meta ads through your Meta ad preferences.</li>
+          <li>You can opt out of Google Analytics using Google&rsquo;s browser add-on.</li>
         </UL>
       </section>
 
@@ -76,7 +77,7 @@ export default function PrivacyPolicyPage() {
 
       <section>
         <H2>5. How we share information</H2>
-        <P>We do not sell your personal data to anyone, for any purpose. We share data only with service providers who help us operate, and only as needed: Meta (WhatsApp Business Platform), our payment gateway, logistics partners, our SMS provider, support tools, and authorities where legally required. If our business is transferred or merged, personal data may transfer with it, and the receiving party will remain bound by this policy or an equivalent one.</P>
+        <P>We do not sell your personal data to anyone, for any purpose. We share data only with service providers who help us operate, and only as needed: Google (Google Analytics, for website analytics), Meta (WhatsApp Business Platform), our payment gateway, logistics partners, our SMS provider, support tools, and authorities where legally required. If our business is transferred or merged, personal data may transfer with it, and the receiving party will remain bound by this policy or an equivalent one.</P>
       </section>
 
       <section>
@@ -102,7 +103,7 @@ export default function PrivacyPolicyPage() {
 
       <section>
         <H2>10. International transfers &amp; 11. Children</H2>
-        <P>Some providers (including Meta) operate infrastructure outside India; where data is transferred internationally we rely on the transfer mechanisms those providers put in place. Our services are intended for business and trade customers and are not directed at children; we do not knowingly collect data from anyone under 18, and will delete it if we become aware we have.</P>
+        <P>Some providers (including Google and Meta) operate infrastructure outside India; where data is transferred internationally we rely on the transfer mechanisms those providers put in place. Our services are intended for business and trade customers and are not directed at children; we do not knowingly collect data from anyone under 18, and will delete it if we become aware we have.</P>
       </section>
 
       <section>
