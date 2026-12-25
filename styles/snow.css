@@ -48,15 +48,18 @@ html[data-snow] footer.bg-ink::before { content: ""; position: absolute; left: 0
 .wh-sub { max-width: 340px; margin: 18px 0 28px; font-size: 19px; line-height: 27px; color: #2E3945; }
 .wh-cta { display: inline-flex; align-items: center; gap: 12px; height: 52px; padding: 0 28px; border-radius: 26px; background: #E3170D; color: #fff; font-size: 17px; font-weight: 700; box-shadow: 0 12px 24px -10px rgba(190, 20, 10, .65); }
 .wh-cta:hover { background: #C21309; }
-@media (min-width: 761px) and (max-width: 1180px) {
+@media (min-width: 640px) and (max-width: 1180px) {
   .winter-hero { height: 440px; }
   .wh-text { left: 34px; top: 70px; width: 320px; }
   .wh-title { font-size: 44px; line-height: 46px; }
 }
-@media (max-width: 760px) {
-  .winter-hero { height: 660px; background-image: url("/festive/snowtall.webp"); background-position: center bottom; }
-  .wh-tools { width: 100%; height: 350px; aspect-ratio: auto; }
+/* Phones: compact, so the words, the button and every tool sit above the bottom menu on the first screen */
+@media (max-width: 639px) {
+  .winter-hero { height: 356px; border-radius: 18px; background-image: linear-gradient(#D3E1EE 0, rgba(218, 230, 241, .9) 38%, rgba(222, 233, 243, 0) 64%), url("/festive/snowtall.webp"); background-position: center bottom; }
+  .wh-tools { width: 100%; height: 200px; aspect-ratio: auto; }
   .wh-tool { left: var(--mx); bottom: var(--mb); width: var(--mw); }
-  .wh-text { left: 22px; right: 16px; top: 30px; width: auto; }
-  .wh-title { font-size: 42px; line-height: 43px; }
+  .wh-text { left: 18px; right: 14px; top: 20px; width: auto; }
+  .wh-title { font-size: 32px; line-height: 33px; }
+  .wh-sub { max-width: 290px; margin: 8px 0 13px; font-size: 14px; line-height: 19px; }
+  .wh-cta { height: 44px; padding: 0 20px; gap: 9px; font-size: 15px; }
 }
