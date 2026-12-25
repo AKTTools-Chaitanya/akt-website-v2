@@ -93,7 +93,7 @@ export function ProductCard({ p, badge, listName, meta }: { p: Product; badge?: 
             )}
           </span>
         )}
-        <span className="ml-auto shrink-0">
+        <span className="ml-auto flex shrink-0">
           <QuickAdd
             item={{
               id: String(p.pro_id ?? (p as { id?: string }).id), name: p.pro_name, price: pv.price, image: img, slug: p.pro_url,
