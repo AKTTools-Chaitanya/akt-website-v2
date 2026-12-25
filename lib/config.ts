@@ -36,10 +36,18 @@ export const config = {
    * Turn OFF (use staging) once we build the cart/checkout/account flows.
    */
   readOnly: process.env.API_READ_ONLY === 'true',
-  /** Gate indexing/analytics. FALSE on staging (noindex + no tags) → prod SEO never leaks. */
+  /** Gate indexing/analytics. FALSE on staging/V3 (noindex + no tags) → prod SEO/analytics never leak. */
   indexable: process.env.NEXT_PUBLIC_INDEXABLE === 'true',
-  /** GTM container id (empty = analytics off, e.g. staging). GA4/Ads/Merchant tags live inside GTM. */
-  gtmId: process.env.NEXT_PUBLIC_GTM_ID ?? '',
+  /**
+   * Analytics tag IDs — old-site parity: Google Analytics 4 + Meta Pixel for every visitor, no consent
+   * gate (matching the legacy akinfotools.com, which set no consent default). EMPTY unless set at build
+   * time. Tags load ONLY when the id is set AND `indexable` is true, so staging (V2) and the
+   * production-backed test env (V3) — both non-indexable — never reach the LIVE Google Analytics / Meta
+   * accounts, even if an id is accidentally present. Only the public apex build (indexable + ids) emits
+   * tags. NEXT_PUBLIC_* is inlined at BUILD time, so these gate the built image, not the running container.
+   */
+  ga4Id: process.env.NEXT_PUBLIC_GA4_ID ?? '',
+  metaPixelId: process.env.NEXT_PUBLIC_META_PIXEL_ID ?? '',
   /**
    * Cashfree Web SDK mode — selects the SDK environment only. It is NOT a credential: the Cashfree
    * keys live entirely in the shared backend (which mints the payment session); nothing secret is

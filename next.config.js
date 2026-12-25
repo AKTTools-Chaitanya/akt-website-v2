@@ -32,10 +32,14 @@ const nextConfig = {
     const scriptSrc =
       "script-src 'self' 'unsafe-inline'" +
       (isDev ? " 'unsafe-eval'" : '') +
-      // GTM + the Cashfree Web SDK loader (sdk.cashfree.com). The SDK needs three Cashfree hosts
-      // across directives: the loader script here, its modal iframe in frame-src, and its hosted
-      // checkout form target in form-action (below). Specific hosts only — no wildcard.
-      ' https://www.googletagmanager.com https://sdk.cashfree.com';
+      // Analytics tag loaders + the Cashfree Web SDK loader (sdk.cashfree.com). GA4 gtag.js is served
+      // from www.googletagmanager.com; the Meta Pixel loads fbevents.js from connect.facebook.net. The
+      // Cashfree SDK needs three Cashfree hosts across directives: the loader script here, its modal
+      // iframe in frame-src, and its hosted checkout form target in form-action (below). GA's beacons go
+      // out as img/fetch (covered by img-src/connect-src `https:`); the Meta Pixel ALSO falls back to an
+      // iframe + form POST to www.facebook.com on some pages, so www.facebook.com is added to frame-src
+      // AND form-action below (img-src/connect-src alone do NOT cover that path). No wildcard.
+      ' https://www.googletagmanager.com https://connect.facebook.net https://sdk.cashfree.com';
     const csp = [
       "default-src 'self'",
       "img-src 'self' https: data:",
@@ -47,13 +51,17 @@ const nextConfig = {
       // session view at api.cashfree.com; SANDBOX uses sandbox.cashfree.com; payments.cashfree.com serves
       // the subsequent hosted UI. All are required — without the exact host it frames, the SDK is blocked
       // by CSP and the page hangs on "Opening secure payment…" (AKT-CFCSP, 2026-12-25).
-      "frame-src https://sdk.cashfree.com https://api.cashfree.com https://payments.cashfree.com https://sandbox.cashfree.com",
+      // + www.facebook.com: the Meta Pixel frames an iframe to POST its PageView on some pages (e.g.
+      // product pages). Cashfree hosts unchanged.
+      "frame-src https://sdk.cashfree.com https://api.cashfree.com https://payments.cashfree.com https://sandbox.cashfree.com https://www.facebook.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       // The SDK posts the checkout form to the Cashfree hosted-session endpoint: api.cashfree.com
       // (/pg/view/sessions/checkout) in PRODUCTION, sandbox.cashfree.com in test; payments.cashfree.com
       // serves the hosted UI it may then submit to. Allow exactly those, keeping 'self' for our forms.
-      "form-action 'self' https://api.cashfree.com https://payments.cashfree.com https://sandbox.cashfree.com",
+      // + www.facebook.com: the Meta Pixel POSTs its beacon as form data to www.facebook.com/tr on the
+      // iframe-fallback path. Cashfree hosts unchanged.
+      "form-action 'self' https://api.cashfree.com https://payments.cashfree.com https://sandbox.cashfree.com https://www.facebook.com",
     ].join('; ');
     return [
       {

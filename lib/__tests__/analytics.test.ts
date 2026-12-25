@@ -9,18 +9,26 @@ import {
   type PaymentStatusResp,
 } from '../analytics';
 
-type DL = Record<string, unknown>;
+// purchase now reaches GA4 via gtag('event','purchase', params) (not a {event, ecommerce} dataLayer
+// push), so the harness captures gtag calls. localStorage backs the persistent per-order dedup.
+type Ev = { name: string; params: Record<string, any> };
+let events: Ev[];
 let store: Record<string, string>;
 function setupBrowser() {
   store = {};
-  (globalThis as any).window = { dataLayer: [] as DL[] };
+  events = [];
+  (globalThis as any).window = {
+    gtag: (kind: string, name: string, params?: Record<string, any>) => {
+      if (kind === 'event') events.push({ name, params: params ?? {} });
+    },
+  };
   (globalThis as any).localStorage = {
     getItem: (k: string) => (k in store ? store[k] : null),
     setItem: (k: string, v: string) => { store[k] = String(v); },
     removeItem: (k: string) => { delete store[k]; },
   };
 }
-const dl = (): DL[] => ((globalThis as any).window.dataLayer as DL[]);
+const purchaseEvents = (): Ev[] => events.filter((e) => e.name === 'purchase');
 beforeEach(setupBrowser);
 afterEach(() => { delete (globalThis as any).window; delete (globalThis as any).localStorage; });
 
@@ -68,9 +76,9 @@ describe('firePurchaseIfPaid — fires once on PAID, deduped across refresh/navi
   it('fires purchase once; value = Σ price×qty (138), shipping/tax separate; then dedups', () => {
     const fired1 = firePurchaseIfPaid({ status: paid, orderId: '1700000001', items, extras: { shipping: 99, tax: 10 } });
     expect(fired1).toBe(true);
-    const purchases = dl().filter((e) => e.event === 'purchase');
+    const purchases = purchaseEvents();
     expect(purchases).toHaveLength(1);
-    const e = purchases[0].ecommerce as any;
+    const e = purchases[0].params as any;
     expect(e.transaction_id).toBe('1700000001');
     expect(e.value).toBe(138); // 69×2, NOT 138+99+10
     expect(e.shipping).toBe(99);
@@ -80,7 +88,7 @@ describe('firePurchaseIfPaid — fires once on PAID, deduped across refresh/navi
     // Simulate a refresh/navigation: the persisted mark blocks a second send.
     const fired2 = firePurchaseIfPaid({ status: paid, orderId: '1700000001', items, extras: { shipping: 99, tax: 10 } });
     expect(fired2).toBe(false);
-    expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(1);
+    expect(purchaseEvents()).toHaveLength(1);
   });
 
   it('never fires for a non-PAID status (ACTIVE/PENDING/TERMINATED/EXPIRED/USER_DROPPED)', () => {
@@ -88,11 +96,11 @@ describe('firePurchaseIfPaid — fires once on PAID, deduped across refresh/navi
       const r = firePurchaseIfPaid({ status: { ok: true, data: { order_status: s, paid: false } }, orderId: `o-${s}`, items, extras: {} });
       expect(r).toBe(false);
     }
-    expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(0);
+    expect(purchaseEvents()).toHaveLength(0);
   });
 
   it('never fires for an unreadable status', () => {
     expect(firePurchaseIfPaid({ status: { ok: false }, orderId: 'o-err', items, extras: {} })).toBe(false);
-    expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(0);
+    expect(purchaseEvents()).toHaveLength(0);
   });
 });

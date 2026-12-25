@@ -6,8 +6,8 @@ import type { CartLine } from './cart-types';
 
 /**
  * GA4 ecommerce wiring (Phase 2). Pure mappers + fire-once guards + the backend-authoritative
- * purchase gate, all unit-tested. Event PUSHES live in `lib/gtm.ts` (Consent Mode v2 gates GA4
- * storage at the tag level — events carry product data ONLY, never PII).
+ * purchase gate, all unit-tested. Event sends live in `lib/gtm.ts` (GA4 runs for every visitor with
+ * no consent gate — events carry product data ONLY, never PII).
  *
  * IMPORTANT (no fabrication): brand/category are NOT present on cart lines/items, so cart-derived
  * events omit them. Only the PDP (server-resolved) can supply item_brand/item_category.
