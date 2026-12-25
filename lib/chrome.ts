@@ -23,7 +23,8 @@ export interface Chrome {
   search: MobileSearch;
   /** Show the cart icon in the mobile top bar? (The Cart bottom-tab is always present regardless.) */
   headerCart: boolean;
-  /** Show the mobile bottom tab bar? False on focused flows (checkout, orders, account tasks, support). */
+  /** Show the mobile bottom tab bar? False only on the checkout funnel; the whole /account section
+   *  keeps it (a deliberate AKT product decision — see the RULES comment below). */
   bottomNav: boolean;
 }
 

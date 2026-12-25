@@ -23,6 +23,22 @@ const nextConfig = {
       { protocol: 'https', hostname: 'images.akinfotools.com' },
     ],
   },
+  // Old external links (pre-V2) that must land on their V2 equivalents. EXACT paths only —
+  // e.g. /wishlist redirects but /wishlist/delcart/<id> (a legacy cart action) is left alone.
+  // Done here in the app (not nginx) so it ships and rolls back with the build.
+  async redirects() {
+    return [
+      { source: '/wishlist', destination: '/account/wishlist', permanent: true },
+      { source: '/signin', destination: '/account', permanent: true },
+      { source: '/bumper-deals', destination: '/collections/deals', permanent: true },
+    ];
+  },
+  // Serve the AKT brand mark at the conventional /favicon.ico path (browsers and crawlers
+  // request it directly). Without this the path 404s; the app also links the same asset via
+  // metadata (app/layout.tsx `icons`). A rewrite keeps the /favicon.ico URL serving the image.
+  async rewrites() {
+    return [{ source: '/favicon.ico', destination: '/akt-logo-mark.png' }];
+  },
   // Baseline security headers on every response. CSP is intentionally moderate (GTM +
   // inline styles/scripts the app already uses) — tightened to nonces in P5.6 hardening.
   async headers() {
