@@ -49,16 +49,8 @@ fbq('init','${pixel}');fbq('track','PageView');`}
 export function AnalyticsNoScript() {
   const pixel = config.indexable ? config.metaPixelId : '';
   if (!pixel) return null;
-  return (
-    <noscript>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        height="1"
-        width="1"
-        style={{ display: 'none' }}
-        src={`https://www.facebook.com/tr?id=${pixel}&ev=PageView&noscript=1`}
-        alt=""
-      />
-    </noscript>
-  );
+  // Raw HTML string so React/Next does NOT lift the <img> into a <link rel="preload" as="image"> in the
+  // <head> — that preload made normal (JS-enabled) browsers ALSO fetch the noscript beacon, double-counting
+  // PageView. As a raw <noscript> body it fires ONLY when JavaScript is disabled, as intended.
+  return <noscript dangerouslySetInnerHTML={{ __html: `<img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=${pixel}&ev=PageView&noscript=1" alt=""/>` }} />;
 }
