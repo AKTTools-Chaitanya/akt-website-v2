@@ -43,13 +43,17 @@ const nextConfig = {
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
       "connect-src 'self' https:",
-      // Cashfree Web SDK modal iframe (sdk.cashfree.com) + the hosted checkout (payments/sandbox).
-      "frame-src https://sdk.cashfree.com https://payments.cashfree.com https://sandbox.cashfree.com",
+      // Cashfree Web SDK modal iframe (sdk.cashfree.com) + the hosted checkout. PRODUCTION frames the
+      // session view at api.cashfree.com; SANDBOX uses sandbox.cashfree.com; payments.cashfree.com serves
+      // the subsequent hosted UI. All are required — without the exact host it frames, the SDK is blocked
+      // by CSP and the page hangs on "Opening secure payment…" (AKT-CFCSP, 2026-12-25).
+      "frame-src https://sdk.cashfree.com https://api.cashfree.com https://payments.cashfree.com https://sandbox.cashfree.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
-      // The SDK posts the checkout form to the Cashfree hosted-session endpoint (sandbox in test,
-      // payments in production); allow exactly those, keeping 'self' for our own forms.
-      "form-action 'self' https://payments.cashfree.com https://sandbox.cashfree.com",
+      // The SDK posts the checkout form to the Cashfree hosted-session endpoint: api.cashfree.com
+      // (/pg/view/sessions/checkout) in PRODUCTION, sandbox.cashfree.com in test; payments.cashfree.com
+      // serves the hosted UI it may then submit to. Allow exactly those, keeping 'self' for our forms.
+      "form-action 'self' https://api.cashfree.com https://payments.cashfree.com https://sandbox.cashfree.com",
     ].join('; ');
     return [
       {
