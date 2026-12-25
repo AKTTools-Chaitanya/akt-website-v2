@@ -101,7 +101,7 @@ describe('PaymentResult — backend-authoritative outcome honesty (G2.2)', () =>
 describe('VerifyingScreen — truthful countdown, zero is never failure (AKT-PAYUX)', () => {
   it('shows the countdown derived from the real poll gap, and the "next check in N seconds" line', () => {
     render(<VerifyingScreen seconds={5} nonce={1} />);
-    expect(screen.getByRole('heading', { name: /checking payment/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /confirming your payment and order/i })).toBeInTheDocument();
     expect(screen.getByText('5')).toBeInTheDocument();
     expect(screen.getByText(/next check in 5 seconds/i)).toBeInTheDocument();
     // never interprets the countdown as a failure / never claims success

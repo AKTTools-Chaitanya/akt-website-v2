@@ -95,12 +95,12 @@ export function VerifyingScreen({ seconds, nonce }: { seconds: number | null; no
           )}
         </div>
       </div>
-      <h1 className="text-xl font-semibold text-ink">Checking payment</h1>
+      <h1 className="text-xl font-semibold text-ink">Confirming your payment and order...</h1>
       <p className="mt-1.5 text-sm text-ink-muted" aria-hidden="true">
         {checkingNow ? 'Checking now…' : `Next check in ${remaining} second${remaining === 1 ? '' : 's'}.`}
       </p>
       {/* Stable, non-spammy announcement for assistive tech. */}
-      <p role="status" className="sr-only">We’re checking your payment. You don’t need to pay again.</p>
+      <p role="status" className="sr-only">Confirming your payment and order. You don’t need to pay again.</p>
       <p className="mt-4 text-[13px] text-ink-soft">You don’t need to pay again. Please don’t close this page.</p>
     </Shell>
   );
