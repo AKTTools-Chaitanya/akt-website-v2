@@ -16,6 +16,10 @@ import { Analytics, AnalyticsNoScript } from '@/components/Analytics';
 import { JsonLd } from '@/components/JsonLd';
 import { organizationSchema, websiteSchema, localBusinessSchema } from '@/lib/seo';
 import './globals.css';
+import '@/styles/cards.css';
+import '@/styles/snow.css';
+import { uiCards, uiSnow } from '@/lib/theme';
+import { SnowFall } from '@/components/SnowFall';
 
 // Clean, quiet, premium — the UI stays neutral so the red logo is the brand.
 // Lato — the New App's typeface (400 Regular / 700 Bold / 900 Black), matching src/design-system/tokens.
@@ -61,13 +65,14 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={sans.variable}>
+    <html lang="en" className={sans.variable} data-ui={uiCards ? 'cards' : undefined} data-snow={uiSnow ? 'on' : undefined}>
       <head>
         <Analytics />
         <JsonLd data={[organizationSchema(), websiteSchema(), localBusinessSchema()]} />
       </head>
       <body>
         <AnalyticsNoScript />
+        {uiSnow && <SnowFall variant="page" />}
         <ScrollRestorer />
         <BackGuard />
         <CartProvider>

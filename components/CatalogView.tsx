@@ -4,6 +4,8 @@ import { Pagination } from './Pagination';
 import { SortSelect } from './SortSelect';
 import { FilterBar } from './FilterBar';
 import { SubcategoryRail } from './SubcategoryRail';
+import { SubcategorySheet } from './SubcategorySheet';
+import { uiCards } from '@/lib/theme';
 import { SetMobileTitle } from '@/lib/mobile-header';
 import { catalogHref, CLEARED_FILTERS, type CatalogParams } from '@/lib/query';
 import type { SearchResult } from '@/lib/search';
@@ -94,11 +96,14 @@ export function CatalogView({
         {subNav && (
           <aside className="scrollbar-hide sticky self-start overflow-y-auto bg-surface-alt px-0.5 py-1 top-[calc(var(--app-header-h,116px)+2.75rem)] max-h-[calc(100dvh-var(--app-header-h,116px)-2.75rem-3.75rem)] lg:top-[128px] lg:max-h-[calc(100vh-9rem)] lg:bg-transparent lg:px-0 lg:py-0">
             <SubcategoryRail subNav={subNav} />
+            {uiCards && <SubcategorySheet subNav={subNav} />}
           </aside>
         )}
 
         {/* Results */}
         <div className="min-w-0">
+          {/* Phones have no title bar on listings, so name the page here (the h1 above is desktop-only). */}
+          {uiCards && <p className="ui-listing-title sm:hidden">{heading}</p>}
           {/* Desktop: the filter chips + product count + sort are PINNED under the header, so they stay
               reachable while the long grid scrolls (previously they scrolled away — you had to go back
               to the top to filter or re-sort). `--app-header-h` tracks the real header height at every

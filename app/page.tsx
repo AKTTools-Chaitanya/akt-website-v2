@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { buildMetadata } from '@/lib/seo';
 import { getHomeView } from '@/lib/home';
 import { HeroBanner } from '@/components/HeroBanner';
+import { WinterHero } from '@/components/WinterHero';
+import { uiSnow } from '@/lib/theme';
 
 // Homepage SEO — self-canonical + a descriptive, non-stuffed title/description. The root index does
 // NOT receive the layout's "%s · AKTTOOLS" template (that applies only to child segments), so the
@@ -47,7 +49,7 @@ export default async function Home() {
       {/* Home's in-content search (mobile) — mirrors the New App's HomeSearch block. The mobile header
           carries no search on Home (lib/chrome), so this is the single, prominent Home search control. */}
       <HomeSearch />
-      <HeroBanner hero={view.hero} />
+      {uiSnow ? <WinterHero /> : <HeroBanner hero={view.hero} />}
       {/* "Order again" (the New App's buy_again section: the customer's paid history + View-all) is an
           admin-placed section — it renders inside HomeSections at its server-chosen position. Signed-in
           only; nothing for guests/empty. */}

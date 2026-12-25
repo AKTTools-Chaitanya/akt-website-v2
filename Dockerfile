@@ -16,10 +16,15 @@ ARG NEXT_PUBLIC_INDEXABLE
 # Cashfree Web SDK environment selector ONLY (never a credential). Defaults to sandbox; a production
 # deploy must set it to `production` explicitly. Keys live in the shared backend, never in the browser.
 ARG NEXT_PUBLIC_CASHFREE_MODE=sandbox
+# Look switches (lib/theme.ts), off by default: the card design, and the winter snow on top of it.
+ARG NEXT_PUBLIC_UI_CARDS=false
+ARG NEXT_PUBLIC_UI_SNOW=false
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
     NEXT_PUBLIC_GTM_ID=$NEXT_PUBLIC_GTM_ID \
     NEXT_PUBLIC_INDEXABLE=$NEXT_PUBLIC_INDEXABLE \
-    NEXT_PUBLIC_CASHFREE_MODE=$NEXT_PUBLIC_CASHFREE_MODE
+    NEXT_PUBLIC_CASHFREE_MODE=$NEXT_PUBLIC_CASHFREE_MODE \
+    NEXT_PUBLIC_UI_CARDS=$NEXT_PUBLIC_UI_CARDS \
+    NEXT_PUBLIC_UI_SNOW=$NEXT_PUBLIC_UI_SNOW
 
 RUN npm run build
 

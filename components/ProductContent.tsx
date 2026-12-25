@@ -1,4 +1,5 @@
 import type { PdpSpec, PdpBlock } from '@/lib/product-detail';
+import { uiCards } from '@/lib/theme';
 
 /**
  * PDP content primitives — bare renderers (no section chrome) used by the buy box and the
@@ -30,11 +31,18 @@ export function FeatureList({ items }: { items: string[] }) {
       {items.map((f, i) => (
         <li key={`${f}-${i}`} className="flex gap-2.5 text-sm text-ink-soft">
           <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" aria-hidden />
-          <span>{f}</span>
+          <span>{uiCards ? <LeadBold text={f} /> : f}</span>
         </li>
       ))}
     </ul>
   );
+}
+
+/** "Working distance: 100 mm" → the label in bold. Same words, only emphasis. */
+function LeadBold({ text }: { text: string }) {
+  const at = text.indexOf(':');
+  if (at <= 3 || at >= 45) return <>{text}</>;
+  return <><strong className="font-bold text-ink">{text.slice(0, at + 1)}</strong>{text.slice(at + 1)}</>;
 }
 
 export function Prose({ text }: { text: string | null }) {
