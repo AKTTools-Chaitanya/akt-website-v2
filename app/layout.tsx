@@ -13,6 +13,7 @@ import { AuthModalProvider } from '@/lib/auth-modal';
 import { WishlistProvider } from '@/lib/wishlist';
 import { MobileTitleProvider } from '@/lib/mobile-header';
 import { Analytics, AnalyticsNoScript } from '@/components/Analytics';
+import { RouteAnalytics } from '@/components/RouteAnalytics';
 import { JsonLd } from '@/components/JsonLd';
 import { organizationSchema, websiteSchema, localBusinessSchema } from '@/lib/seo';
 import './globals.css';
@@ -72,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <AnalyticsNoScript />
+        <RouteAnalytics />
         {uiSnow && <SnowFall variant="page" />}
         <ScrollRestorer />
         <BackGuard />
