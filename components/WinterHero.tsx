@@ -9,11 +9,11 @@ import { SnowFall } from './SnowFall';
  * of the tool group: x / b / w on desktop, mx / mb / mw on phones. The page keeps its own sr-only h1.
  */
 const TOOLS = [
-  { src: 'microscope', alt: 'Trinocular microscope', w: 623, h: 589, x: 20.27, b: 32.69, dw: 46.62, mx: 18.44, mb: 28, mw: 60.89, back: true },
-  { src: 'power-supply', alt: 'DC power supply', w: 553, h: 726, x: 75.95, b: 16.92, dw: 22.16, mx: 72.07, mb: 16.57, mw: 26.26 },
-  { src: 'soldering-station', alt: 'Soldering station', w: 912, h: 733, x: 0, b: 13.08, dw: 26.49, mx: 1.12, mb: 22.86, mw: 29.05 },
-  { src: 'hot-air-station', alt: 'Hot air station', w: 732, h: 663, x: 19.73, b: 5, dw: 32.16, mx: 9.5, mb: 5.71, mw: 40.78 },
-  { src: 'bench-supply', alt: 'Bench power supply', w: 730, h: 589, x: 49.46, b: 6.15, dw: 31.35, mx: 52.51, mb: 6.29, mw: 39.66 },
+  { src: 'microscope', alt: 'Trinocular microscope', w: 623, h: 589, x: 20.27, b: 32.69, dw: 46.62, mx: 48, mb: 25, mw: 45, back: true },
+  { src: 'power-supply', alt: 'DC power supply', w: 553, h: 726, x: 75.95, b: 16.92, dw: 22.16, mx: 80, mb: 12, mw: 18 },
+  { src: 'soldering-station', alt: 'Soldering station', w: 912, h: 733, x: 0, b: 13.08, dw: 26.49, mx: 1, mb: 17, mw: 24 },
+  { src: 'hot-air-station', alt: 'Hot air station', w: 732, h: 663, x: 19.73, b: 5, dw: 32.16, mx: 14, mb: 6, mw: 33 },
+  { src: 'bench-supply', alt: 'Bench power supply', w: 730, h: 589, x: 49.46, b: 6.15, dw: 31.35, mx: 51, mb: 5, mw: 30 },
 ];
 
 export function WinterHero() {
@@ -28,7 +28,7 @@ export function WinterHero() {
               style={{ aspectRatio: `${t.w}/${t.h}`, '--x': `${t.x}%`, '--b': `${t.b}%`, '--w': `${t.dw}%`, '--mx': `${t.mx}%`, '--mb': `${t.mb}%`, '--mw': `${t.mw}%` } as CSSProperties}
             >
               {!t.back && <><i className="wh-shade" /><i className="wh-contact" /></>}
-              <Image src={`/festive/${t.src}.webp`} alt={t.alt} width={t.w} height={t.h} priority sizes="(max-width: 760px) 60vw, 345px" />
+              <Image src={`/festive/${t.src}.webp`} alt={t.alt} width={t.w} height={t.h} priority sizes="(max-width: 639px) 48vw, 345px" />
               {!t.back && <i className="wh-bank" />}
             </div>
           ))}
