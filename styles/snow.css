@@ -1,0 +1,62 @@
+/* WINTER LAYER (SEASONAL). Scoped to html[data-snow]: rebuild with NEXT_PUBLIC_UI_SNOW=false and all of
+   it is gone while the card design in cards.css stays. */
+html[data-snow] {
+  --snow-cap: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 360 16%22 preserveAspectRatio=%22none%22%3E%3Cpath d=%22M2 9 Q8 2 20 4 Q40 -2 60 5 Q80 0 100 3 Q120 -1 140 5 Q160 -1 180 5 Q200 0 220 3 Q240 0 260 3 Q280 -1 300 4 Q320 0 340 3 Q352 2 358 9 Q350 15 336 11 Q316 15 296 11 Q276 17 256 11 Q236 16 216 10 Q196 15 176 10 Q156 17 136 11 Q116 17 96 10 Q76 17 56 10 Q10 14 2 9Z%22 fill=%22%23E1ECF5%22/%3E%3C/svg%3E");
+  --snow-cap-s: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 200 16%22 preserveAspectRatio=%22none%22%3E%3Cpath d=%22M2 9 Q8 2 20 4 Q40 -2 60 4 Q80 -1 100 3 Q120 -2 140 5 Q160 -2 180 3 Q192 2 198 9 Q190 15 176 11 Q156 15 136 10 Q116 17 96 10 Q76 16 56 10 Q10 14 2 9Z%22 fill=%22%23E1ECF5%22/%3E%3C/svg%3E");
+  --snow-edge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 14' preserveAspectRatio='none'%3E%3Cpath d='M0 0H1440V5C1330 15 1240 3 1120 8S900 14 770 6 520 14 390 7 150 13 0 5Z' fill='%23E1ECF5'/%3E%3C/svg%3E");
+  --snow-foot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 16' preserveAspectRatio='none'%3E%3Cpath d='M0 6 C160 -2 330 10 520 4 S860 -2 1040 5 1300 0 1440 6 V9 C1300 17 1180 8 1010 13 S700 8 540 14 220 8 0 12Z' fill='%23E1ECF5'/%3E%3C/svg%3E");
+}
+
+/* Falling snow: behind all content, never in the way of a tap */
+.snowfall-page { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.snowfall-hero { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+html[data-snow] main > .min-h-screen[class~="bg-surface-alt"] { background: transparent; }
+html[data-snow] body:has(main > .min-h-screen[class~="bg-surface-alt"]) { background: #F5F9FC; }
+@media print { .snowfall-page, .snowfall-hero { display: none; } }
+
+/* Snow resting on cards, tiles, the header and the footer */
+html[data-snow] main :is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky):not(.animate-pulse)::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: 12px; pointer-events: none; background: var(--snow-cap) center / 100% 100% no-repeat; }
+html[data-snow] main [class~="rounded-[16px]"][class~="aspect-square"]::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: 12px; pointer-events: none; left: 8px; right: 8px; background: var(--snow-cap-s) center / 100% 100% no-repeat; }
+html[data-snow] main div.mt-12.space-y-8:has(> section > h2) > section::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: 12px; pointer-events: none; background: var(--snow-cap-s) center / 100% 100% no-repeat; }
+@media (max-width: 639px) { html[data-snow] main :is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky):not(.animate-pulse)::before { background-image: var(--snow-cap-s); } }
+@media (min-width: 1024px) { html[data-snow] main aside:has(> nav[aria-label$=" subcategories"])::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: 12px; pointer-events: none; background: var(--snow-cap-s) center / 100% 100% no-repeat; } }
+html[data-snow] main > section:has(> .surface-ink) { position: relative; }
+html[data-snow] main > section:has(> .surface-ink)::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: 12px; pointer-events: none; left: 56px; right: 56px; z-index: 1; background: var(--snow-cap) center / 100% 100% no-repeat; }
+html[data-snow] body header.sticky.z-40::after { content: ""; position: absolute; left: 0; top: 100%; width: 100%; height: 12px; background: var(--snow-edge) center / 100% 100% no-repeat; pointer-events: none; }
+html[data-snow] footer.bg-ink { position: relative; }
+html[data-snow] footer.bg-ink::before { content: ""; position: absolute; left: 0; top: -7px; width: 100%; height: 16px; background: var(--snow-foot) center / 100% 100% no-repeat; pointer-events: none; }
+
+/* Listings pin a filter bar under the header: keep the snow edge off the filters */
+@media (max-width: 639px) {
+  html[data-snow] body:has(main .sticky[class~="sm:hidden"]) header.sticky.z-40::after { content: none; }
+  html[data-snow] main .sticky[class~="sm:hidden"][class~="z-30"] { padding-bottom: 14px; border-bottom: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 11' preserveAspectRatio='none'%3E%3Cpath d='M0 11H390V5C340 0 300 7 250 4S150 0 100 5 30 2 0 4Z' fill='%23E1ECF5'/%3E%3C/svg%3E") left bottom / 100% 9px no-repeat, #fff; }
+}
+@media (min-width: 640px) { html[data-snow] main [class~="sm:sticky"][class~="sm:z-20"] { padding-top: 14px; } }
+
+/* The winter hero */
+.winter-hero { position: relative; height: 520px; overflow: hidden; border-radius: 22px; background: #DCE7F3 url("/festive/snowwide.webp") right bottom / cover no-repeat; box-shadow: 0 24px 48px -28px rgba(34, 62, 96, .55); }
+.wh-tools { position: absolute; right: 0; bottom: 0; width: min(740px, 61%); aspect-ratio: 740 / 520; }
+.wh-tool { position: absolute; left: var(--x); bottom: var(--b); width: var(--w); }
+.wh-tool img { position: relative; display: block; width: 100%; height: 100%; filter: saturate(1.05) contrast(1.03); }
+.wh-tool i { position: absolute; display: block; pointer-events: none; border-radius: 50%; }
+.wh-shade { left: -16%; bottom: -7%; width: 112%; height: 24%; background: rgba(52, 84, 132, .42); filter: blur(13px); }
+.wh-contact { left: 3%; bottom: -2%; width: 92%; height: 9%; background: rgba(20, 36, 66, .62); filter: blur(5px); }
+.wh-bank { left: -4%; bottom: -5.5%; width: 108%; height: 8%; background: #DCE7F6; filter: blur(3.5px); }
+.wh-text { position: absolute; left: 56px; top: 88px; width: 430px; }
+.wh-title { font-size: 62px; line-height: 62px; font-weight: 900; letter-spacing: -.028em; color: #111; }
+.wh-title span { color: #CF1409; }
+.wh-sub { max-width: 340px; margin: 18px 0 28px; font-size: 19px; line-height: 27px; color: #2E3945; }
+.wh-cta { display: inline-flex; align-items: center; gap: 12px; height: 52px; padding: 0 28px; border-radius: 26px; background: #E3170D; color: #fff; font-size: 17px; font-weight: 700; box-shadow: 0 12px 24px -10px rgba(190, 20, 10, .65); }
+.wh-cta:hover { background: #C21309; }
+@media (min-width: 761px) and (max-width: 1180px) {
+  .winter-hero { height: 440px; }
+  .wh-text { left: 34px; top: 70px; width: 320px; }
+  .wh-title { font-size: 44px; line-height: 46px; }
+}
+@media (max-width: 760px) {
+  .winter-hero { height: 660px; background-image: url("/festive/snowtall.webp"); background-position: center bottom; }
+  .wh-tools { width: 100%; height: 350px; aspect-ratio: auto; }
+  .wh-tool { left: var(--mx); bottom: var(--mb); width: var(--mw); }
+  .wh-text { left: 22px; right: 16px; top: 30px; width: auto; }
+  .wh-title { font-size: 42px; line-height: 43px; }
+}

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
+import { uiCards } from '@/lib/theme';
 import { ProductImageViewer } from '@/components/ProductImageViewer';
 
 /**
@@ -74,7 +75,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
               }
               data-testid={`product-gallery-thumb-${i}`}
             >
-              <Image src={src} alt="" fill sizes="64px" loading="lazy" className="object-contain p-1" />
+              <Image src={src} alt={uiCards ? `${name}, photo ${i + 1}` : ''} fill sizes="64px" loading="lazy" className="object-contain p-1" />
             </button>
           ))}
         </div>

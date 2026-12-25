@@ -7,6 +7,7 @@ import { WishlistCount } from './WishlistCount';
 import { SearchSheet } from './SearchSheet';
 import { useMobileTitleEntry } from '@/lib/mobile-header';
 import { chromeFor } from '@/lib/chrome';
+import { uiCards } from '@/lib/theme';
 
 /**
  * Mobile (<sm) app-style top bar — the New App's category/detail chrome: a back arrow, the page
@@ -39,6 +40,8 @@ export function MobileTopBar() {
   const entry = useMobileTitleEntry();
   const isHome = pathname === '/';
   const title = (entry && entry.path === pathname ? entry.title : TITLES[pathname]) ?? 'AKTTOOLS';
+  // The product page has its own h1 with the product name; this bar must not be a second one.
+  const TitleTag = uiCards && pathname.startsWith('/product/details/') ? 'p' : 'h1';
   const chrome = chromeFor(pathname); // central per-route config (search icon + cart visibility)
 
   // Browse / search screens (a full-width search field sits right below) carry their back arrow and
@@ -68,7 +71,7 @@ export function MobileTopBar() {
           <Image src="/akt-logo.png" alt="AKTTOOLS — Akinfo Tools Private Limited" width={84} height={50} priority className="h-9 w-auto" />
         </Link>
       ) : (
-        <h1 className="min-w-0 flex-1 truncate text-[17px] font-bold leading-tight text-ink">{title}</h1>
+        <TitleTag className="min-w-0 flex-1 truncate text-[17px] font-bold leading-tight text-ink">{title}</TitleTag>
       )}
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">

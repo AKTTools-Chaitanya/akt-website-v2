@@ -1,6 +1,7 @@
 'use client';
 
 import { useCart } from '@/lib/cart';
+import { uiCards } from '@/lib/theme';
 
 /**
  * Live cart button — opens the mini-cart drawer.
@@ -43,9 +44,13 @@ export function CartCount({ variant = 'pill' }: { variant?: 'pill' | 'icon' }) {
         <circle cx="9" cy="20" r="1.4" /><circle cx="18" cy="20" r="1.4" />
         <path d="M2 3h2.2l2.1 12.4a1.5 1.5 0 0 0 1.5 1.2h9a1.5 1.5 0 0 0 1.5-1.2L21 7H5.4" />
       </svg>
-      <span className="font-mono text-xs font-bold tabular-nums">
-        {ready && subtotal > 0 ? `₹${subtotal.toLocaleString('en-IN')}` : '₹0'}
-      </span>
+      {uiCards ? (
+        <span className="text-sm font-bold">Cart</span>
+      ) : (
+        <span className="font-mono text-xs font-bold tabular-nums">
+          {ready && subtotal > 0 ? `₹${subtotal.toLocaleString('en-IN')}` : '₹0'}
+        </span>
+      )}
       {badge}
     </button>
   );
