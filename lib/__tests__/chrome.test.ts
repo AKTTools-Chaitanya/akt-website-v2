@@ -41,14 +41,17 @@ describe('chromeFor — header cart icon only where the New App shows it', () =>
   });
 });
 
-describe('chromeFor — bottom nav visibility (focused flows hidden)', () => {
-  it('shown on browsing + tab roots + the two account shopping surfaces', () => {
-    for (const p of ['/', '/search', '/categories', '/brands', '/product-category/glass', '/collections/x', '/product/details/x', '/cart', '/account', '/account/wishlist', '/account/buy-again', '/about-us', '/contact-us']) {
+describe('chromeFor — bottom nav visibility (only the checkout funnel hides it)', () => {
+  // The WHOLE /account section keeps the bottom tab bar — a deliberate AKT product decision in
+  // chrome.ts (a consistent app-like nav across account; a deviation from the New App, which hides
+  // the bar on its pushed task screens). So orders, addresses, wallet, delete and support keep it.
+  it('shown on browsing, tab roots, and the whole account section (orders/addresses/wallet/support)', () => {
+    for (const p of ['/', '/search', '/categories', '/brands', '/product-category/glass', '/collections/x', '/product/details/x', '/cart', '/account', '/account/wishlist', '/account/buy-again', '/account/orders', '/account/orders/123', '/account/orders/123/invoice', '/account/addresses', '/account/wallet', '/account/delete', '/account/support', '/account/support/requests/abc', '/about-us', '/contact-us']) {
       expect(chromeFor(p).bottomNav).toBe(true);
     }
   });
-  it('hidden on focused flows: checkout, orders, account tasks, support', () => {
-    for (const p of ['/checkout', '/checkout/anything', '/account/orders', '/account/orders/123', '/account/orders/123/invoice', '/account/addresses', '/account/wallet', '/account/delete', '/account/support', '/account/support/requests/abc']) {
+  it('hidden only on the checkout funnel', () => {
+    for (const p of ['/checkout', '/checkout/anything']) {
       expect(chromeFor(p).bottomNav).toBe(false);
     }
   });

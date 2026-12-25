@@ -67,24 +67,29 @@ export function ProductCard({ p, badge, listName, meta }: { p: Product; badge?: 
             per-card buy-again meta. */}
         {meta && <p className="truncate px-0.5 text-[12px] leading-[16px] text-ink-muted">{meta}</p>}
 
-        {/* Price — 14 bold now-price + struck 14 muted MRP, baseline aligned. */}
-        <div className="mt-1 flex items-baseline gap-1.5 px-0.5">
+        {/* Price — 14 bold now-price + struck 14 muted MRP. `flex-wrap` lets the struck MRP drop to a
+            second line on the narrowest cards instead of running past the card's border. */}
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 px-0.5">
           <span className="text-[14px] font-bold leading-[16px] text-ink">{formatINR(pv.price)}</span>
           {pv.onSale && <span className="text-[14px] leading-[16px] text-ink-muted line-through">{formatINR(pv.mrp)}</span>}
         </div>
       </SelectItemLink>
 
-      {/* Saving (red) + add — one row, matching the app's action row. */}
-      <div className="mt-1 flex items-center gap-1.5 px-0.5 pb-0.5">
-        <span className="min-w-0 flex-1 truncate text-[12px] leading-[16px]">
-          {!available ? (
-            <span className="text-ink-muted">Sold out</span>
-          ) : savings > 0 ? (
-            <span className="text-brand">Save {formatINR(savings)}</span>
-          ) : lowStock ? (
-            <span className="text-signal">Only {qty} left</span>
-          ) : null}
-        </span>
+      {/* Status note (sold-out / saving / low-stock, same priority as before) — now its OWN full-width
+          line, so a large "Save ₹1,234" is never clipped (it shared the add row before and truncated to
+          "Save ₹1…" on the ~125–155px phone cards). Reserved height keeps the add control aligned. */}
+      <p className="mt-1 min-h-[16px] truncate px-0.5 text-[12px] leading-[16px]">
+        {!available ? (
+          <span className="text-ink-muted">Sold out</span>
+        ) : savings > 0 ? (
+          <span className="text-brand">Save {formatINR(savings)}</span>
+        ) : lowStock ? (
+          <span className="text-signal">Only {qty} left</span>
+        ) : null}
+      </p>
+
+      {/* Add control — its own row, right-aligned; the button itself is unchanged. */}
+      <div className="mt-1 flex items-center justify-end px-0.5 pb-0.5">
         <QuickAdd
           item={{
             id: String(p.pro_id ?? (p as { id?: string }).id), name: p.pro_name, price: pv.price, image: img, slug: p.pro_url,
