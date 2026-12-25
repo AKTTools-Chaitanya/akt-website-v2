@@ -15,7 +15,8 @@ import { gstinError, orgNameError, gstPairReady, gstPayload, gstinTail, sameGst,
 import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
-import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
+import { launchCashfreeCheckout, dropStatusForSdk, MODAL_CONTAINER_ID } from '@/lib/cashfree-web';
+import { captureCashfreeScrollFromDom, restoreCashfreeScrollFromDom } from '@/lib/cashfree-scroll';
 import { pollOrderOutcome, fetchOrderOutcome, postDropped, postStartFresh, makeDropGuard, makeLatePaidGuard, reconcileOnClose, type OrderOutcome } from '@/lib/payment-flow';
 import { PaymentBusyScreen, VerifyingScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
@@ -540,7 +541,15 @@ export default function CheckoutPage() {
     // sessionId is kept in state (in-memory only, never persisted — F2) so the recovery screen can
     // RE-OPEN this exact session (= resume the SAME order) without re-placing or minting a second order.
     setPay({ ctx, phase: 'launching', outcome: null, sessionId });
+    // AKT-CFSCROLL: snapshot the at-rest body/html scroll styles the instant before the Cashfree sheet
+    // opens (PaymentBusyScreen is showing — no Sheet scroll-lock is active — so this captures the
+    // unlocked state). The SDK locks `document.body` scroll while the sheet is open.
+    captureCashfreeScrollFromDom();
     const sdk = await launchCashfreeCheckout(sessionId); // robust: resolves on the sheet closing, never hangs
+    // AKT-CFSCROLL: the sheet has closed (SDK's own ✕/return won the race, OR a Back removed the
+    // container — which also restores). Undo the SDK's body scroll-lock on every path. Idempotent, and
+    // placed BEFORE the abort/unmount return so navigating away never carries a stuck body to the next route.
+    restoreCashfreeScrollFromDom();
     if (!aliveRef.current || controller.signal.aborted) return;
     // AKT-UPIBACK 2026-12-19: the web SDK's return is ADVISORY and AMBIGUOUS — it resolves both a
     // deliberate sheet dismissal and a mere UPI-app round-trip (select UPI → leave → Back) as the same
@@ -724,6 +733,25 @@ export default function CheckoutPage() {
     document.addEventListener('visibilitychange', onVisible);
     return () => { window.removeEventListener('focus', onVisible); document.removeEventListener('visibilitychange', onVisible); };
   }, [pay, recheck]);
+
+  // AKT-CFSCROLL safety net: a real-device UPI-app round-trip can restore /checkout from the bfcache
+  // with the Cashfree sheet already gone but the SDK's body scroll-lock still applied (the teardown
+  // chokepoints run on Back / SDK-close, but a bfcache restore replays neither). On a bfcache restore
+  // (`pageshow` persisted) or a tab-return, if NO Cashfree sheet is currently open, undo any lingering
+  // lock. Idempotent and snapshot-gated (no-op once a normal teardown already restored), so it never
+  // touches the body when there is nothing to heal, and never while a sheet is legitimately open.
+  useEffect(() => {
+    const heal = () => {
+      if (typeof document === 'undefined') return;
+      if (document.getElementById(MODAL_CONTAINER_ID)) return; // sheet still open — leave its lock in place
+      restoreCashfreeScrollFromDom();
+    };
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) heal(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') heal(); };
+    window.addEventListener('pageshow', onPageShow);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.removeEventListener('pageshow', onPageShow); document.removeEventListener('visibilitychange', onVisible); };
+  }, []);
 
   // AKT-LATEPAID (D1): the EXPIRED screen is the one "final" result that must keep watching — on entry
   // and on every tab-return — for a late EXPIRED → PAID. The recheck effect above deliberately excludes

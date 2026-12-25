@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { installReturnToCheckoutGuard, closeCashfreeModal } from '../checkout-nav';
 import { MODAL_CONTAINER_ID } from '../cashfree-web';
+import { captureCashfreeScrollFromDom, _resetCashfreeScroll } from '../cashfree-scroll';
 
 /**
  * AKT-PAYBACK (2026-12-24) — the browser-Back guard that keeps a customer inside the resumable checkout
@@ -102,5 +103,42 @@ describe('closeCashfreeModal (AKT-PAYBACK2)', () => {
     document.body.appendChild(container);
     expect(closeCashfreeModal()).toBe(true);
     expect(document.getElementById(MODAL_CONTAINER_ID)).toBeNull();
+  });
+});
+
+/**
+ * AKT-CFSCROLL — closing the sheet must ALSO undo the SDK's body scroll-lock, else the page is left
+ * unscrollable until a reload (the reported mobile Back / UPI-return defect).
+ */
+describe('closeCashfreeModal restores body scroll (AKT-CFSCROLL)', () => {
+  afterEach(() => {
+    document.getElementById(MODAL_CONTAINER_ID)?.remove();
+    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
+    _resetCashfreeScroll();
+  });
+
+  it('un-sticks a body the SDK locked (overflow:hidden) when the sheet is dismissed via Back', () => {
+    // 1) before the sheet opens we snapshot the at-rest styles
+    document.body.style.overflow = '';
+    captureCashfreeScrollFromDom();
+    // 2) SDK opens the sheet: it injects its container AND locks background scroll on <body>
+    const container = document.createElement('div');
+    container.id = MODAL_CONTAINER_ID;
+    document.body.appendChild(container);
+    document.body.style.overflow = 'hidden';
+    // 3) customer presses Back → V2 dismisses the sheet
+    expect(closeCashfreeModal()).toBe(true);
+    // 4) the sheet is gone AND the body is scrollable again (the regression this fixes)
+    expect(document.getElementById(MODAL_CONTAINER_ID)).toBeNull();
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  it('still restores scroll when the sheet was already closed by the SDK (container gone, body stuck)', () => {
+    document.body.style.overflow = '';
+    captureCashfreeScrollFromDom();
+    document.body.style.overflow = 'hidden'; // SDK left the lock but its own close already removed the node
+    expect(closeCashfreeModal()).toBe(false); // no container to remove
+    expect(document.body.style.overflow).toBe(''); // ...but the lock is still healed
   });
 });

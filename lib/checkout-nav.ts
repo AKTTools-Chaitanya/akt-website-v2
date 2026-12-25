@@ -1,4 +1,5 @@
 import { MODAL_CONTAINER_ID } from './cashfree-web';
+import { restoreCashfreeScrollFromDom } from './cashfree-scroll';
 
 /**
  * AKT-UPIRETURN / AKT-PAYBACK — keep the customer on the resumable checkout when they press Back while
@@ -105,7 +106,13 @@ export function installReturnToCheckoutGuard(onBack: () => void): () => void {
 export function closeCashfreeModal(): boolean {
   if (typeof document === 'undefined') return false;
   const container = document.getElementById(MODAL_CONTAINER_ID);
-  if (!container) return false;
-  container.remove();
-  return true;
+  // AKT-CFSCROLL: the SDK locks background scroll on `document.body` when the sheet opens and restores
+  // it only via its OWN close. Removing the container dismisses the sheet but never runs that restore,
+  // so we must undo the body/html scroll-lock ourselves — else the page stays unscrollable until a
+  // reload (the reported mobile Back / UPI-return defect). Idempotent (no-op if nothing was captured),
+  // and run on EVERY dismissal — including when the container is already gone (the SDK's own ✕ closed
+  // it) — so no return path can leave the body stuck.
+  container?.remove();
+  restoreCashfreeScrollFromDom();
+  return !!container;
 }
