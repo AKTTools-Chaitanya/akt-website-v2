@@ -2,48 +2,62 @@ import Script from 'next/script';
 import { config } from '@/lib/config';
 
 /**
- * Google Tag Manager + Consent Mode v2. Loaded only when a GTM id is set (so staging stays clean).
- * Consent DEFAULTS to denied and stays denied — the in-app consent banner was removed (2026-12-25),
- * so optional analytics/ad storage is not granted unless a future consent mechanism grants it;
- * url_passthrough + ads_data_redaction preserve conversion modeling in the meantime.
- * GA4, Google Ads (Enhanced Conversions, remarketing), and Merchant tags are all managed inside
- * the GTM container — no code changes to add/adjust them later.
+ * Site analytics — old-site parity (akinfotools.com): Google Analytics 4 (gtag.js) and the Meta Pixel,
+ * loaded for EVERY visitor with NO consent gate, exactly as the legacy views/common/css.php did. There
+ * is no Google Tag Manager and no Consent Mode default (the legacy site set none).
+ *
+ * Gating: a tag renders only when its id is set AND `config.indexable` is true. Staging (V2) and the
+ * production-backed test env (V3) are non-indexable, so test visits NEVER reach the live GA4 / Meta
+ * accounts — even if an id were present. Only the public apex build (indexable + ids) emits tags.
+ *
+ * Page views:
+ *   - GA4 — gtag('config') sends the initial page_view; in-app (SPA) navigations are counted by GA4
+ *     Enhanced Measurement ("page changes based on browser history events", ON by default). We do NOT
+ *     also send a manual GA4 page_view, so there is no double count.
+ *   - Meta — the base snippet fires the first PageView; <RouteAnalytics> fires exactly one more per
+ *     in-app navigation (the Meta Pixel has no SPA auto-tracking). See components/RouteAnalytics.tsx.
+ *
+ * Ecommerce events (view_item / add_to_cart / begin_checkout / purchase) are sent to GA4 via
+ * gtag('event', …) from lib/gtm.ts — product data only, never PII; purchase fires once per PAID order.
  */
 export function Analytics() {
-  if (!config.gtmId) return null;
+  const ga4 = config.indexable ? config.ga4Id : '';
+  const pixel = config.indexable ? config.metaPixelId : '';
+  if (!ga4 && !pixel) return null;
   return (
     <>
-      <Script id="consent-default" strategy="beforeInteractive">
-        {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
-        gtag('consent','default',{
-          ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',
-          analytics_storage:'denied',functionality_storage:'granted',security_storage:'granted',
-          wait_for_update:500
-        });
-        gtag('set','ads_data_redaction',true);
-        gtag('set','url_passthrough',true);`}
-      </Script>
-      <Script id="gtm" strategy="afterInteractive">
-        {`(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});
-        var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';
-        j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;
-        f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${config.gtmId}');`}
-      </Script>
+      {ga4 && (
+        <>
+          <Script id="ga4-src" src={`https://www.googletagmanager.com/gtag/js?id=${ga4}`} strategy="afterInteractive" />
+          <Script id="ga4-init" strategy="afterInteractive">
+            {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
+window.gtag=gtag;gtag('js',new Date());gtag('config','${ga4}');`}
+          </Script>
+        </>
+      )}
+      {pixel && (
+        <Script id="meta-pixel" strategy="afterInteractive">
+          {`!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+fbq('init','${pixel}');fbq('track','PageView');`}
+        </Script>
+      )}
     </>
   );
 }
 
-/** The <noscript> GTM fallback — render at the top of <body>. */
+/** The Meta Pixel <noscript> fallback — render at the top of <body>. */
 export function AnalyticsNoScript() {
-  if (!config.gtmId) return null;
+  const pixel = config.indexable ? config.metaPixelId : '';
+  if (!pixel) return null;
   return (
     <noscript>
-      <iframe
-        src={`https://www.googletagmanager.com/ns.html?id=${config.gtmId}`}
-        height="0"
-        width="0"
-        style={{ display: 'none', visibility: 'hidden' }}
-        title="gtm"
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        height="1"
+        width="1"
+        style={{ display: 'none' }}
+        src={`https://www.facebook.com/tr?id=${pixel}&ev=PageView&noscript=1`}
+        alt=""
       />
     </noscript>
   );

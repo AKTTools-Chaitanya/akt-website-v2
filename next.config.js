@@ -32,10 +32,13 @@ const nextConfig = {
     const scriptSrc =
       "script-src 'self' 'unsafe-inline'" +
       (isDev ? " 'unsafe-eval'" : '') +
-      // GTM + the Cashfree Web SDK loader (sdk.cashfree.com). The SDK needs three Cashfree hosts
-      // across directives: the loader script here, its modal iframe in frame-src, and its hosted
-      // checkout form target in form-action (below). Specific hosts only — no wildcard.
-      ' https://www.googletagmanager.com https://sdk.cashfree.com';
+      // Analytics tag loaders + the Cashfree Web SDK loader (sdk.cashfree.com). GA4 gtag.js is served
+      // from www.googletagmanager.com; the Meta Pixel loads fbevents.js from connect.facebook.net. The
+      // Cashfree SDK needs three Cashfree hosts across directives: the loader script here, its modal
+      // iframe in frame-src, and its hosted checkout form target in form-action (below). GA/Meta network
+      // beacons (google-analytics.com, facebook.com/tr) are already permitted by the img-src/connect-src
+      // `https:` allowances below — only these script hosts need naming. Specific hosts only — no wildcard.
+      ' https://www.googletagmanager.com https://connect.facebook.net https://sdk.cashfree.com';
     const csp = [
       "default-src 'self'",
       "img-src 'self' https: data:",
