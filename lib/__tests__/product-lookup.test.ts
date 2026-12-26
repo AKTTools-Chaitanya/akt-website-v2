@@ -26,4 +26,20 @@ describe('getProductBySlug — only a product that truly does not exist may beco
     answer({ status: false, errors: '' });
     await expect(getProductBySlug('x')).rejects.toThrow(/lookup failed/);
   });
+  it.each([['57%3D6m-ic', '57=6m-ic'], ['8q%3D7l-4s%3D3m-ic', '8q=7l-4s=3m-ic'], ['a%3Ab', 'a:b'], ['100%-new', '100%-new']])(
+    'looks up %s as %s, the address the catalogue stores',
+    async (fromNext, stored) => {
+      const f = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200, json: async () => ({ status: true, data: { product: {} } }) }) as Response);
+      vi.stubGlobal('fetch', f);
+      await getProductBySlug(fromNext);
+      expect(new URLSearchParams(String(f.mock.calls[0][1].body)).get('slug')).toBe(stored);
+    },
+  );
+  it('a cached "not found" is confirmed with a fresh lookup before it counts', async () => {
+    const replies = [{ status: false, message: 'Product not found.' }, { status: true, data: { product: { pro_id: '7' } } }];
+    const f = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200, json: async () => replies.shift() }) as Response);
+    vi.stubGlobal('fetch', f);
+    expect(await getProductBySlug('back-again')).toMatchObject({ product: { pro_id: '7' } });
+    expect((f.mock.calls[1][1] as { next?: { revalidate?: number } }).next?.revalidate).toBe(0);
+  });
 });
