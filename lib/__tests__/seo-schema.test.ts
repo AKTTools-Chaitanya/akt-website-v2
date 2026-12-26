@@ -97,8 +97,9 @@ describe('titles', () => {
 });
 
 describe('returns', () => {
-  it('sends Google the same rule the returns page states: 7 days, customer pays', () => {
+  it('promises Google no return window: returns are for problems only, a rule kept in Merchant Center', () => {
     const s = productSchema({ pro_id: 19, pro_name: 'X', pro_url: 'x', pro_image: '', pro_discounted_price: 98 } as any) as any;
-    expect(s.offers.hasMerchantReturnPolicy).toMatchObject({ merchantReturnDays: 7, returnFees: 'https://schema.org/ReturnFeesCustomerResponsibility', applicableCountry: 'IN' });
+    expect(s.offers.price).toBeTruthy();
+    expect(s.offers.hasMerchantReturnPolicy).toBeUndefined();
   });
 });

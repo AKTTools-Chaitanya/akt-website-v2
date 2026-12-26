@@ -6,7 +6,7 @@ import { LegalLayout, H2, P, UL } from '@/components/LegalLayout';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Returns & Refunds',
-  description: 'Akinfo Tools return, cancellation, replacement and refund policy — 7-day returns, wallet and bank refunds, damaged or faulty items, and product variation.',
+  description: 'Akinfo Tools return, cancellation, replacement and refund policy — reporting a problem, wallet and bank refunds, damaged or faulty items, and product variation.',
   path: '/return-policy',
 });
 
@@ -40,15 +40,16 @@ export default function ReturnPolicyPage() {
       <section>
         <H2>Returning an item</H2>
         <UL>
-          <li>You can return an item within <strong>{returnPolicy.days} days of delivery</strong>.</li>
-          <li>Please <Link href="/contact-us" className="text-ink underline hover:text-brand">contact us</Link> with your order number before sending anything back.</li>
+          <li>If there is a problem with your item, please <Link href="/contact-us" className="text-ink underline hover:text-brand">contact us</Link> within <strong>{returnPolicy.reportHours} hours of delivery</strong> with your order number.</li>
+          <li>Please send the item back within <strong>{returnPolicy.sendBackDays} days</strong> of reporting the problem.</li>
+          <li>We do not accept returns if you change your mind.</li>
           <li>Return transportation charges are paid by the customer.</li>
         </UL>
       </section>
 
       <section>
         <H2>Damaged, faulty or warranty replacement</H2>
-        <P>If an item arrives physically damaged or faulty, or qualifies for warranty/guarantee replacement, please contact us. For replacements, transportation charges are borne by the customer.</P>
+        <P>If an item arrives physically damaged or faulty, please report it within {returnPolicy.reportHours} hours of delivery, as above. If it qualifies for warranty/guarantee replacement, please contact us. For replacements, transportation charges are borne by the customer.</P>
       </section>
 
       <section>

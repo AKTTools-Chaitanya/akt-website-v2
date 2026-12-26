@@ -29,8 +29,9 @@ export const legal = {
   },
 };
 
-/** Confirmed by the owner on 26 Dec 2026: 7 days, customer pays. Shown on /return-policy and sent to Google. */
-export const returnPolicy = { days: 7 };
+/** Confirmed by the owner and warehouse on 26 Dec 2026: problems only, reported within 24 hours of delivery, sent back within
+ *  3 days of reporting, customer pays transport, no change-of-mind returns. Shown on /return-policy. */
+export const returnPolicy = { reportHours: 24, sendBackDays: 3 };
 
 /** The six info/policy routes, for cross-linking and the footer. */
 export const POLICY_LINKS: { href: string; label: string }[] = [

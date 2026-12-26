@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { config, org, productUrl } from './config';
 import type { Product } from './types';
 import { priceView, allImages, inStock } from './price';
-import { returnPolicy } from './legal';
 
 /** Absolute URL on the canonical origin — used for canonical, OG, schema, sitemap. */
 export function absoluteUrl(path = '/'): string {
@@ -221,7 +220,8 @@ export function productSchema(
 
   /**
    * Offer — only with a REAL price: a product with both price fields 0 emits NO Offer rather than a
-   * ₹0 one. Returns follow the owner-confirmed rule on /return-policy. Shipping stays OMITTED: the
+   * ₹0 one. Returns stay OMITTED: this markup cannot say "problems only", and
+   * Merchant Center already holds that rule (defective products only). Shipping stays OMITTED: the
    * charge depends on weight and address, and Merchant Center already holds the delivery settings.
    */
   if (!opts.priceUnavailable && pv.price > 0) {
@@ -232,14 +232,6 @@ export function productSchema(
       availability: inStock(p) ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       url: absoluteUrl(productUrl(p.pro_url)),
       seller: { '@id': `${config.siteUrl}/#organization` },
-      hasMerchantReturnPolicy: {
-        '@type': 'MerchantReturnPolicy',
-        applicableCountry: 'IN',
-        returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
-        merchantReturnDays: returnPolicy.days,
-        returnMethod: 'https://schema.org/ReturnByMail',
-        returnFees: 'https://schema.org/ReturnFeesCustomerResponsibility',
-      },
     };
   }
 
