@@ -6,6 +6,7 @@ import { getBrands, getCategoriesMeta } from '@/lib/catalog';
 import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-detail';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl, bench } from '@/lib/config';
+import { uiCards } from '@/lib/theme';
 import { buildMetadata, productSchema, breadcrumbSchema } from '@/lib/seo';
 import { seoOverride } from '@/lib/seo-overrides';
 import { JsonLd } from '@/components/JsonLd';
@@ -21,6 +22,9 @@ import { SpecTable, FeatureList, BuyBoxHighlights } from '@/components/ProductCo
 import { ProductCard } from '@/components/ProductCard';
 
 type Params = { params: { slug: string } };
+
+/** "Other" is the catalogue's placeholder for "no brand"; it tells a customer (and Google) nothing. */
+const showBrand = (name: string) => !uiCards || name.trim().toLowerCase() !== 'other';
 
 async function resolveBrand(brandId: number | null): Promise<{ name: string; slug: string } | null> {
   if (!brandId) return null;
@@ -47,7 +51,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const discontinued = Number((p as { status?: unknown }).status) !== 1;
   const override = seoOverride(productUrl(p.pro_url)); // Phase-5 hand-written title/description for priority PDPs
   return buildMetadata({
-    title: override?.title || (brand ? `${p.pro_name} — ${brand.name}` : p.pro_name),
+    title: override?.title || (brand && showBrand(brand.name) ? `${p.pro_name} — ${brand.name}` : p.pro_name),
     description: override?.description || desc,
     path: productUrl(p.pro_url),
     images: view.gallery.slice(0, 4),
@@ -68,6 +72,8 @@ export default async function ProductPage({ params }: Params) {
     resolveBrand(view.brandId),
     resolveCategory((p as { cat_id?: unknown }).cat_id),
   ]);
+
+  const visibleBrand = brand && showBrand(brand.name) ? brand : null; // display only; analytics + schema keep `brand`
 
   const crumbs = [
     { name: 'Home', url: '/' },
@@ -98,7 +104,7 @@ export default async function ProductPage({ params }: Params) {
 
   // Additional-information attributes — only real, present values (never invented).
   const attrs: PdpSpec[] = [];
-  if (brand) attrs.push({ label: 'Brand', value: brand.name });
+  if (visibleBrand) attrs.push({ label: 'Brand', value: visibleBrand.name });
   if (view.categoryPath.length) attrs.push({ label: 'Category', value: view.categoryPath.join(' › ') });
   if (p.sku) attrs.push({ label: 'SKU', value: String(p.sku) });
   const weight = Number((p as { weight?: unknown }).weight) || 0;
@@ -147,12 +153,12 @@ export default async function ProductPage({ params }: Params) {
           <h1 className="text-2xl font-semibold leading-snug tracking-tight lg:text-[28px]">{p.pro_name}</h1>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
-            {brand && (
-              <Link href={`/product-category/popular-brands/${brand.slug}`} className="font-medium text-ink hover:text-brand">
-                {brand.name}
+            {visibleBrand && (
+              <Link href={`/product-category/popular-brands/${visibleBrand.slug}`} className="font-medium text-ink hover:text-brand">
+                {visibleBrand.name}
               </Link>
             )}
-            {brand && p.sku ? <span aria-hidden className="text-ink-muted">·</span> : null}
+            {visibleBrand && p.sku ? <span aria-hidden className="text-ink-muted">·</span> : null}
             {p.sku ? <span>SKU {p.sku}</span> : null}
           </div>
 

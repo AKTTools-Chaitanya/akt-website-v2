@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing } from '../checkout-gate';
+import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection } from '../checkout-gate';
 
 /**
  * The checkout entry gate decides what a signed-out / empty-cart customer sees. These pin the
@@ -48,6 +48,32 @@ describe('checkoutGateView', () => {
 
   it('cart contents (count) are irrelevant while signed out — sign-in comes first, cart is preserved', () => {
     expect(checkoutGateView({ ...base, isServer: false, modalOpen: true, cartCount: 0 })).toBe('signin');
+  });
+
+  // AKT-UPIRETURN — the gate is outstanding-order aware so a UPI round-trip return is never stranded on
+  // "empty cart". The approved truth table:
+  //   cart has items / no outstanding  → ready (normal checkout)
+  //   cart has items / outstanding     → ready (resume existing order)
+  //   cart empty     / outstanding     → ready (allow resumption)
+  //   cart empty     / no outstanding  → empty
+  it('has items + no outstanding order → ready (normal checkout)', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 3, hasOutstanding: false })).toBe('ready');
+  });
+  it('has items + an outstanding order → ready (resume)', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 3, hasOutstanding: true })).toBe('ready');
+  });
+  it('empty cart + an outstanding order → ready (resume, NOT empty) — the UPI-return case', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 0, hasOutstanding: true })).toBe('ready');
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: null, hasOutstanding: true })).toBe('ready');
+  });
+  it('empty cart + no outstanding order → empty', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 0, hasOutstanding: false })).toBe('empty');
+  });
+  it('a signed-out customer with an outstanding order still sees sign-in first (order is user-bound)', () => {
+    expect(checkoutGateView({ ...base, isServer: false, modalOpen: true, cartCount: 0, hasOutstanding: true })).toBe('signin');
+  });
+  it('omitted hasOutstanding keeps the prior behaviour (empty cart → empty)', () => {
+    expect(checkoutGateView({ ...base, isServer: true, cartCount: 0 })).toBe('empty');
   });
 });
 
@@ -171,5 +197,38 @@ describe('checkoutDisplayPricing (AKT-V2-P1-05 delivery parity)', () => {
     const p = checkoutDisplayPricing({ totals: null, deliveryChosen: false, wallet: null, walletOn: false, useWalletToggle: false, fallbackGrandPaise: 3898500 });
     expect(p.deliveryChargePaise).toBeNull();
     expect(p.totalPaise).toBe(3898500);
+  });
+});
+
+describe('resolveEntrySelection (AKT-SELRESTORE — on-entry delivery selection)', () => {
+  const addrs = [{ id: 10, is_default: false }, { id: 20, is_default: true }, { id: 30 }];
+
+  it('restores the outstanding address + courier when the address still exists', () => {
+    const r = resolveEntrySelection({ restored: { address_id: '10', shipping_id: 'fast:Borzo' }, addresses: addrs });
+    expect(r).toEqual({ addressId: 10, shippingId: 'fast:Borzo', restored: true, openAddressSheet: false });
+  });
+
+  it('a restored address with NO courier still restores the address (courier left unchosen)', () => {
+    const r = resolveEntrySelection({ restored: { address_id: '30', shipping_id: null }, addresses: addrs });
+    expect(r).toEqual({ addressId: 30, shippingId: null, restored: true, openAddressSheet: false });
+  });
+
+  it('falls back to the DEFAULT address (not the restored one) when the restored address was deleted', () => {
+    const r = resolveEntrySelection({ restored: { address_id: '99', shipping_id: 'fast:Borzo' }, addresses: addrs });
+    expect(r).toEqual({ addressId: 20, shippingId: null, restored: false, openAddressSheet: false });
+  });
+
+  it('with no outstanding selection, picks the default and never pre-picks a courier', () => {
+    expect(resolveEntrySelection({ restored: null, addresses: addrs })).toEqual({ addressId: 20, shippingId: null, restored: false, openAddressSheet: false });
+  });
+
+  it('falls back to the first address when none is marked default', () => {
+    const r = resolveEntrySelection({ restored: null, addresses: [{ id: 7 }, { id: 8 }] });
+    expect(r).toEqual({ addressId: 7, shippingId: null, restored: false, openAddressSheet: false });
+  });
+
+  it('an empty address book asks to add one (openAddressSheet), restoring nothing', () => {
+    expect(resolveEntrySelection({ restored: { address_id: '10', shipping_id: 'x' }, addresses: [] }))
+      .toEqual({ addressId: null, shippingId: null, restored: false, openAddressSheet: true });
   });
 });

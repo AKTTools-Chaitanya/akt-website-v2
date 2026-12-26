@@ -8,13 +8,37 @@ import { formatINR } from '@/lib/price';
 import { launchCashfreeCheckout } from '@/lib/cashfree-web';
 import { AccountPageHeader } from '@/components/account/AccountPageHeader';
 import {
-  validateTopupAmount, makeSingleFlight, amountSign,
+  validateTopupAmount, makeSingleFlight, amountSign, findResumableTopup,
   WALLET_TONE_CLASS, type WalletTxn, type TopupOutcome,
 } from '@/lib/wallet-domain';
 import {
   pollTopup, checkTopupOnce,
   type BalanceResp, type HistoryResp, type TopupCreateResp,
 } from '@/lib/wallet-client';
+import { WalletRechargeSuccess } from '@/components/account/wallet/WalletRechargeSuccess';
+
+/**
+ * Remember which settled top-ups have already been celebrated, so a reopen/refresh after the success
+ * popup was shown never pops it again (ab08 §5). Per-viewer only; every access is guarded (private
+ * windows / blocked storage throw). A settled row is also no longer `pending`, so it cannot be
+ * re-detected as resumable — this is a belt-and-suspenders guard for the exact settle frame.
+ */
+const TOPUP_SEEN_KEY = 'akt_wallet_topup_seen';
+function isTopupSeen(orderId: string): boolean {
+  try {
+    const raw = localStorage.getItem(TOPUP_SEEN_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) && arr.includes(orderId);
+  } catch { return false; }
+}
+function markTopupSeen(orderId: string): void {
+  try {
+    const raw = localStorage.getItem(TOPUP_SEEN_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    const set: string[] = Array.isArray(arr) ? arr : [];
+    if (!set.includes(orderId)) localStorage.setItem(TOPUP_SEEN_KEY, JSON.stringify([...set, orderId].slice(-20)));
+  } catch { /* storage blocked — the in-session guard (resumeTriedRef) still prevents a double pop */ }
+}
 
 /**
  * Wallet (G3.4 Step 3) — Option A. The SPENDABLE balance is the server's hold-aware figure
@@ -28,10 +52,11 @@ type HistState = 'loading' | 'ready' | 'error';
 type Phase =
   | { kind: 'idle' }
   | { kind: 'working' }                                   // creating the top-up / opening the sheet
-  | { kind: 'verifying' }                                 // checking the backend after the sheet closed
-  | { kind: 'pending'; orderId: string }                 // inconclusive — resumable, nothing charged
-  | { kind: 'success'; amount: number }
+  | { kind: 'verifying'; amount?: number }                // checking the backend after the sheet closed
+  | { kind: 'pending'; orderId: string; amount?: number } // inconclusive — resumable, nothing charged
   | { kind: 'failed'; message: string };
+// A confirmed-PAID top-up is NOT a phase: it collapses the panel (phase → idle) and raises the success
+// popup (`celebrate`), so the balance card is visible behind it (ab08 §4).
 
 const QUICK = [500, 1000, 2000, 5000];
 
@@ -63,9 +88,15 @@ export function WalletScreen() {
   const [amount, setAmount] = useState('');
   const [amountErr, setAmountErr] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  const [celebrate, setCelebrate] = useState<{ amount: number } | null>(null); // success popup (ab08 §4)
 
   const flight = useRef(makeSingleFlight());
   const abortRef = useRef<AbortController | null>(null);
+  // The recovery effect (below) reads the LATEST phase/txns/celebrate without re-running on every change.
+  const resumeTriedRef = useRef<Set<string>>(new Set());
+  const phaseRef = useRef(phase); phaseRef.current = phase;
+  const txnsRef = useRef(txns); txnsRef.current = txns;
+  const celebrateRef = useRef(celebrate); celebrateRef.current = celebrate;
 
   /* --------------------------------- balance --------------------------------- */
   const loadBalance = useCallback(async () => {
@@ -137,16 +168,41 @@ export function WalletScreen() {
     void loadFirstPage(); // the settled credit is the SAME row id, so a refetch updates it in place
   }, [loadBalance, loadFirstPage]);
 
+  // A confirmed-PAID top-up: record it (no double pop), collapse the panel, refresh the authoritative
+  // balance + history, and raise the success popup (ab08 §4/§6). NEVER called on an SDK/redirect
+  // "success" — only after /api/wallet/topup/status reports PAID.
+  const celebrateSettle = useCallback((amount: number, orderId: string) => {
+    markTopupSeen(orderId);
+    setPhase({ kind: 'idle' });
+    setShowAdd(false);
+    setAmount('');
+    refreshAfterSettle();
+    setCelebrate({ amount });
+  }, [refreshAfterSettle]);
+
   const verify = useCallback(async (orderId: string, amt: number) => {
-    setPhase({ kind: 'verifying' });
+    setPhase({ kind: 'verifying', amount: amt });
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
     const outcome: TopupOutcome = await pollTopup(orderId, { signal: ac.signal });
-    if (outcome === 'paid') { setPhase({ kind: 'success', amount: amt }); refreshAfterSettle(); return; }
+    if (outcome === 'paid') { celebrateSettle(amt, orderId); return; }
     if (outcome === 'failed') { setPhase({ kind: 'failed', message: 'That payment did not go through. You have not been charged.' }); return; }
-    setPhase({ kind: 'pending', orderId }); // inconclusive — resumable, never "failed"
-  }, [refreshAfterSettle]);
+    setPhase({ kind: 'pending', orderId, amount: amt }); // inconclusive — resumable, never "failed"
+  }, [celebrateSettle]);
+
+  // Resume an in-flight top-up discovered on (re)mount — browser refresh / navigate-away-return / reopen
+  // (ab08 §5). The pending phase (with its amount) is already on screen; poll quietly, then settle or
+  // leave it pending with "Check again". Never reports failed on an inconclusive poll.
+  const resumeVerify = useCallback(async (orderId: string, amount: number) => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    const outcome: TopupOutcome = await pollTopup(orderId, { signal: ac.signal });
+    if (outcome === 'paid') { celebrateSettle(amount, orderId); return; }
+    if (outcome === 'failed') { setPhase({ kind: 'failed', message: 'That payment did not go through. You have not been charged.' }); return; }
+    setPhase({ kind: 'pending', orderId, amount });
+  }, [celebrateSettle]);
 
   const start = useCallback(async () => {
     const v = validateTopupAmount(amount);
@@ -170,22 +226,41 @@ export function WalletScreen() {
     });
   }, [amount, verify]);
 
-  const checkAgain = useCallback(async (orderId: string) => {
+  const checkAgain = useCallback(async (orderId: string, amount?: number) => {
     await flight.current.run(async () => {
-      setPhase({ kind: 'verifying' });
+      setPhase({ kind: 'verifying', amount });
       const outcome = await checkTopupOnce(orderId);
-      if (outcome === 'paid') { setPhase({ kind: 'success', amount: 0 }); refreshAfterSettle(); return; }
+      if (outcome === 'paid') { celebrateSettle(amount ?? 0, orderId); return; }
       if (outcome === 'failed') { setPhase({ kind: 'failed', message: 'That payment did not go through. You have not been charged.' }); return; }
-      setPhase({ kind: 'pending', orderId });
+      setPhase({ kind: 'pending', orderId, amount });
     });
-  }, [refreshAfterSettle]);
+  }, [celebrateSettle]);
 
   const resetTopup = useCallback(() => { setPhase({ kind: 'idle' }); setAmount(''); setAmountErr(null); setShowAdd(false); }, []);
+
+  // RECOVER an in-flight top-up (ab08 §5, Scenarios E/F). When the history page is ready, the newest
+  // UNSETTLED top-up (pending credit within the resumable window) is the one the customer just paid and
+  // is waiting on. If we are idle (not mid-flow) and have not already handled it, show the pending state
+  // with its amount and resume a bounded poll → PAID raises the success popup; nothing is ever shown as
+  // spendable from here (the balance card stays the server's hold-aware figure). Reads the latest phase/
+  // txns via refs so it does not re-run on every state change — only when the history page turns ready.
+  useEffect(() => {
+    if (histState !== 'ready') return;
+    if (phaseRef.current.kind !== 'idle' || celebrateRef.current) return;
+    const t = findResumableTopup(txnsRef.current);
+    if (!t || !t.reference) return;
+    if (resumeTriedRef.current.has(t.reference) || isTopupSeen(t.reference)) return;
+    resumeTriedRef.current.add(t.reference);
+    setShowAdd(false);
+    setPhase({ kind: 'pending', orderId: t.reference, amount: t.amount });
+    void resumeVerify(t.reference, t.amount);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [histState, resumeVerify]);
 
   /* --------------------------------- render --------------------------------- */
   if (guest) {
     return (
-      <div className="container-x pb-8 pt-4 sm:pt-8">
+      <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
         <AccountPageHeader title="Wallet" />
         <div className="mt-6 rounded-card border border-surface-border bg-surface p-8 text-center">
           <p className="text-ink-soft">Sign in to see your wallet balance and add money.</p>
@@ -198,8 +273,16 @@ export function WalletScreen() {
   const busy = phase.kind === 'working' || phase.kind === 'verifying';
 
   return (
-    <div className="container-x pb-8 pt-4 sm:pt-8">
+    <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
       <AccountPageHeader title="Wallet" />
+
+      {celebrate && (
+        <WalletRechargeSuccess
+          amount={celebrate.amount}
+          balancePaise={balance.kind === 'ready' ? balance.paise : null}
+          onDismiss={() => { setCelebrate(null); void loadBalance(); }}
+        />
+      )}
 
       {/* Balance card */}
       <div className="mt-6 overflow-hidden rounded-card border border-surface-border bg-surface">
@@ -266,28 +349,29 @@ export function WalletScreen() {
             )}
 
             {phase.kind === 'verifying' && (
-              <div className="flex items-center gap-3 text-sm text-ink-soft">
-                <Spinner /> Confirming your payment…
+              <div className="flex items-center gap-3 text-sm text-ink-soft" data-testid="topup-verifying">
+                <Spinner /> Confirming your {phase.amount ? `${formatINR(phase.amount)} ` : ''}payment…
               </div>
             )}
 
             {phase.kind === 'pending' && (
-              <div>
-                <p className="text-sm font-semibold text-signal">Payment is still being confirmed.</p>
-                <p className="mt-1 text-xs text-ink-muted">This can take a moment. Your balance updates automatically once it’s confirmed — you have not been charged twice.</p>
+              <div data-testid="topup-pending">
+                <p className="text-sm font-semibold text-signal">Payment received. Confirming your wallet credit…</p>
+                {phase.amount ? (
+                  <p className="mt-2 flex items-baseline gap-2">
+                    <span className="text-xs text-ink-muted">Pending recharge</span>
+                    <span className="text-base font-black text-ink" data-testid="topup-pending-amount">{formatINR(phase.amount)}</span>
+                  </p>
+                ) : null}
+                <p className="mt-1 text-xs text-ink-muted">
+                  {phase.amount ? `Your ${formatINR(phase.amount)} payment is being verified. ` : 'Your payment is being verified. '}
+                  Your wallet updates automatically once confirmation is complete — this amount is not yet available to spend, and you have not been charged twice.
+                </p>
+                <p className="mt-1 break-all text-[11px] text-ink-muted" data-testid="topup-pending-ref">Reference: {phase.orderId}</p>
                 <div className="mt-3 flex items-center gap-3">
-                  <button onClick={() => checkAgain(phase.orderId)} className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700">Check again</button>
+                  <button onClick={() => checkAgain(phase.orderId, phase.amount)} className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700">Check again</button>
                   <button onClick={resetTopup} className="text-sm font-semibold text-ink-soft hover:text-ink">Done</button>
                 </div>
-              </div>
-            )}
-
-            {phase.kind === 'success' && (
-              <div>
-                <p className="text-sm font-semibold text-success">
-                  {phase.amount > 0 ? `${formatINR(phase.amount)} added to your wallet.` : 'Your wallet has been topped up.'}
-                </p>
-                <button onClick={resetTopup} className="mt-3 rounded-xl border border-surface-border px-4 py-2.5 text-sm font-semibold text-ink hover:border-ink">Done</button>
               </div>
             )}
 

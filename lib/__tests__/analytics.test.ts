@@ -6,23 +6,29 @@ import {
   purchaseEligible,
   firePurchaseIfPaid,
   wasPurchaseFired,
-  readStoredConsent,
-  applyStoredConsent,
   type PaymentStatusResp,
 } from '../analytics';
 
-type DL = Record<string, unknown>;
+// purchase now reaches GA4 via gtag('event','purchase', params) (not a {event, ecommerce} dataLayer
+// push), so the harness captures gtag calls. localStorage backs the persistent per-order dedup.
+type Ev = { name: string; params: Record<string, any> };
+let events: Ev[];
 let store: Record<string, string>;
 function setupBrowser() {
   store = {};
-  (globalThis as any).window = { dataLayer: [] as DL[] };
+  events = [];
+  (globalThis as any).window = {
+    gtag: (kind: string, name: string, params?: Record<string, any>) => {
+      if (kind === 'event') events.push({ name, params: params ?? {} });
+    },
+  };
   (globalThis as any).localStorage = {
     getItem: (k: string) => (k in store ? store[k] : null),
     setItem: (k: string, v: string) => { store[k] = String(v); },
     removeItem: (k: string) => { delete store[k]; },
   };
 }
-const dl = (): DL[] => ((globalThis as any).window.dataLayer as DL[]);
+const purchaseEvents = (): Ev[] => events.filter((e) => e.name === 'purchase');
 beforeEach(setupBrowser);
 afterEach(() => { delete (globalThis as any).window; delete (globalThis as any).localStorage; });
 
@@ -70,9 +76,9 @@ describe('firePurchaseIfPaid — fires once on PAID, deduped across refresh/navi
   it('fires purchase once; value = Σ price×qty (138), shipping/tax separate; then dedups', () => {
     const fired1 = firePurchaseIfPaid({ status: paid, orderId: '1700000001', items, extras: { shipping: 99, tax: 10 } });
     expect(fired1).toBe(true);
-    const purchases = dl().filter((e) => e.event === 'purchase');
+    const purchases = purchaseEvents();
     expect(purchases).toHaveLength(1);
-    const e = purchases[0].ecommerce as any;
+    const e = purchases[0].params as any;
     expect(e.transaction_id).toBe('1700000001');
     expect(e.value).toBe(138); // 69×2, NOT 138+99+10
     expect(e.shipping).toBe(99);
@@ -82,7 +88,7 @@ describe('firePurchaseIfPaid — fires once on PAID, deduped across refresh/navi
     // Simulate a refresh/navigation: the persisted mark blocks a second send.
     const fired2 = firePurchaseIfPaid({ status: paid, orderId: '1700000001', items, extras: { shipping: 99, tax: 10 } });
     expect(fired2).toBe(false);
-    expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(1);
+    expect(purchaseEvents()).toHaveLength(1);
   });
 
   it('never fires for a non-PAID status (ACTIVE/PENDING/TERMINATED/EXPIRED/USER_DROPPED)', () => {
@@ -90,39 +96,11 @@ describe('firePurchaseIfPaid — fires once on PAID, deduped across refresh/navi
       const r = firePurchaseIfPaid({ status: { ok: true, data: { order_status: s, paid: false } }, orderId: `o-${s}`, items, extras: {} });
       expect(r).toBe(false);
     }
-    expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(0);
+    expect(purchaseEvents()).toHaveLength(0);
   });
 
   it('never fires for an unreadable status', () => {
     expect(firePurchaseIfPaid({ status: { ok: false }, orderId: 'o-err', items, extras: {} })).toBe(false);
-    expect(dl().filter((e) => e.event === 'purchase')).toHaveLength(0);
-  });
-});
-
-describe('consent defaults + restore (granular analytics/ads)', () => {
-  it('readStoredConsent is null when the customer has made no choice (→ denied by default)', () => {
-    expect(readStoredConsent()).toBeNull();
-  });
-  it('reads the granular JSON choice, incl. analytics-only', () => {
-    store['akt_consent'] = JSON.stringify({ analytics: true, ads: false });
-    expect(readStoredConsent()).toEqual({ analytics: true, ads: false });
-  });
-  it('maps legacy "granted"/"denied" strings to both-true / both-false', () => {
-    store['akt_consent'] = 'granted';
-    expect(readStoredConsent()).toEqual({ analytics: true, ads: true });
-    store['akt_consent'] = 'denied';
-    expect(readStoredConsent()).toEqual({ analytics: false, ads: false });
-  });
-  it('applyStoredConsent re-applies a prior choice via gtag (analytics granted, ads denied), or no-ops when none', () => {
-    const calls: unknown[][] = [];
-    (globalThis as any).window.gtag = (...a: unknown[]) => calls.push(a);
-    expect(applyStoredConsent()).toBeNull(); // no choice → nothing applied
-    expect(calls).toHaveLength(0);
-    store['akt_consent'] = JSON.stringify({ analytics: true, ads: false });
-    expect(applyStoredConsent()).toEqual({ analytics: true, ads: false });
-    expect(calls[0][0]).toBe('consent');
-    expect(calls[0][1]).toBe('update');
-    expect((calls[0][2] as any).analytics_storage).toBe('granted');
-    expect((calls[0][2] as any).ad_storage).toBe('denied');
+    expect(purchaseEvents()).toHaveLength(0);
   });
 });

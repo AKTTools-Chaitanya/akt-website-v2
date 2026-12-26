@@ -31,7 +31,38 @@ export interface CartItem {
   available?: number;
   inStock?: boolean;
   lowStock?: boolean;
+  minOrder?: number;  // MOQ (pack floor); a pack-of-30 has minOrder 30
+  jumpValue?: number; // quantity step (pack size); the −/+ move by this, not by 1
   maxOrder?: number;
+}
+
+/**
+ * Pack arithmetic for the cart's −/+ stepper, identical to the PDP (lib/product-detail.ts /
+ * ProductStickyBuy): a line steps by `jump` (the pack size), never by a bare 1. This matters because
+ * the shared backend (Product.php api-update-cart-item) coerces a delta of exactly 1 up to `min_order`
+ * and floor-deletes a line that drops below it — so a piece-based ±1 stepper desynced from the server
+ * (a single "−" wiped a whole pack line; a "+" jumped by the pack). Stepping by `jump` keeps the
+ * optimistic UI and the server in lockstep, and below `min` we remove the line deliberately.
+ */
+export function packOf(item: Pick<CartItem, 'minOrder' | 'jumpValue' | 'maxOrder'>) {
+  const min = item.minOrder && item.minOrder > 0 ? item.minOrder : 1;
+  const jump = item.jumpValue && item.jumpValue > 0 ? item.jumpValue : (min > 1 ? min : 1);
+  const max = item.maxOrder && item.maxOrder > 0 ? item.maxOrder : null;
+  return { min, jump, max };
+}
+
+/** Next quantity for a "+" tap (capped at max_order); may equal the current qty when already capped. */
+export function stepUp(item: CartItem): number {
+  const { jump, max } = packOf(item);
+  const cap = max ?? Number.POSITIVE_INFINITY;
+  return Math.min(cap, item.qty + jump);
+}
+
+/** Next quantity for a "−" tap; 0 means "drop below the MOQ → remove the line". */
+export function stepDown(item: CartItem): number {
+  const { min, jump } = packOf(item);
+  const next = item.qty - jump;
+  return next < min ? 0 : next;
 }
 
 type Mode = 'loading' | 'guest' | 'server';
@@ -75,6 +106,8 @@ function fromServer(l: CartLine): CartItem {
     available: l.available,
     inStock: l.in_stock,
     lowStock: l.low_stock,
+    minOrder: l.min_order,
+    jumpValue: l.jump_value,
     maxOrder: l.max_order,
   };
 }
@@ -125,15 +158,25 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /** Load the shared device cart and set login-driven mode. */
-  const init = useCallback(async () => {
+  const init = useCallback(async (attempt = 0) => {
     const r = await api('GET', '/api/cart');
     if (r.ok && r.data) {
       applyServer(r.data);
       setMode(r.loggedIn ? 'server' : 'guest');
-    } else {
-      // Backend/network hiccup — show an empty cart; the UI's retry re-runs init().
-      setMode('guest');
+      setReady(true);
+      return;
     }
+    // AKT-BACKNAV: a FAILED /api/cart is a transient fault, NOT a confirmed sign-out. The BFF revalidates
+    // the session on every read and returns null on a network/backend hiccup WITHOUT clearing the cookie
+    // (lib/session.ts), so flipping straight to `guest` here made a still-signed-in customer look logged
+    // out — which auto-opened the sign-in modal over their journey (the recorded S23 defect). Retry a
+    // couple of times before declaring anything; stay in `loading` (skeleton, no modal) meanwhile.
+    if (attempt < 2) {
+      setTimeout(() => { void init(attempt + 1); }, 400 * (attempt + 1));
+      return;
+    }
+    // Persistent failure — fall back to a usable (guest) empty cart; the UI's retry re-runs init().
+    setMode('guest');
     setReady(true);
   }, [applyServer]);
 

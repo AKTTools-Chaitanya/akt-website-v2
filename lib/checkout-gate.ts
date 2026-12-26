@@ -29,11 +29,19 @@ export function checkoutGateView(args: {
   isServer: boolean;     // cart mode === 'server' (a validated sign-in)
   modalOpen: boolean;    // the shared LoginModal is open
   cartCount: number | null;
+  hasOutstanding?: boolean; // a resumable, non-terminal outstanding order exists (AKT-UPIRETURN)
 }): CheckoutGateView {
-  const { ready, isServer, modalOpen, cartCount } = args;
+  const { ready, isServer, modalOpen, cartCount, hasOutstanding } = args;
   if (!ready) return 'loading';
   if (!isServer) return modalOpen ? 'signin' : 'signin-dismissed';
-  if ((cartCount ?? 0) === 0) return 'empty';
+  // AKT-UPIRETURN: the empty-cart gate fires ONLY when there is no resumable order to continue. A
+  // customer returning from an external UPI app has an outstanding, non-terminal order whose basket the
+  // live cart may momentarily not back (a remount re-read, or a cart changed elsewhere); treating that
+  // as "empty cart" would strand them off the resumable checkout. The New App keeps its Review screen up
+  // on the outstanding order, never the raw cart. So: empty cart WITH an outstanding order → resume
+  // (ready); empty cart WITHOUT one → empty. `hasOutstanding` comes from the authoritative
+  // /api/checkout/outstanding, which already excludes terminal/expired orders.
+  if ((cartCount ?? 0) === 0 && !hasOutstanding) return 'empty';
   return 'ready';
 }
 
@@ -121,4 +129,66 @@ export function checkoutDisplayPricing(args: {
     label: walletApplied && onlinePaise > 0 ? 'Pay online' : 'To pay',
     showWalletApplied: walletRowVisible,
   };
+}
+
+/* --------------------------------------------------------------------------------------------------
+ * AKT-SELRESTORE — the on-entry delivery selection.
+ *
+ * The web Checkout remounts with fresh state after the Cashfree redirect, so without this it reverts
+ * to the DEFAULT address + default courier — which no longer matches the basketKey the outstanding
+ * order was placed under, so the committed wallet is dropped (the New App keeps address + courier in
+ * memory across the UPI round-trip and never regresses). This pure decision chooses what the entering
+ * page should pre-select: the raw selection of an outstanding order when its address still exists,
+ * otherwise the customer's default address (and whether to prompt for one when the book is empty).
+ * -------------------------------------------------------------------------------------------------- */
+
+export interface OutstandingSelection {
+  address_id: string | null;
+  shipping_id: string | null;
+  // The wallet INTENT the order was submitted with (record-only), re-checked on entry alongside a
+  // genuinely restored selection so a terminal return re-applies the wallet to the fresh order.
+  wallet?: boolean;
+  // AKT-GSTCALLER: record-only GST invoice + caller the resumed order was placed with, re-shown on
+  // entry. Not used by resolveEntrySelection (they do not affect the delivery selection); the page
+  // prefills them only alongside a genuinely restored selection. Absent on pre-release orders.
+  gst_company?: string | null;
+  gst_number?: string | null;
+  agent_id?: string | null;
+  // AKT-BILLRESTORE (DEFECT B): record-only separate billing/second address, re-shown on entry alongside a
+  // genuinely restored selection. The page validates it against the live book before applying.
+  billing_address_id?: string | null;
+  // DEFECT A: false when the restored order is terminal — its SELECTIONS are restored but it is NOT a
+  // resumable order (the page shows a fresh "Pay", not "Continue payment"). `order_id` is null in that case.
+  resumable?: boolean;
+}
+export interface EntrySelection {
+  /** The address to select, or null when the customer has none (then openAddressSheet is true). */
+  addressId: number | null;
+  /** The courier to re-select — ONLY set when an outstanding selection was restored, else null. */
+  shippingId: string | null;
+  /** True when the outstanding selection was applied (so the courier-reset effect is skipped once). */
+  restored: boolean;
+  /** True when there is no address to select — prompt the customer to add one. */
+  openAddressSheet: boolean;
+}
+
+/**
+ * Decide the entering Checkout's delivery selection. Pure + total.
+ *   - A restored address is honoured ONLY when it still exists in the customer's live address book — a
+ *     since-deleted one falls back to the default (the basket is then genuinely different and the
+ *     wallet correctly will not restore).
+ *   - The courier is carried ONLY alongside a restored address; a fresh entry never pre-picks one
+ *     (New-App parity: nothing pre-selected until the customer chooses).
+ */
+export function resolveEntrySelection(args: {
+  restored: OutstandingSelection | null;
+  addresses: Array<{ id: number; is_default?: boolean }>;
+}): EntrySelection {
+  const { restored, addresses } = args;
+  const restoredId = restored?.address_id ?? null;
+  if (restoredId !== null && addresses.some((a) => String(a.id) === restoredId)) {
+    return { addressId: Number(restoredId), shippingId: restored?.shipping_id ?? null, restored: true, openAddressSheet: false };
+  }
+  const def = addresses.find((a) => a.is_default)?.id ?? addresses[0]?.id ?? null;
+  return { addressId: def, shippingId: null, restored: false, openAddressSheet: def === null };
 }

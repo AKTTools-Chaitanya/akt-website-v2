@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
-import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing } from '@/lib/checkout-gate';
+import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection, type OutstandingSelection } from '@/lib/checkout-gate';
+import { installReturnToCheckoutGuard, closeCashfreeModal } from '@/lib/checkout-nav';
+import { shouldApplySummary } from '@/lib/summary-apply';
+import { markPaymentInFlight, clearPaymentInFlight, paymentInFlightRecently } from '@/lib/checkout-resume-marker';
 import { effectiveDefaultId } from '@/lib/address-validation';
 import { mediaUrl } from '@/lib/media';
 import { fetchSavedGst, submitSaveGst, makeGstSaveFlight } from '@/lib/gst-client';
@@ -12,9 +15,10 @@ import { gstinError, orgNameError, gstPairReady, gstPayload, gstinTail, sameGst,
 import { Skeleton } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartLine, useTrackOnce } from '@/lib/analytics';
-import { launchCashfreeCheckout, dropStatusForSdk } from '@/lib/cashfree-web';
-import { pollOrderOutcome, fetchOrderOutcome, postDropped, makeDropGuard, makeLatePaidGuard, shouldReconcile, type OrderOutcome } from '@/lib/payment-flow';
-import { PaymentBusyScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
+import { launchCashfreeCheckout, dropStatusForSdk, MODAL_CONTAINER_ID } from '@/lib/cashfree-web';
+import { captureCashfreeScrollFromDom, restoreCashfreeScrollFromDom } from '@/lib/cashfree-scroll';
+import { pollOrderOutcome, fetchOrderOutcome, postDropped, postStartFresh, makeDropGuard, makeLatePaidGuard, reconcileOnClose, type OrderOutcome } from '@/lib/payment-flow';
+import { PaymentBusyScreen, VerifyingScreen, PaidScreen, ProcessingScreen, TerminalScreen, SessionMissingScreen, type PaymentCtx } from '@/components/checkout/PaymentResult';
 import { pickBestOffer, offerSave } from '@/lib/coupon-offer';
 import { CouponSheet } from '@/components/cart/CouponSheet';
 import { CouponWin } from '@/components/cart/CouponWin';
@@ -43,8 +47,18 @@ export default function CheckoutPage() {
   const { mode, ready, summary: cart, refresh } = useCart();
   const { open: loginOpen, openLogin } = useAuthModal();
   const autoOpenedLoginRef = useRef(false);
+  // AKT-SELRESTORE: restore the outstanding order's address + courier ONCE on entry (see the mount
+  // effect). `skipShipResetRef` lets that one restore set address + courier together without the
+  // addressId-change effect nulling the courier it just restored.
+  const selectionRestoredRef = useRef(false);
+  // AKT-UPIRETURN: monotonic id so only the latest /api/checkout/summary response is applied (see loadSummary).
+  const summaryReqRef = useRef(0);
+  const skipShipResetRef = useRef(false);
 
   const [addresses, setAddresses] = useState<Address[]>([]);
+  // AKT-UPIRETURN: a resumable, non-terminal outstanding order exists (from /api/checkout/outstanding).
+  // Keeps the checkout gate from showing "empty cart" when a UPI round-trip leaves an order to resume.
+  const [hasOutstanding, setHasOutstanding] = useState(false);
   const [addressId, setAddressId] = useState<number | null>(null);
   // Which address picker is open, if any. Delivery and billing share one <AddressSheet> (New App parity
   // — "Change" opens a focused address list, not an inline radio list expanding on the checkout page).
@@ -71,6 +85,13 @@ export default function CheckoutPage() {
   // (cheapest standard); a chosen id re-prices server-side via the summary's shipping_method param.
   const [shippingMethod, setShippingMethod] = useState<string | null>(null);
   const [repricing, setRepricing] = useState(false);
+  // AKT-UPIRETURN2 — deterministic restore gate. Stays false until the on-entry restore effect has
+  // resolved the address + courier (restored from the outstanding order, or the default). `loadSummary`
+  // refuses to price while it is false, so NO incomplete-basket summary request (one missing the
+  // restored courier) is ever issued on a resume — that was the request whose response missed
+  // `sameBasket` and silently dropped the committed wallet. The server stays the sole money authority;
+  // this only sequences WHEN the first priced request is allowed to carry the full restored basket.
+  const [restoreReady, setRestoreReady] = useState(false);
   // AKT-CKDELIVCTA parity: the delivery options live in a sheet, opened BOTH from the delivery row
   // and from the "Select delivery option" pay button. One piece of state so the two can't disagree.
   const [deliverySheetOpen, setDeliverySheetOpen] = useState(false);
@@ -88,6 +109,10 @@ export default function CheckoutPage() {
   const [couponSheetOpen, setCouponSheetOpen] = useState(false);
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponErr, setCouponErr] = useState<string | null>(null);
+  // AKT-COUPONREVAL (P1): a neutral note shown after an ineligible coupon is auto-removed, so the
+  // vanished discount is explained without blocking the customer.
+  const [couponNotice, setCouponNotice] = useState<string | null>(null);
+  const autoRemovedCouponRef = useRef<string | null>(null);
   const [eligible, setEligible] = useState<EligibleCoupon[]>([]);
   const eligibleLoadedRef = useRef(false);
   // CouponWin (New App AKT-CPNWIN): armed on a successful apply, fires when the server totals confirm it.
@@ -99,6 +124,10 @@ export default function CheckoutPage() {
   const [placeErr, setPlaceErr] = useState('');
   const [pay, setPay] = useState<PayState | null>(null);
   const [rechecking, setRechecking] = useState(false);
+  // AKT-PAYUX: the live countdown for the active-poll screen. `seconds` = the real gap until the next
+  // backend check (reported by pollOrderOutcome.onSchedule); null = a check is running now. `nonce`
+  // changes on every schedule so VerifyingScreen resets its per-second ring. Presentational only.
+  const [verify, setVerify] = useState<{ seconds: number | null; nonce: number } | null>(null);
   // AKT-H2UI: true while a drop/reconcile is resolving a wallet hold — mirrors the New App's
   // `walletRestoring`. It drives the "Checking your payment — your amount is protected" wallet caption
   // and disables the wallet toggle, so the customer never sees a raw ₹0 or toggles mid-reconcile.
@@ -108,6 +137,9 @@ export default function CheckoutPage() {
   const recheckBusyRef = useRef(false);
   const payRef = useRef<PayState | null>(null);
   payRef.current = pay;
+  // AKT-PAYBACK: stable holder for the Back-guard's dismiss action (assigned below, after
+  // returnToCheckout is defined), so the guard effect depends only on the `paymentHeld` boolean.
+  const backHandlerRef = useRef<() => void>(() => {});
   // D1 (New-App parity): at-most-once-per-order client idempotency for the dropped-transaction call.
   // The shared endpoint has no server guard of its own; this guard (settled-set + in-flight latch)
   // guarantees we never double-ask a settled order, while a transient answer leaves it askable again.
@@ -128,15 +160,82 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (!(ready && mode === 'server')) { if (ready) setLoading(false); return; }
     (async () => {
-      const r = await fetch('/api/addresses');
-      if (r.ok) {
-        const list: Address[] = (await r.json()).data?.addresses ?? [];
-        setAddresses(list);
-        const def = list.find((a) => a.is_default)?.id ?? list[0]?.id ?? null;
-        setAddressId(def);
-        if (!def) setAddressSheetMode('delivery');
+      // Load the address book AND any OUTSTANDING selection together. AKT-SELRESTORE: a return from
+      // the Cashfree redirect remounts this page with fresh state — addressId would revert to the
+      // DEFAULT address and shippingMethod to null, so the basketKey no longer matches the order just
+      // placed and the committed wallet is dropped (the New App keeps address + courier in memory
+      // across the UPI round-trip, so it never regresses). Restore the raw address + courier the
+      // outstanding order was placed with, so the page re-presents the SAME basket and the existing
+      // wallet restoration fires. The wallet toggle is deliberately NOT forced on here — it returns
+      // through the committed/outstanding path once the basket matches, so the wallet is never
+      // auto-applied to a genuinely different basket.
+      // AKT-ONESCREEN: on entry, release a CONFIRMED-PAID order's identity. A paid order is never flagged
+      // terminal, so without this its identity keeps /api/checkout/outstanding returning it and the
+      // customer is stranded on a settled order (the post-payment lockout the 9fb154d "Start a new order"
+      // button cleared manually). `postStartFresh` reuses that same owner-scoped BFF, which clears ONLY a
+      // confirmed-paid order — a no-op on an unpaid (resumable) order and when there is no identity. It
+      // runs alongside the reads; when it clears, we IGNORE the (pre-clear) outstanding result and fall
+      // through to the normal fresh/empty flow. This is the New App's behaviour: it clears its checkout
+      // identity on PAID so a return to Checkout is a clean new order, never a pending-order screen. The
+      // PaidScreen's PurchaseTracker has already run its ownership-gated /api/payment/status read before
+      // any such re-entry, so GA4 `purchase` is unaffected.
+      const [addrRes, outRes, fresh] = await Promise.all([
+        fetch('/api/addresses'),
+        fetch('/api/checkout/outstanding').catch(() => null),
+        postStartFresh(),
+      ]);
+      const list: Address[] = addrRes.ok ? ((await addrRes.json()).data?.addresses ?? []) : [];
+      setAddresses(list);
+      const paidReleased = fresh.cleared === true;
+      let restored: OutstandingSelection | null = null;
+      if (!paidReleased && outRes && outRes.ok) {
+        let data: (OutstandingSelection & { order_id?: string }) | null = null;
+        try { data = (await outRes.json()).data ?? null; } catch { data = null; }
+        // AKT-UPIRETURN: a non-terminal outstanding order (the endpoint already excludes terminal ones)
+        // keeps the checkout resumable even if the live cart momentarily does not back it, so a return
+        // from the UPI round-trip never falls through to the empty-cart gate.
+        setHasOutstanding(!!data?.order_id);
+        if (!selectionRestoredRef.current) restored = data;
       }
+      // `resolveEntrySelection` (pure, unit-tested) decides what to pre-select: the outstanding order's
+      // address + courier when its address still exists, else the default address.
+      const entry = resolveEntrySelection({ restored, addresses: list });
+      if (entry.restored) {
+        selectionRestoredRef.current = true;
+        skipShipResetRef.current = true; // the addressId change below must not null the restored courier
+        // AKT-GSTCALLER: re-show the GST invoice + caller this order was placed with, alongside the
+        // address + courier restore — the record-only facts the New App keeps on its checkout identity.
+        // Both sections stay fully editable. Only when a genuine selection was restored (a since-deleted
+        // address falls back to the default — a genuinely different basket — so nothing is force-kept),
+        // and `gstPrefilledRef` latches so the saved-GST-profile prefill never overwrites the order's GST.
+        if (restored?.gst_number && restored?.gst_company) {
+          setGstCompany(restored.gst_company);
+          setGstNumber(restored.gst_number);
+          setGstOpen(true);
+          gstPrefilledRef.current = true;
+        }
+        if (restored?.agent_id) { setAgentId(restored.agent_id); loadAgents(); }
+        // DEFECT A — wallet INTENT restore. Set the toggle from the submitted selection, gated on a GENUINE
+        // restore (never on a default fallback), so a terminal return re-checks "Use wallet" and the FRESH
+        // order re-applies the wallet (its old hold was released on reconcile — no double hold). For a
+        // non-terminal resume this mirrors the committed state the summary already restores, so it is
+        // consistent, never an over-apply to a different basket.
+        setUseWallet(restored?.wallet === true);
+        // DEFECT B — billing/second address restore, validated against the live address book (a since-
+        // deleted billing address simply falls back to "same as delivery"). Both sections stay editable.
+        if (restored?.billing_address_id && list.some((a) => String(a.id) === restored!.billing_address_id)) {
+          setBillingAddressId(Number(restored.billing_address_id));
+        }
+      }
+      setAddressId(entry.addressId);
+      if (entry.shippingId) setShippingMethod(entry.shippingId);
+      if (entry.openAddressSheet) setAddressSheetMode('delivery');
       setLoading(false);
+      // AKT-UPIRETURN2: the restored address + courier are now set in the SAME render batch as this flag,
+      // so when `loadSummary` next runs it carries the full restored basket on its FIRST priced request —
+      // `sameBasket` matches the outstanding order and its committed wallet is restored deterministically,
+      // instead of racing an earlier courier-less request that would drop it.
+      setRestoreReady(true);
     })();
   }, [ready, mode]);
 
@@ -166,7 +265,13 @@ export default function CheckoutPage() {
   // then offers Sign in again). On success the cart flips to server mode and this same route re-renders
   // into the real checkout, so the customer never leaves /checkout (no redirect) and the cart is kept.
   useEffect(() => {
-    if (shouldAutoOpenLogin(ready, mode === 'server', autoOpenedLoginRef.current)) {
+    // AKT-BACKNAV: never auto-open the sign-in modal while a payment excursion is in progress in this
+    // tab. On a reload-on-return (UPI round-trip, Custom-Tab recreation) the cart bootstrap can briefly
+    // read `guest` if the session re-validation hiccups (lib/session.ts returns null on a transient
+    // fault) — and a customer who is mid-payment was unquestionably signed in. Without this guard the
+    // login modal popped over the live payment journey (the recorded S23 defect). The marker is cleared
+    // on a confirmed PAID verdict and by TTL, so an ordinary signed-out checkout still gets the modal.
+    if (shouldAutoOpenLogin(ready, mode === 'server', autoOpenedLoginRef.current) && !paymentInFlightRecently()) {
       autoOpenedLoginRef.current = true;
       openLogin();
     }
@@ -230,6 +335,21 @@ export default function CheckoutPage() {
   }, [rememberGst]);
 
   const loadSummary = useCallback(async () => {
+    // AKT-UPIRETURN: sequence the pricing calls. On a resume, several loadSummary runs can be in flight
+    // at once (the on-entry restore sets the address, the cart then settles its cart_hash, and the
+    // visibility recheck fires on return from the UPI app). Each hits the same setSummary; without a
+    // guard an EARLIER, default-basket response can land AFTER the restored, basket-matched one and
+    // overwrite it — which silently drops the committed wallet (the basketKey no longer matches the
+    // outstanding order). That race is timing-dependent, so the wallet "sometimes" survives the round
+    // trip. Stamp each call and apply only the latest; this changes no pricing — the server stays the
+    // sole money authority, we just stop applying a response a newer request has already superseded.
+    const reqId = ++summaryReqRef.current;
+    // AKT-UPIRETURN2 — deterministic restore: do not price until the on-entry restore has resolved the
+    // address + courier. Pricing earlier issues an INCOMPLETE-basket request (no shipping_method), whose
+    // response misses `sameBasket` and drops the committed wallet; this gate guarantees every resume
+    // summary carries the restored courier. It never deadlocks a fresh checkout — the restore effect sets
+    // the flag as soon as it resolves (restored courier, or the default address with no courier).
+    if (!restoreReady) return;
     if (!addressId) { setSummary(null); return; }
     const q = new URLSearchParams({ address_id: String(addressId) });
     if (cart?.cart_hash) q.set('cart_hash', cart.cart_hash);
@@ -243,6 +363,15 @@ export default function CheckoutPage() {
     try {
       const r = await fetch(`/api/checkout/summary?${q.toString()}`);
       const j = await r.json();
+      // AKT-UPIRETURN: apply only if this is still the latest request AND the server priced the address
+      // we asked for — so a stale or mismatched response can never overwrite the restored, basket-matched
+      // summary (and silently drop its committed wallet). The server stays the money authority.
+      if (!shouldApplySummary({
+        reqId, latestReqId: summaryReqRef.current,
+        requestedAddressId: addressId, responseAddressId: j?.data?.address?.id ?? null,
+        // AKT-WALLETHOLD: no courier echo — the committed wallet now restores from the order's CONTENTS,
+        // not the courier, so a response priced for a re-resolved courier still carries the held wallet.
+      })) return;
       if (j.ok) {
         setSummary(j.data);
         // New App parity (DeliveryOptions): NOTHING is pre-selected. The customer must choose a
@@ -250,13 +379,19 @@ export default function CheckoutPage() {
         // the radio stays unchosen and Pay is gated until they pick, so the charge is never one they
         // did not choose. The chosen id re-prices server-side via shipping_method.
       }
-    } finally { setRepricing(false); }
-  }, [addressId, gstNumber, gstCompany, useWallet, shippingMethod, cart?.cart_hash]);
+    } finally { if (reqId === summaryReqRef.current) setRepricing(false); }
+  }, [addressId, gstNumber, gstCompany, useWallet, shippingMethod, cart?.cart_hash, restoreReady]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
   // Changing the address invalidates the courier selection (a different pincode has different
-  // couriers); fall back to the server's default pick for the new address.
-  useEffect(() => { setShippingMethod(null); }, [addressId]);
+  // couriers); fall back to the server's default pick for the new address. AKT-SELRESTORE: skip the
+  // single reset that the on-entry restore triggers when it sets the restored address + courier
+  // together — otherwise the restored courier would be nulled immediately and the basket would no
+  // longer match the outstanding order.
+  useEffect(() => {
+    if (skipShipResetRef.current) { skipShipResetRef.current = false; return; }
+    setShippingMethod(null);
+  }, [addressId]);
 
   /* --------------------------------------------------------------------------------- coupons */
   // Lazy-load the eligible list the first time the coupon panel opens (New App AKT-CPNPEEK). A
@@ -270,10 +405,11 @@ export default function CheckoutPage() {
     })();
   }, []);
 
-  // Agent picker — lazy-load the roster the first time it opens (New App loadAgents). A failure is
-  // silent; attribution is optional, so an empty list just means "no one to credit".
-  const openAgentPicker = useCallback(() => {
-    setAgentPicker(true);
+  // Agent roster loader — fetched once (New App loadAgents). A failure is silent; attribution is
+  // optional, so an empty list just means "no one to credit". AKT-GSTCALLER: this is needed BOTH when the
+  // picker opens AND on a resume that restored an agent — without the roster the restored agentId can't
+  // resolve to a NAME, so the Agent row would read "Not selected" even though the order carries a caller.
+  const loadAgents = useCallback(() => {
     if (agentsLoadedRef.current) return;
     agentsLoadedRef.current = true;
     setAgentsLoading(true);
@@ -282,6 +418,7 @@ export default function CheckoutPage() {
       finally { setAgentsLoading(false); }
     })();
   }, []);
+  const openAgentPicker = useCallback(() => { setAgentPicker(true); loadAgents(); }, [loadAgents]);
 
   // Apply / remove go through the existing BFF routes; the backend owns the reservation. On success we
   // re-read BOTH the cart (so the badge/drawer reflect the new total) and the checkout summary (the
@@ -305,7 +442,7 @@ export default function CheckoutPage() {
   // The best-offer "APPLY" chip on the card uses the same path; its failure shows under the card.
   const applyCode = useCallback(async (code: string) => {
     if (couponBusy) return;
-    setCouponBusy(true); setCouponErr(null);
+    setCouponBusy(true); setCouponErr(null); setCouponNotice(null);
     const r = await applyCouponResult(code);
     if (r.error) setCouponErr(r.error);
     setCouponBusy(false);
@@ -320,6 +457,28 @@ export default function CheckoutPage() {
     } catch { setCouponErr('Could not remove the coupon.'); }
     finally { setCouponBusy(false); }
   }, [couponBusy, refresh, loadSummary]);
+
+  // AKT-COUPONREVAL (P1): auto-revalidate the applied coupon against the basket. The backend is
+  // authoritative — on every summary read it re-checks the coupon and, when a basket change (quantity
+  // up/down, a removed line) drops the cart below the coupon's own rule, reports `coupon.invalidated`
+  // and blocks Pay with a `coupon_invalid` reason while the dead coupon stays reserved on the cart. That
+  // previously forced the customer to find and tap REMOVE before they could pay. Instead, clear the dead
+  // coupon automatically and let the summary recalculate (subtotal, discount, shipping, wallet, payable
+  // all refresh via loadSummary); the wallet intent is independent of the coupon and is preserved. Keyed
+  // + ref-guarded so it fires exactly once per invalidation and can never loop (after removal the coupon
+  // is gone, so `invalidated` is false and the ref resets).
+  useEffect(() => {
+    const c = summary?.coupon;
+    if (!c?.invalidated) { autoRemovedCouponRef.current = null; return; }
+    const code = c.code ?? '(coupon)';
+    if (autoRemovedCouponRef.current === code || couponBusy) return;
+    autoRemovedCouponRef.current = code;
+    void (async () => {
+      await removeCode();
+      setCouponErr(null);
+      setCouponNotice(`${code} was removed — it no longer applies to this cart.`);
+    })();
+  }, [summary?.coupon?.invalidated, summary?.coupon?.code, couponBusy, removeCode]);
 
   // Unmount: stop any in-flight poll and block late state writes.
   // Set alive TRUE on mount (not just rely on the initial ref): under React StrictMode (dev) the
@@ -361,7 +520,14 @@ export default function CheckoutPage() {
     try {
       const r = await postDropped(orderId, status);
       guard.settle(orderId, r);
-      if (r.released) await loadSummary(); // restored wallet money becomes visible immediately
+      // AKT-UPIBACK (New-App parity): ALWAYS re-read the summary after a reconcile, not only when the
+      // hold was released. On a UPI-app round-trip (select UPI → leave → Back) the order stays ACTIVE
+      // and the wallet hold is NOT released — but the checkout must still re-read so the stored
+      // committed allocation re-APPLIES the wallet ("₹X from wallet" / "held for this order"), exactly
+      // as the New App keeps its in-memory committedWallet across the same round-trip. When the hold
+      // WAS released, the same read makes the restored spendable balance visible. A read-only refresh:
+      // it reflects the backend's current hold/allocation, it never creates or releases one.
+      await loadSummary();
     } finally {
       guard.end(orderId);
       if (aliveRef.current) setWalletRestoring(false);
@@ -375,7 +541,15 @@ export default function CheckoutPage() {
     // sessionId is kept in state (in-memory only, never persisted — F2) so the recovery screen can
     // RE-OPEN this exact session (= resume the SAME order) without re-placing or minting a second order.
     setPay({ ctx, phase: 'launching', outcome: null, sessionId });
+    // AKT-CFSCROLL: snapshot the at-rest body/html scroll styles the instant before the Cashfree sheet
+    // opens (PaymentBusyScreen is showing — no Sheet scroll-lock is active — so this captures the
+    // unlocked state). The SDK locks `document.body` scroll while the sheet is open.
+    captureCashfreeScrollFromDom();
     const sdk = await launchCashfreeCheckout(sessionId); // robust: resolves on the sheet closing, never hangs
+    // AKT-CFSCROLL: the sheet has closed (SDK's own ✕/return won the race, OR a Back removed the
+    // container — which also restores). Undo the SDK's body scroll-lock on every path. Idempotent, and
+    // placed BEFORE the abort/unmount return so navigating away never carries a stuck body to the next route.
+    restoreCashfreeScrollFromDom();
     if (!aliveRef.current || controller.signal.aborted) return;
     // AKT-UPIBACK 2026-12-19: the web SDK's return is ADVISORY and AMBIGUOUS — it resolves both a
     // deliberate sheet dismissal and a mere UPI-app round-trip (select UPI → leave → Back) as the same
@@ -384,21 +558,33 @@ export default function CheckoutPage() {
     // runs first and owns the verdict, so an aborted-but-actually-paid attempt still reads PAID.
     const dropStatus = dropStatusForSdk(sdk.kind);
     setPay({ ctx, phase: 'verifying', outcome: null, sessionId });
-    const outcome = await pollOrderOutcome(ctx.orderId, { signal: controller.signal });
+    setVerify({ seconds: null, nonce: 0 }); // "checking now" for the immediate first read; the ring fills in per onSchedule
+    const outcome = await pollOrderOutcome(ctx.orderId, {
+      signal: controller.signal,
+      // AKT-PAYUX: a truthful countdown — pollOrderOutcome reports the REAL gap before each scheduled
+      // check (onSchedule) and when a check runs (onTick). UI-only; it changes neither the schedule nor
+      // the verdict. Ignore late callbacks after unmount/abort.
+      onSchedule: (waitMs) => { if (aliveRef.current && !controller.signal.aborted) setVerify((v) => ({ seconds: Math.max(1, Math.ceil(waitMs / 1000)), nonce: (v?.nonce ?? 0) + 1 })); },
+      onTick: () => { if (aliveRef.current && !controller.signal.aborted) setVerify((v) => ({ seconds: null, nonce: (v?.nonce ?? 0) + 1 })); },
+    });
     if (!aliveRef.current || controller.signal.aborted) return;
-    // D1: the attempt ended unresolved (sheet closed / UPI-back / window elapsed) → reconcile the drop
-    // promptly, then re-read so a just-applied termination shows now. V2 always sends RECONCILE
-    // (AKT-UPIBACK) — it asserts nothing, so it can neither terminate a settleable order nor override a
-    // late PAID; the authoritative re-read remains the only verdict.
+    // AKT-NOTERMACTIVE (B1, 2026-12-24): reconcile — which, against the DEPLOYED shared backend, TERMINATES
+    // the gateway order and releases its wallet hold — ONLY when the gateway itself proved the order
+    // non-payable (EXPIRED). The old guard reconciled on `shouldReconcile` (ACTIVE/UNKNOWN) too, on the
+    // mistaken belief that RECONCILE "asserts nothing"; the live `akt_app_wallet_terminate_and_release`
+    // actually calls `akt_app_wallet_terminate_call` UNCONDITIONALLY, so sending RECONCILE on a close/return
+    // TERMINATED a still-payable order ("Order closed"). A modal close / Back / UPI-app round-trip must NEVER
+    // terminate a still-payable order (owner B1): an ACTIVE order stays resumable so the customer can
+    // Continue payment, and a genuinely abandoned order is released by the server-side ≤15-min sweeper, not
+    // by a client terminate. UNKNOWN (status unreadable) is treated as possibly-payable for the same
+    // money-safety reason. The backend-authoritative poll above remains the only positive verdict.
     //
-    // AKT-EXPNOTTERM (New-App parity): EXPIRED is reconciled too. The New App's EXPIRED branch
-    // (services/checkout.ts) returns outcome 'failed' and fires `resolveDropped`, because the gateway
-    // order being expired does NOT release a wallet HOLD that may still sit on it — only the backend's
-    // own independent re-read does, and that release would otherwise wait for the ≤15-min sweeper.
-    // RECONCILE is backend-gated (released ONLY when no attempt could still settle), so a pre-expiry
-    // attempt that is still live stays ACTIVE and a late EXPIRED → PAID is never lost — the resting
-    // EXPIRED screen keeps watching for exactly that (checkLatePaid below).
-    if (shouldReconcile(outcome) || outcome === 'EXPIRED') {
+    // AKT-EXPNOTTERM (New-App parity): EXPIRED still reconciles — the gateway order being expired does NOT
+    // release a wallet HOLD that may still sit on it; only the backend's own independent re-read does, and
+    // that release would otherwise wait for the sweeper. An EXPIRED order is already non-payable, so the
+    // terminate side-effect is harmless, and a late EXPIRED → PAID is still caught by the resting EXPIRED
+    // screen (checkLatePaid below).
+    if (reconcileOnClose(outcome)) {
       await resolveDropped(ctx.orderId, dropStatus);
       if (!aliveRef.current || controller.signal.aborted) return;
       const after = await fetchOrderOutcome(ctx.orderId);
@@ -406,8 +592,12 @@ export default function CheckoutPage() {
       setPay({ ctx, phase: 'result', outcome: after, sessionId });
       return;
     }
+    // ACTIVE / UNKNOWN — still resumable. Re-read the summary so the committed wallet re-APPLIES for display
+    // on the resumable screen (AKT-UPIBACK), but WITHOUT reconciling: the wallet re-read and the gateway
+    // termination are SEPARATE operations (owner B1), and only the read-only re-sync is safe here.
+    if (outcome === 'ACTIVE' || outcome === 'UNKNOWN') void loadSummary();
     setPay({ ctx, phase: 'result', outcome, sessionId });
-  }, [resolveDropped]);
+  }, [resolveDropped, loadSummary]);
 
   /**
    * Resume the SAME ACTIVE order by re-opening its stored session — the New-App "Continue payment"
@@ -432,13 +622,56 @@ export default function CheckoutPage() {
     if (!current || recheckBusyRef.current) return;
     recheckBusyRef.current = true;
     setRechecking(true);
-    if (opts?.reconcile) await resolveDropped(current.ctx.orderId);
-    const outcome = await fetchOrderOutcome(current.ctx.orderId);
+    // AKT-NOTERMACTIVE (B1, 2026-12-24): read the AUTHORITATIVE status FIRST, then reconcile (which lets the
+    // backend terminate + release) ONLY if the order is provably non-payable (EXPIRED). The previous order —
+    // reconcile-then-read — sent RECONCILE on every tab-return / UPI-app round-trip, TERMINATING a
+    // still-ACTIVE resumable order. Reading first means a return alone never terminates a payable order. The
+    // manual "Re-check" buttons pass no `reconcile` and stay pure reads either way.
+    let outcome = await fetchOrderOutcome(current.ctx.orderId);
+    if (opts?.reconcile && reconcileOnClose(outcome)) {
+      await resolveDropped(current.ctx.orderId);
+      if (aliveRef.current) outcome = await fetchOrderOutcome(current.ctx.orderId);
+    }
     recheckBusyRef.current = false;
     if (!aliveRef.current) return;
     setRechecking(false);
     setPay((p) => (p ? { ...p, phase: 'result', outcome } : p));
   }, [resolveDropped]);
+
+  /**
+   * AKT-PAYUX "Return to checkout" — go back to the editable checkout form WITHOUT starting or
+   * duplicating anything. Clearing the in-memory `pay` state re-renders the SAME one-screen checkout; the
+   * pending order is still ACTIVE on the backend (its signed identity cookie is untouched), so the form
+   * re-shows the "Previous payment is pending" note + the "Continue payment" button and keeps the same
+   * order / basket / coupon / wallet reservation. This is pure client state + a read-only summary refresh —
+   * no api-submit-checkout, no new order, no new hold. If the order has since been PAID, the form's own
+   * entry logic (start-fresh-on-PAID, AKT-PAIDFRESH) lands on a clean fresh checkout instead of restarting
+   * the paid order, so a success is never turned back into a payment.
+   */
+  const returnToCheckout = useCallback(() => {
+    // AKT-PAYBACK2 (2026-12-24): a Back/return while the Cashfree sheet is open must actually CLOSE the
+    // sheet — the v3 `_modal` has no SDK close, so remove its container (validated safe: same end state as
+    // Cashfree's own ✕, leaving only the SDK's hidden 0×0 comms iframe). Without this the React overlay
+    // dropped but the cross-origin Cashfree iframe stayed on screen, so Back appeared to "do nothing" and
+    // the customer kept pressing Back until the history walked out of AKT. No-op when no sheet is open.
+    closeCashfreeModal();
+    payAbortRef.current?.abort(); // stop any in-flight launch/poll — recheck/return now owns the screen
+    setVerify(null);
+    setPay(null);                 // drop the payment screen → the editable checkout form renders
+    void loadSummary();           // re-sync the resume cue (resumable / wallet-outstanding) from the backend
+  }, [loadSummary]);
+
+  // AKT-PAYBACK: the Back-guard's dismiss action, kept in a ref so the guard effect can depend ONLY on
+  // the `paymentHeld` boolean (no re-mount churn) while always invoking the latest returnToCheckout.
+  // A no-op when already on the form (pay === null) — Back then simply re-arms and keeps the customer on
+  // /checkout. It only ABORTS the client wait; it NEVER marks the payment failed (the order stays
+  // ACTIVE/resumable and is reconciled by the backend).
+  backHandlerRef.current = () => {
+    // Close any open Cashfree sheet even if the overlay state has already cleared (defensive), then return
+    // to the resumable checkout form. returnToCheckout also closes the sheet, so this is belt-and-braces.
+    closeCashfreeModal();
+    if (payRef.current) returnToCheckout();
+  };
 
   /**
    * AKT-LATEPAID (New-App parity: features/checkout/CheckoutContext.tsx `checkOutstandingPaid`). While
@@ -501,6 +734,25 @@ export default function CheckoutPage() {
     return () => { window.removeEventListener('focus', onVisible); document.removeEventListener('visibilitychange', onVisible); };
   }, [pay, recheck]);
 
+  // AKT-CFSCROLL safety net: a real-device UPI-app round-trip can restore /checkout from the bfcache
+  // with the Cashfree sheet already gone but the SDK's body scroll-lock still applied (the teardown
+  // chokepoints run on Back / SDK-close, but a bfcache restore replays neither). On a bfcache restore
+  // (`pageshow` persisted) or a tab-return, if NO Cashfree sheet is currently open, undo any lingering
+  // lock. Idempotent and snapshot-gated (no-op once a normal teardown already restored), so it never
+  // touches the body when there is nothing to heal, and never while a sheet is legitimately open.
+  useEffect(() => {
+    const heal = () => {
+      if (typeof document === 'undefined') return;
+      if (document.getElementById(MODAL_CONTAINER_ID)) return; // sheet still open — leave its lock in place
+      restoreCashfreeScrollFromDom();
+    };
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) heal(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') heal(); };
+    window.addEventListener('pageshow', onPageShow);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.removeEventListener('pageshow', onPageShow); document.removeEventListener('visibilitychange', onVisible); };
+  }, []);
+
   // AKT-LATEPAID (D1): the EXPIRED screen is the one "final" result that must keep watching — on entry
   // and on every tab-return — for a late EXPIRED → PAID. The recheck effect above deliberately excludes
   // EXPIRED (it must not re-open an expired order as resumable); this one owns it, and can ONLY upgrade
@@ -535,6 +787,47 @@ export default function CheckoutPage() {
     document.addEventListener('visibilitychange', onIdleReturn);
     return () => { window.removeEventListener('focus', onIdleReturn); document.removeEventListener('visibilitychange', onIdleReturn); };
   }, [pay, placing, refresh, loadSummary]);
+
+  // AKT-PAYBACK (2026-12-24): guard the browser Back button while the payment is HELD, so repeated Back
+  // never walks out of AKT (the field defect: Back during/after the Cashfree modal escaping to a Google
+  // new tab). "Held" = the overlay is shown and NOT in a final state (PAID / confirmed terminal), OR the
+  // overlay was dismissed to the form but a payment LAUNCHED IN THIS TAB is still pending/resumable
+  // (`hasOutstanding` + the in-flight marker). It is NOT armed on a cold outstanding-order entry (no
+  // launch this tab), so ordinary Back is untouched when no payment is active. Each Back dismisses the
+  // overlay to the resumable form (or stays on the form) — it NEVER marks the payment failed. On PAID /
+  // confirmed terminal the hold ends and normal Back is restored. (New App parity: payment returns to Review.)
+  const payFinal = pay?.phase === 'result' && (pay.outcome === 'PAID' || pay.outcome === 'TERMINATED' || pay.outcome === 'EXPIRED');
+  const paymentHeld = pay !== null ? !payFinal : (hasOutstanding && paymentInFlightRecently());
+  useEffect(() => {
+    if (!paymentHeld) return;
+    // AKT-UPIRETURN: mark that a payment excursion is in progress in this tab. If the browser RELOADS the
+    // tab on return from the UPI app (so the Back guard below is gone with the unmounted page) and Back
+    // lands the customer on /cart, the cart reads this marker and forwards them back to the resumable
+    // checkout. Set while held, cleared once that forward fires, on PAID, or by TTL.
+    markPaymentInFlight();
+    // AKT-PAYBACK: re-arming guard — every Back while held returns to checkout via backHandlerRef (which
+    // dismisses the overlay to the resumable form, or keeps the customer on the form). Disarms when
+    // `paymentHeld` goes false (PAID / confirmed terminal / no longer resumable).
+    return installReturnToCheckoutGuard(() => backHandlerRef.current());
+  }, [paymentHeld]);
+
+  // AKT-BACKNAV: the checkout-specific "keep Back in-app" form guard was REMOVED here. It hard-navigated
+  // every armed Back to /cart (window.location.assign) — a full reload that flashed a blank screen and
+  // re-ran the cart bootstrap (amplifying the fail-to-guest sign-in-modal race), and it routed Back to
+  // /cart from the FORM instead of the correct parent. "Only Home exits, Back pops to the real parent" is
+  // now handled globally for every route by <BackGuard> (components/BackGuard.tsx + lib/back-nav.ts),
+  // modelled on the New App's exitGuard. The in-page OVERLAY guard above (dismiss the Cashfree sheet on
+  // Back, no navigation) is kept — it is the correct behaviour for an open in-page payment sheet.
+
+  // AKT-UPIRETURN: a CONFIRMED PAID verdict ends the excursion — clear the resume marker. A paid order
+  // deliberately KEEPS its checkout identity (so PurchaseTracker can fire), so /api/checkout/outstanding
+  // would still return it as resumable; without this, a later cart visit could forward the customer back
+  // onto a settled order. TERMINATED/EXPIRED already flag the identity terminal (outstanding then returns
+  // null), so PAID is the one outcome that needs this. Only a real PAID clears it — a still-resumable
+  // 'failed'/dropped attempt keeps the marker so a genuine remount can still recover the live order.
+  useEffect(() => {
+    if (pay?.phase === 'result' && pay.outcome === 'PAID') clearPaymentInFlight();
+  }, [pay?.phase, pay?.outcome]);
 
   async function placeOrder() {
     if (!addressId || placing || pay) return;
@@ -601,20 +894,27 @@ export default function CheckoutPage() {
 
   if (pay) {
     if (pay.phase === 'launching') return <PaymentBusyScreen label="Opening secure payment…" />;
-    if (pay.phase === 'verifying') return <PaymentBusyScreen label="Confirming your payment…" />;
-    if (pay.phase === 'session_missing') return <SessionMissingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} />;
+    if (pay.phase === 'verifying') return <VerifyingScreen seconds={verify?.seconds ?? null} nonce={verify?.nonce ?? 0} />;
+    if (pay.phase === 'session_missing') return <SessionMissingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onReturn={returnToCheckout} />;
     if (pay.outcome === 'PAID') return <PaidScreen ctx={pay.ctx} confirmedPaid={pay.confirmedPaid} />;
     if (pay.outcome === 'TERMINATED') return <TerminalScreen ctx={pay.ctx} expired={false} />;
     if (pay.outcome === 'EXPIRED') return <TerminalScreen ctx={pay.ctx} expired />;
-    return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} />; // ACTIVE / UNKNOWN — resumable
+    return <ProcessingScreen ctx={pay.ctx} onRecheck={recheck} rechecking={rechecking} onContinue={pay.sessionId ? continuePayment : undefined} onReturn={returnToCheckout} />; // ACTIVE / UNKNOWN — resumable
   }
-  const gate = checkoutGateView({ ready, isServer: mode === 'server', modalOpen: loginOpen, cartCount: cart?.count ?? null });
+  const gate = checkoutGateView({ ready, isServer: mode === 'server', modalOpen: loginOpen, cartCount: cart?.count ?? null, hasOutstanding });
   // Signed out, modal open → a CALM, STATIC backdrop sits behind the sign-in sheet.
   if (gate === 'signin') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Please sign in to continue — your cart is saved.</p></Gate>;
   // Signed out, modal dismissed → a quiet fallback that reopens sign-in; the cart is preserved.
   if (gate === 'signin-dismissed') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Please sign in to continue — your cart is saved.</p><button onClick={openLogin} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">Sign in</button><Link href="/cart" className="mt-3 text-[13px] font-semibold text-ink-muted hover:text-ink">Back to cart</Link></Gate>;
   if (gate === 'empty') return <Gate title="Checkout"><p className="text-sm text-ink-muted">Your cart is empty.</p><Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white">Browse parts</Link></Gate>;
   if (loading) return <CheckoutSkeleton />;
+
+  // AKT-ONESCREEN (New-App parity): a resumable OUTSTANDING order is resumed IN the one Checkout screen
+  // — NOT a separate frozen-order panel. The normal section stack renders; the delivery address, GST,
+  // caller and delivery option stay editable; a "Previous payment is pending" note + the "Continue
+  // payment" label (below) mark the resume, and the existing place-route lifecycle (same ref → original
+  // session; a changed amount re-keys to a new order) carries it. This mirrors the New App's ReviewScreen,
+  // which keeps its single screen up on an outstanding order and never swaps in a different layout.
 
   const t = summary?.totals;
   const selected = addresses.find((a) => a.id === addressId);
@@ -623,6 +923,12 @@ export default function CheckoutPage() {
   const effDefaultId = effectiveDefaultId(addresses);
   const items = summary?.items ?? [];
   const w = summary?.wallet;
+  // AKT-ONESCREEN: the one-screen resume signal — a same-basket outstanding order is being resumed. The
+  // general `summary.resumable` covers ANY resumable order (the fix for non-wallet orders, which the
+  // wallet-only `w.outstanding` missed); `w.outstanding` is kept in the OR so a wallet HELD allocation on
+  // a contents-matched order still counts (AKT-WALLETHOLD). Drives the "Previous payment is pending" note
+  // and the "Continue payment" label — placing re-uses the same ref (sameBasket) to resume the order.
+  const resuming = summary?.resumable === true || !!w?.outstanding;
   const deliveryOptions = summary?.shipping_options ?? [];
   // New App parity: the selection is the customer's explicit choice only — never the server default,
   // so the row reads "unchosen" until they pick, and Pay is gated below on `deliveryChosen`.
@@ -688,7 +994,7 @@ export default function CheckoutPage() {
     : [];
   // New App parity: an outstanding same-basket order resumes rather than places anew, so the button
   // reads "Continue payment" (the backend answers the re-used ref with the existing order + session).
-  const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : (w?.outstanding ? 'Continue payment' : 'Place order');
+  const payPrimary = placing ? 'Placing…' : needsDelivery ? 'Select delivery option' : (resuming ? 'Continue payment' : 'Place order');
   // AKT-CKDELIVCTA: "Select delivery option" is enabled and OPENS the list — choosing a courier spends
   // no money, places no order and cannot fail, so the control never refuses the tap. Gated on there
   // being options to open (needsDelivery already implies deliveryOptions.length > 0). Once a courier is
@@ -775,34 +1081,36 @@ export default function CheckoutPage() {
   // into the list. The full list (ranked, badged) lives in <DeliverySheet>, opened here and by the pay
   // button. Server re-prices on the pick (setShippingMethod → summary's shipping_method param).
   const deliveryBlock = (
-            <Block
-              title="Delivery option"
-              actionLabel={deliveryOptions.length > 0 && chosenShip ? 'Change' : undefined}
-              onAction={() => setDeliverySheetOpen(true)}
-              attention={needsDelivery}
-            >
+            <div className="p-4">
+              {/* AKT-CKDELIVROW parity: the New App retired the tinted CTA box for a plain 44px row —
+                  cube icon, "Delivery option" (black), the status, and "Choose ›" (the only red). The
+                  pay button does the asking, so the label is never reddened. */}
               {deliveryOptions.length > 0 ? (
-                chosenShip ? (
-                  <button type="button" onClick={() => setDeliverySheetOpen(true)} className="flex w-full items-center gap-3 text-left" aria-label={`Change delivery option, currently ${chosenShip.name}`}>
-                    <span className="min-w-0 flex-1 text-[13px]">
-                      <span className="block font-semibold text-ink">{chosenShip.name}</span>
-                      <span className="block text-ink-muted">{chosenShip.eta || 'Delivery option'}</span>
+                <button type="button" onClick={() => setDeliverySheetOpen(true)} className="flex w-full items-center gap-3 text-left" aria-label={chosenShip ? `Change delivery option, currently ${chosenShip.name}` : `Select a delivery option, ${deliveryOptions.length} available`}>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/[0.08] text-brand"><CubeIcon /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-semibold text-ink">Delivery option</span>
+                    <span className="block text-[12px] text-ink-muted">{chosenShip ? `${chosenShip.name}${chosenShip.eta ? ` · ${chosenShip.eta}` : ''}` : 'Not selected'}</span>
+                  </span>
+                  {chosenShip ? (
+                    <span className="shrink-0 text-right text-[12px]">
+                      <span className="block font-semibold tabular-nums text-ink">{chosenShip.rate_paise === 0 ? 'Free' : inr(chosenShip.rate_paise / 100)}</span>
+                      <span className="block font-bold text-brand">Change</span>
                     </span>
-                    <span className="shrink-0 text-[13px] font-semibold tabular-nums text-ink">{chosenShip.rate_paise === 0 ? 'Free' : inr(chosenShip.rate_paise / 100)}</span>
-                  </button>
-                ) : (
-                  <button type="button" onClick={() => setDeliverySheetOpen(true)} className="flex w-full items-center gap-3 rounded-xl border border-brand/40 bg-brand/[0.03] p-3 text-left transition hover:border-brand" aria-label={`Select a delivery option, ${deliveryOptions.length} available`}>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-semibold text-brand">Select delivery option</span>
-                      <span className="block text-[12px] text-ink-muted">{deliveryOptions.length === 1 ? 'View the courier and delivery time' : `View all ${deliveryOptions.length} couriers, prices and delivery times`}</span>
-                    </span>
-                    <svg className="h-4 w-4 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
-                  </button>
-                )
+                  ) : (
+                    <span className="shrink-0 text-[12px] font-bold text-brand">Choose ›</span>
+                  )}
+                </button>
               ) : (
-                <p className="text-[13px] text-ink-muted">{!selected ? 'Choose a delivery address to see options.' : repricing ? 'Checking delivery for this address…' : 'We don’t deliver to this address yet — try another.'}</p>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-strong text-ink-muted"><CubeIcon /></span>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-ink">Delivery option</div>
+                    <div className="text-[12px] text-ink-muted">{!selected ? 'Choose a delivery address to see options.' : repricing ? 'Checking delivery for this address…' : 'We don’t deliver to this address yet — try another.'}</div>
+                  </div>
+                </div>
               )}
-            </Block>
+            </div>
   );
   // The invoice identity — GST invoice and Agent Name.
   // Clear the entered GST so it is no longer applied to this order (AKT-GSTAPPLY). gstPrefilledRef is
@@ -863,7 +1171,7 @@ export default function CheckoutPage() {
                   <button type="button" onClick={removeGst} className="shrink-0 text-[12px] font-bold text-brand transition hover:underline">Remove</button>
                 </div>
               ) : (
-                <p className="text-[13px] text-ink-muted">Add a GST invoice for this order (optional).</p>
+                <p className="text-[13px] text-ink-muted">Add a GSTIN to claim input tax credit</p>
               )}
             </Block>
   );
@@ -961,6 +1269,7 @@ export default function CheckoutPage() {
               </button>
             )}
             {couponErr && <p className="mt-2 text-[12px] text-danger">{couponErr}</p>}
+            {!couponErr && couponNotice && <p className="mt-2 text-[12px] text-ink-muted">{couponNotice}</p>}
           </section>
   );
   // Price details — collapsible; every figure is the server's own. (Mobile/tablet; the desktop
@@ -989,7 +1298,7 @@ export default function CheckoutPage() {
                 <div className="text-sm font-bold text-ink">{payLabel === 'Pay online' ? 'Pay online now' : 'Total amount'}</div>
                 <div className="text-[11.5px] text-ink-muted">{!deliveryChosen ? 'Delivery charge is added once you choose a courier' : 'Confirmed by AKT before payment'}</div>
               </div>
-              <div className="text-lg font-bold tabular-nums text-ink">{inr(payOnline)}</div>
+              <div className="t-price text-ink">{inr(payOnline)}</div>
             </div>
           </section>
   );
@@ -1016,7 +1325,7 @@ export default function CheckoutPage() {
                       {it.image ? (/* eslint-disable-next-line @next/next/no-img-element */ <img src={mediaUrl('', it.image)} alt={it.name} className="h-full w-full object-contain" />) : null}
                     </div>
                     <div className="min-w-0 flex-1 text-[12.5px]"><div className="line-clamp-1 text-ink">{it.name}</div><div className="text-ink-muted">Qty {it.qty}</div></div>
-                    <div className="text-[13px] font-semibold tabular-nums text-ink">{inr((it.unit_paise * it.qty) / 100)}</div>
+                    <div className="text-[13px] font-black tabular-nums text-ink">{inr((it.unit_paise * it.qty) / 100)}</div>
                   </div>
                 ))}
               </div>
@@ -1062,7 +1371,7 @@ export default function CheckoutPage() {
             {placeErr && <p className="mb-3 text-[12px] text-danger">{placeErr}</p>}
             <div className="mb-3 flex items-center justify-between">
               <span className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">{payLabel}</span>
-              <span className="text-xl font-bold tabular-nums text-ink">{inr(payOnline)}</span>
+              <span className="t-price text-ink">{inr(payOnline)}</span>
             </div>
             <button disabled={payDisabled} onClick={payAction} className="flex w-full items-center justify-center rounded-xl bg-brand py-3 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-40">
               {payPrimary}
@@ -1095,7 +1404,7 @@ export default function CheckoutPage() {
           <div className="text-sm font-bold text-ink">{payLabel === 'Pay online' ? 'Pay online now' : 'Total amount'}</div>
           <div className="text-[11.5px] text-ink-muted">{!deliveryChosen ? 'Delivery charge is added once you choose a courier' : 'Confirmed by AKT before payment'}</div>
         </div>
-        <div className="text-xl font-bold tabular-nums text-ink">{inr(payOnline)}</div>
+        <div className="t-price text-ink">{inr(payOnline)}</div>
       </div>
       {payExtras}
       {payReasons.length > 0 && (
@@ -1130,6 +1439,17 @@ export default function CheckoutPage() {
 
         {unavailableBanner}
 
+        {/* AKT-ONESCREEN (New App ReviewScreen "Previous payment is pending" note): a resumable
+            same-basket order is resumed IN this screen — the note marks it and the pay button reads
+            "Continue payment". Keyed on the same `resuming` signal as that label so the two never
+            disagree. The sections below stay editable; changing the address/delivery re-prices and, if the
+            amount moves, places a new order (the old one stays resumable) — never a stale-session charge. */}
+        {resuming && (
+          <div className="mb-3 rounded-xl border border-brand/25 bg-brand/[0.05] px-4 py-2.5 text-[12.5px] font-medium text-ink" role="status" data-testid="checkout-outstanding-note">
+            Previous payment is pending — continue below to finish paying. Your items, wallet and total are kept; you can still update the address, delivery, GST or agent.
+          </div>
+        )}
+
         {/* Mobile & tablet (below lg): one stacked column, in the approved New-App order. Unchanged. */}
         <div className="space-y-3 lg:hidden">
           <GroupCard>{addressBlock}<GroupRule />{billingBlock}<GroupRule />{deliveryBlock}</GroupCard>
@@ -1162,10 +1482,21 @@ export default function CheckoutPage() {
       {/* Mobile fixed pay bar — wallet toggle + secure note + CTA, in thumb reach. */}
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-surface-border bg-surface/95 px-4 pb-[env(safe-area-inset-bottom)] pt-3 backdrop-blur sm:hidden">
         {payExtras}
+        {/* AKT-CKDELIV parity: before a courier is chosen the New App shows no amount — a payable
+            that excludes the delivery charge is not the real total — just the reason and a full-width
+            "Select delivery option" button. Once a courier is chosen it becomes the amount + Pay row. */}
+        {needsDelivery && !placeErr ? (
+          <>
+            <p className="mb-2.5 text-[12px] text-ink-muted">Delivery charge is added once you choose a courier</p>
+            <button type="button" onClick={payAction} disabled={payDisabled} className="flex h-12 w-full items-center justify-center rounded-xl bg-brand px-6 text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-40">
+              {payPrimary}
+            </button>
+          </>
+        ) : (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="truncate text-[11px] font-medium uppercase tracking-wide text-ink-muted">{payLabel}</div>
-            <div className="text-lg font-bold leading-tight tabular-nums text-ink">{inr(payOnline)}</div>
+            <div className="t-price leading-tight text-ink">{inr(payOnline)}</div>
             {/* When an invalid coupon is what's blocking Pay, the REMOVE lives in the Coupons card far up
                 the scroll — out of reach from this fixed bar. Surface the action here so the customer can
                 clear it at the exact spot they're tapping, instead of a dead-end truncated hint. */}
@@ -1181,6 +1512,7 @@ export default function CheckoutPage() {
             {payPrimary}
           </button>
         </div>
+        )}
       </div>
 
       {/* Coupon picker + win — rendered once at the page root (the cards above appear in both the
@@ -1283,6 +1615,7 @@ function ShieldIcon() { return (<svg className="h-3.5 w-3.5 text-success" viewBo
 function CheckIcon() { return (<svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>); }
 function ReceiptIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M5 3v18l2-1.2L9 21l2-1.2L13 21l2-1.2L17 21l2-1.2V3l-2 1.2L15 3l-2 1.2L11 3 9 4.2 7 3 5 4.2Z" /><path d="M8 8h8M8 12h8" /></svg>); }
 function PersonIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>); }
+function CubeIcon() { return (<svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /><path d="m3.3 7 8.7 5 8.7-5M12 22V12" /></svg>); }
 function ChevronIcon({ className = '' }: { className?: string }) { return (<svg className={`h-4 w-4 text-ink-muted ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>); }
 
 function CheckoutSkeleton() {

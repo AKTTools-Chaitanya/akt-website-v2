@@ -1,22 +1,28 @@
 'use client';
 
 /**
- * Consent-gated dataLayer helpers. All GA4 / Google Ads / Merchant events flow through GTM so tags
- * can be managed without redeploys, and everything respects Consent Mode v2 (default denied →
- * granted only after the user accepts). BigQuery-ready via GA4's native export.
+ * GA4 analytics helpers — old-site parity. Events are sent straight to Google Analytics 4 via
+ * gtag('event', …) (there is no Google Tag Manager and no Consent Mode gate; the legacy akinfotools.com
+ * ran GA + Meta for every visitor with no consent default). The gtag() function is installed by the GA4
+ * loader in components/Analytics.tsx; when it is absent (non-indexable build, or the script blocked)
+ * every helper is a safe no-op.
+ *
+ * Events carry PRODUCT data ONLY — never a name, phone, email, address or any other PII. `value` is
+ * Σ(price × qty) in ₹, EXCLUDING shipping and tax, which travel in their own fields (GA4 convention).
  */
 
-type DL = Record<string, unknown>;
-
-function dataLayer(): DL[] {
-  if (typeof window === 'undefined') return [];
-  const w = window as unknown as { dataLayer?: DL[] };
-  w.dataLayer = w.dataLayer || [];
-  return w.dataLayer;
+declare global {
+  interface Window {
+    gtag?: (...args: unknown[]) => void;
+    fbq?: (...args: unknown[]) => void;
+    dataLayer?: unknown[];
+  }
 }
 
-export function gtmPush(event: DL): void {
-  dataLayer().push(event);
+/** Send a GA4 event. No-op on the server or when gtag is not installed. */
+function ga4Event(name: string, params?: Record<string, unknown>): void {
+  if (typeof window === 'undefined') return;
+  window.gtag?.('event', name, params ?? {});
 }
 
 /** Map a cart line / product to a GA4 ecommerce item. */
@@ -53,69 +59,37 @@ function extraFields(e?: EcommerceExtras): Record<string, number | string> {
   return o;
 }
 
-/** GA4 Enhanced-Ecommerce events (names match GA4 recommended events exactly). */
+/** GA4 Enhanced-Ecommerce events (names + params match GA4 recommended events exactly). */
 export const track = {
   viewItem(item: AnalyticsItem) {
-    gtmPush({ event: 'view_item', ecommerce: { currency: 'INR', value: item.price, items: [item] } });
+    ga4Event('view_item', { currency: 'INR', value: item.price, items: [item] });
   },
   selectItem(item: AnalyticsItem, listName?: string) {
-    gtmPush({ event: 'select_item', ecommerce: { item_list_name: listName, items: [item] } });
+    ga4Event('select_item', { item_list_name: listName, items: [item] });
   },
   addToCart(item: AnalyticsItem) {
-    gtmPush({
-      event: 'add_to_cart',
-      ecommerce: { currency: 'INR', value: (item.price ?? 0) * (item.quantity ?? 1), items: [item] },
-    });
+    ga4Event('add_to_cart', { currency: 'INR', value: (item.price ?? 0) * (item.quantity ?? 1), items: [item] });
   },
   removeFromCart(item: AnalyticsItem) {
-    gtmPush({ event: 'remove_from_cart', ecommerce: { currency: 'INR', items: [item] } });
+    ga4Event('remove_from_cart', { currency: 'INR', items: [item] });
   },
   viewCart(items: AnalyticsItem[]) {
-    gtmPush({ event: 'view_cart', ecommerce: { currency: 'INR', value: itemsValue(items), items } });
+    ga4Event('view_cart', { currency: 'INR', value: itemsValue(items), items });
   },
   beginCheckout(items: AnalyticsItem[], extras?: EcommerceExtras) {
-    gtmPush({ event: 'begin_checkout', ecommerce: { currency: 'INR', value: itemsValue(items), ...extraFields(extras), items } });
+    ga4Event('begin_checkout', { currency: 'INR', value: itemsValue(items), ...extraFields(extras), items });
   },
   purchase(transactionId: string, items: AnalyticsItem[], extras?: EcommerceExtras) {
-    gtmPush({
-      event: 'purchase',
-      ecommerce: { transaction_id: transactionId, currency: 'INR', value: itemsValue(items), ...extraFields(extras), items },
-    });
+    ga4Event('purchase', { transaction_id: transactionId, currency: 'INR', value: itemsValue(items), ...extraFields(extras), items });
   },
   search(term: string) {
-    gtmPush({ event: 'search', search_term: term });
+    ga4Event('search', { search_term: term });
   },
   // Micro-conversions that Google Ads can optimise toward:
   whatsappClick() {
-    gtmPush({ event: 'contact', method: 'whatsapp' });
+    ga4Event('contact', { method: 'whatsapp' });
   },
   signUp(method = 'otp') {
-    gtmPush({ event: 'sign_up', method });
+    ga4Event('sign_up', { method });
   },
 };
-
-/** Separate analytics vs advertising consent — accepting analytics NEVER implies advertising. */
-export interface ConsentState {
-  analytics: boolean;
-  ads: boolean;
-}
-
-/**
- * Consent Mode v2 update — call when the user makes/changes a choice. `analytics_storage` follows the
- * analytics choice; the three ad signals follow the ads choice, independently. Persisted as JSON so a
- * prior choice is restored on return; url_passthrough + ads_data_redaction keep modeling while denied.
- * Consent is NEVER granted automatically — only this call, from an explicit user action, grants it.
- */
-export function updateConsent(choice: ConsentState): void {
-  const analytics = choice.analytics ? 'granted' : 'denied';
-  const ads = choice.ads ? 'granted' : 'denied';
-  const consent = { ad_storage: ads, ad_user_data: ads, ad_personalization: ads, analytics_storage: analytics };
-  gtmPush({ event: 'consent_update', consent });
-  const w = window as unknown as { gtag?: (...a: unknown[]) => void };
-  w.gtag?.('consent', 'update', consent);
-  try {
-    localStorage.setItem('akt_consent', JSON.stringify(choice));
-  } catch {
-    /* ignore */
-  }
-}

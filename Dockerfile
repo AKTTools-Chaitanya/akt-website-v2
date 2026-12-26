@@ -11,15 +11,24 @@ COPY . .
 # here (passed via --build-arg from the workflow / docker compose build args). The private
 # server env (API_BASE_URL, MEILI_*, AUTH_COOKIE_SECRET) is read at RUNTIME, not baked in.
 ARG NEXT_PUBLIC_SITE_URL
-ARG NEXT_PUBLIC_GTM_ID
+# Analytics tag IDs (old-site parity: GA4 + Meta Pixel, every visitor, no consent gate). Set ONLY on the
+# public apex build; left empty on staging (V2) and V3 so test traffic never reaches the live accounts.
+ARG NEXT_PUBLIC_GA4_ID
+ARG NEXT_PUBLIC_META_PIXEL_ID
 ARG NEXT_PUBLIC_INDEXABLE
 # Cashfree Web SDK environment selector ONLY (never a credential). Defaults to sandbox; a production
 # deploy must set it to `production` explicitly. Keys live in the shared backend, never in the browser.
 ARG NEXT_PUBLIC_CASHFREE_MODE=sandbox
+# Look switches (lib/theme.ts), off by default: the card design, and the winter snow on top of it.
+ARG NEXT_PUBLIC_UI_CARDS=false
+ARG NEXT_PUBLIC_UI_SNOW=false
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
-    NEXT_PUBLIC_GTM_ID=$NEXT_PUBLIC_GTM_ID \
+    NEXT_PUBLIC_GA4_ID=$NEXT_PUBLIC_GA4_ID \
+    NEXT_PUBLIC_META_PIXEL_ID=$NEXT_PUBLIC_META_PIXEL_ID \
     NEXT_PUBLIC_INDEXABLE=$NEXT_PUBLIC_INDEXABLE \
-    NEXT_PUBLIC_CASHFREE_MODE=$NEXT_PUBLIC_CASHFREE_MODE
+    NEXT_PUBLIC_CASHFREE_MODE=$NEXT_PUBLIC_CASHFREE_MODE \
+    NEXT_PUBLIC_UI_CARDS=$NEXT_PUBLIC_UI_CARDS \
+    NEXT_PUBLIC_UI_SNOW=$NEXT_PUBLIC_UI_SNOW
 
 RUN npm run build
 

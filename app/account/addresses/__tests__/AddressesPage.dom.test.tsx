@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * AKT-V2-P1-08 — a backend failure must NOT render the empty state.
@@ -54,5 +55,30 @@ describe('AddressesPage — a load failure is an error, not "no addresses" (AKT-
     await waitFor(() => expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument());
     expect(screen.queryByText(/no saved addresses/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/load your addresses/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('AddressesPage — add / edit use the shared two-step sheet (checkout parity)', () => {
+  const ADDR = { id: 7, name: 'Asha Rao', address1: 'A-1, Green', address2: '', city: 'Bengaluru', state: 'Karnataka', pincode: '560001', is_default: true, kind: 'Home', phone: '' };
+
+  it('"Add new address" opens the sheet on the pincode step (step one)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => res(200, { ok: true, data: { addresses: [ADDR] } })) as unknown as typeof fetch);
+    render(<AddressesPage />);
+    await screen.findByText('Asha Rao');
+    await userEvent.click(screen.getByRole('button', { name: /add new address/i }));
+    // the sheet title + the pincode-first step — the same experience as checkout's add flow
+    expect(await screen.findByText('Add a new address')).toBeInTheDocument();
+    expect(screen.getByLabelText(/enter your pincode/i)).toBeInTheDocument();
+  });
+
+  it('"Edit" opens the sheet on the details step, prefilled, titled "Edit address"', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => res(200, { ok: true, data: { addresses: [ADDR] } })) as unknown as typeof fetch);
+    render(<AddressesPage />);
+    await screen.findByText('Asha Rao');
+    await userEvent.click(screen.getByRole('button', { name: /^Edit$/ }));
+    expect(await screen.findByText('Edit address')).toBeInTheDocument();
+    // existing address → opens straight on step two with the fields carried over
+    expect((screen.getByLabelText(/full name/i) as HTMLInputElement).value).toBe('Asha Rao');
+    expect((screen.getByLabelText(/flat \/ house/i) as HTMLInputElement).value).toBe('A-1, Green');
   });
 });

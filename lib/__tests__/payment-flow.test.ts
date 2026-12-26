@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, dropIsSettled, makeDropGuard, makeLatePaidGuard, LATE_PAID_DEDUPE_MS, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome } from '../payment-flow';
+import { classifyOrderOutcome, isResolved, pollOrderOutcome, shouldReconcile, reconcileOnClose, dropIsSettled, makeDropGuard, makeLatePaidGuard, LATE_PAID_DEDUPE_MS, postDropped, VERIFY_DELAYS, VERIFY_WINDOW_MS, type OrderOutcome } from '../payment-flow';
 import type { PaymentStatusResp } from '../analytics';
 import type { DropResult } from '../checkout-api';
 
@@ -95,6 +95,16 @@ describe('pollOrderOutcome — 15s UI window; never terminates or mutates the or
     expect(ticks).toEqual(['UNKNOWN', 'ACTIVE', 'PAID']);
   });
 
+  it('reports the REAL gap before each scheduled check via onSchedule (truthful countdown source)', async () => {
+    const readOnce = vi.fn(async () => 'ACTIVE' as OrderOutcome); // never resolves → runs the full schedule
+    const schedule: number[] = [];
+    const c = fakeClock();
+    await pollOrderOutcome('o1', { readOnce, now: c.now, sleep: c.sleep, onSchedule: (ms) => schedule.push(ms) });
+    // one onSchedule per scheduled wait, each the clamped VERIFY_DELAYS gap; the last is clamped to the
+    // 15s window remainder (3+5=8 elapsed → 7s left, not the full 8s). The UI countdown derives from these.
+    expect(schedule).toEqual([3000, 5000, 7000]);
+  });
+
   // New-App parity (boundedVerification.test.tsx "pins the schedule itself"). These pin the ACTUAL
   // ported cadence so "just shorten the 15s window" or a drift back to a flat interval fails here.
   it('pins the New-App schedule: immediate read then gaps [3000,5000,8000], hard-capped at 15s', () => {
@@ -139,6 +149,36 @@ describe('shouldReconcile — only an UNRESOLVED attempt may be reconciled', () 
   it('reconciles an ACTIVE or UNKNOWN attempt (sheet closed / window elapsed)', () => {
     expect(shouldReconcile('ACTIVE')).toBe(true);
     expect(shouldReconcile('UNKNOWN')).toBe(true);
+  });
+});
+
+describe('reconcileOnClose — AKT-NOTERMACTIVE (B1): a close/Back/return never terminates a still-payable order', () => {
+  it('ONLY an EXPIRED order may be reconciled on a close/Back/return', () => {
+    expect(reconcileOnClose('EXPIRED')).toBe(true);
+  });
+
+  it('a still-payable ACTIVE order is NEVER reconciled (would TERMINATE a resumable order — the B1 defect)', () => {
+    expect(reconcileOnClose('ACTIVE')).toBe(false);
+  });
+
+  it('an UNKNOWN (unreadable) status is treated as possibly-payable → NEVER reconciled on close', () => {
+    expect(reconcileOnClose('UNKNOWN')).toBe(false);
+  });
+
+  it('PAID and TERMINATED need nothing → not reconciled', () => {
+    expect(reconcileOnClose('PAID')).toBe(false);
+    expect(reconcileOnClose('TERMINATED')).toBe(false);
+  });
+
+  it('is STRICTLY NARROWER than shouldReconcile: it drops ACTIVE/UNKNOWN, which shouldReconcile reconciles', () => {
+    // The whole point of the B1 fix: the close/return sites must NOT use shouldReconcile (= !isResolved),
+    // which fires on ACTIVE/UNKNOWN and terminated still-payable orders against the deployed backend.
+    const outcomes: OrderOutcome[] = ['PAID', 'ACTIVE', 'TERMINATED', 'EXPIRED', 'UNKNOWN'];
+    for (const o of outcomes) {
+      if (reconcileOnClose(o)) expect(shouldReconcile(o) || o === 'EXPIRED').toBe(true); // close-reconcile ⊆ (unresolved ∪ expired)
+    }
+    // Precisely: the ONLY outcomes shouldReconcile fires on but reconcileOnClose refuses are the payable ones.
+    expect(outcomes.filter((o) => shouldReconcile(o) && !reconcileOnClose(o))).toEqual(['ACTIVE', 'UNKNOWN']);
   });
 });
 

@@ -12,8 +12,9 @@ export const metadata: Metadata = buildMetadata({
 
 /**
  * Reproduced faithfully from akinfotools.com/privacy-policy (AK Info Tools' own DPDP-compliant policy).
- * The "Cookies and analytics" section is written to match THIS website's actual Consent Mode v2
- * implementation (Phase 2) — it claims no control that is not implemented.
+ * The "Cookies and analytics" section matches THIS website's actual behaviour: Google Analytics 4 runs for
+ * every visitor, with no consent banner. (The Meta Pixel is wired in the codebase but ships UNCONFIGURED —
+ * no pixel id passed at build — pending a review of the pixel's advanced-matching and server-side settings.)
  */
 export default function PrivacyPolicyPage() {
   return (
@@ -50,15 +51,16 @@ export default function PrivacyPolicyPage() {
       <section>
         <H2>Cookies and analytics</H2>
         <P>
-          We use cookies and similar technologies to keep you signed in, remember your cart and understand how the site is used.
-          Analytics and advertising are handled through Google Analytics 4 and Google Tag Manager, governed by Google Consent
-          Mode v2 and your choices:
+          We use cookies and similar technologies to keep you signed in, remember your cart, understand how
+          the site is used, and measure our advertising. Google Analytics 4 and Google&rsquo;s advertising
+          services set cookies and collect usage data &mdash; such as pages viewed, device and browser
+          information, and actions like viewing a product or completing a purchase &mdash; for every visitor.
+          We do not send your name, phone number, email address or delivery address to Google through these tools.
         </P>
         <UL>
-          <li>Analytics and advertising storage are <strong>denied by default</strong>, before any analytics or advertising tag can store cookies.</li>
-          <li>On your first visit a banner lets you choose <strong>Decline</strong>, <strong>Analytics only</strong>, or <strong>Accept all</strong>. Analytics consent and advertising consent are <strong>separate</strong> &mdash; accepting analytics does not grant advertising.</li>
-          <li>Your choice is remembered on your device, and you can change it at any time using the <strong>&ldquo;Cookie settings&rdquo;</strong> link in the footer.</li>
           <li>Essential cookies needed to sign you in and keep your cart work regardless, as they are necessary for the site to function.</li>
+          <li>You can control or block cookies through your browser settings.</li>
+          <li>You can opt out of Google Analytics using Google&rsquo;s browser add-on, and control ad personalisation in your Google Account settings.</li>
         </UL>
       </section>
 
@@ -70,12 +72,12 @@ export default function PrivacyPolicyPage() {
 
       <section>
         <H2>4. Our legal basis</H2>
-        <P>Under the DPDP Act we process personal data on the basis of your consent (given when you create an account or place an order) and for certain legitimate uses the Act permits, such as complying with a legal obligation. Where the GDPR applies, our legal bases are performance of a contract, legitimate interests, legal obligation, and consent (for marketing and non-essential cookies).</P>
+        <P>Under the DPDP Act we process personal data on the basis of your consent (given when you create an account or place an order) and for certain legitimate uses the Act permits, such as complying with a legal obligation. Where the GDPR applies, our legal bases are performance of a contract, legitimate interests, legal obligation, and consent (for marketing).</P>
       </section>
 
       <section>
         <H2>5. How we share information</H2>
-        <P>We do not sell your personal data to anyone, for any purpose. We share data only with service providers who help us operate, and only as needed: Meta (WhatsApp Business Platform), our payment gateway, logistics partners, our SMS provider, support tools, and authorities where legally required. If our business is transferred or merged, personal data may transfer with it, and the receiving party will remain bound by this policy or an equivalent one.</P>
+        <P>We do not sell your personal data to anyone, for any purpose. We share data only with service providers who help us operate, and only as needed: Google (Google Analytics and Google advertising, for website analytics and ad measurement), Meta (WhatsApp Business Platform), our payment gateway, logistics partners, our SMS provider, support tools, and authorities where legally required. If our business is transferred or merged, personal data may transfer with it, and the receiving party will remain bound by this policy or an equivalent one.</P>
       </section>
 
       <section>
@@ -101,7 +103,7 @@ export default function PrivacyPolicyPage() {
 
       <section>
         <H2>10. International transfers &amp; 11. Children</H2>
-        <P>Some providers (including Meta) operate infrastructure outside India; where data is transferred internationally we rely on the transfer mechanisms those providers put in place. Our services are intended for business and trade customers and are not directed at children; we do not knowingly collect data from anyone under 18, and will delete it if we become aware we have.</P>
+        <P>Some providers (including Google and Meta) operate infrastructure outside India; where data is transferred internationally we rely on the transfer mechanisms those providers put in place. Our services are intended for business and trade customers and are not directed at children; we do not knowingly collect data from anyone under 18, and will delete it if we become aware we have.</P>
       </section>
 
       <section>

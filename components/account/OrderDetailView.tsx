@@ -55,9 +55,13 @@ export function OrderDetailView({ detail }: { detail: OrderDetail }) {
                   <Thumb src={it.image} alt={it.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm text-ink">{it.name}</span>
-                    <span className="block text-xs text-ink-muted">Qty {it.qty}</span>
+                    {/* Unit price × qty, so the per-line amount on the right reads as the line TOTAL
+                        (not the unit price). For qty 1 the two are equal, so just show "Qty 1". */}
+                    <span className="block text-xs text-ink-muted tabular-nums">
+                      {it.qty > 1 ? `${formatINR(it.price)} × ${it.qty}` : `Qty ${it.qty}`}
+                    </span>
                   </span>
-                  <span className="shrink-0 font-black tabular-nums tracking-tight">{formatINR(it.price)}</span>
+                  <span className="shrink-0 font-black tabular-nums tracking-tight">{formatINR(it.price * it.qty)}</span>
                 </li>
               ))}
             </ul>

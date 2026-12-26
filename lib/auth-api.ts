@@ -86,6 +86,15 @@ async function post(
       body: form.toString(),
       cache: 'no-store',
     });
+    // AKT-AUTHKEEP (B3, 2026-12-24): a genuine invalid/expired token is signalled by the backend as
+    // HTTP 200 with `{status:false}` — `sendJson` never sets a non-200 code, so an auth failure is an
+    // app-level body, never an HTTP error. Therefore ANY non-2xx response (429 rate-limit, 5xx, a gateway
+    // 502/503/504, a proxy 401) is transport/transient, NOT "your token is dead". Treat it exactly like a
+    // thrown fetch — the transient `network` outcome — so the session is PRESERVED and the next read
+    // reconciles. Without this, a transient non-2xx fell through to `status !== true` → `reason:'invalid'`
+    // → `'expired'` → the customer was logged out mid-checkout on a recoverable blip. This does not weaken
+    // auth: a truly dead token still returns 200+status:false and is still cleared.
+    if (!res.ok) return { __networkError: true };
     const j = (await res.json().catch(() => ({}))) as RawJson;
     return j && typeof j === 'object' ? j : {};
   } catch {

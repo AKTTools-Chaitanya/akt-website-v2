@@ -114,7 +114,7 @@ export default function SupportRequestDetailPage() {
   const canSend = validateComposerMessage(draft).ready && !sending;
 
   return (
-    <div className="container-x pb-8 pt-4 sm:pt-8">
+    <div className="container-x pb-24 pt-4 sm:pb-8 sm:pt-8">
       <SetMobileTitle title="Support request" />
       <div className="hidden sm:block">{Breadcrumb}</div>
 

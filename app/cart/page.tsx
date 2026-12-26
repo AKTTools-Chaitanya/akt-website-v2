@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCart } from '@/lib/cart';
+import { useCart, packOf, stepUp, stepDown } from '@/lib/cart';
+import { clearPaymentInFlight, paymentInFlightRecently } from '@/lib/checkout-resume-marker';
+import { shouldForwardCartToCheckout } from '@/lib/summary-apply';
 import { mediaUrl } from '@/lib/media';
 import { RewardsTrack } from '@/components/cart/RewardsTrack';
 import { CouponSheet } from '@/components/cart/CouponSheet';
 import { CouponWin } from '@/components/cart/CouponWin';
-import { Skeleton, TrustStrip, StickyBar } from '@/components/checkout/Primitives';
+import { Skeleton, StickyBar } from '@/components/checkout/Primitives';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem, useTrackOnce } from '@/lib/analytics';
 import { pickBestOffer, type RewardOffer } from '@/lib/coupon-offer';
@@ -18,7 +20,7 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigi
 
 /** Cart — mobile-first, single column, sticky checkout bar. Desktop gets a pinned summary. */
 export default function CartPage() {
-  const { items, subtotal, summary, ready, mode, syncing, setQty, remove, applyCoupon, removeCoupon } = useCart();
+  const { items, subtotal, summary, ready, mode, syncing, setQty, remove, applyCoupon, removeCoupon, refresh } = useCart();
   const router = useRouter();
   // Eligible coupons for the rewards track's named offer (New App AKT-CARTREWARD). Loaded when signed
   // in and no coupon is applied; silent on failure — the track just shows the MOV marker then.
@@ -29,6 +31,79 @@ export default function CartPage() {
   // The code the customer just applied — armed on a successful apply, disarmed when the server's
   // totals confirm it (then CouponWin fires). Never fires for a coupon already on the basket at load.
   const winArmed = useRef<string | null>(null);
+  // AKT-UPIRETURN / AKT-UPIRETURN2 — return-from-payment recovery, and NOTHING ELSE. On return from the
+  // Cashfree/UPI excursion a mobile browser may reload this tab, restore it from the back-forward cache,
+  // or land the return here (/cart) instead of the checkout the customer left — and the in-page Back
+  // guard is gone with the unmounted checkout page. Only THEN do we forward to the resumable checkout so
+  // the order (with its wallet/coupon/courier) is never lost. TWO things must BOTH hold, so an ORDINARY
+  // Cart tap is NEVER redirected (the reported regression: an unpaid order trapped the customer on
+  // checkout and they could not open their cart at all):
+  //   (a) a payment excursion was launched in THIS tab within the TTL — a sessionStorage marker
+  //       (`paymentInFlightRecently`, set when the gateway opens) that SURVIVES a same-tab reload and a
+  //       bfcache restore (sessionStorage is dropped only when the tab is closed/recreated, not on
+  //       reload) and is consumed the moment the forward fires, so it forwards at most once per
+  //       excursion; and
+  //   (b) the server's /api/checkout/outstanding still reports a resumable, non-terminal order.
+  // A deliberate Cart visit has no recent marker, so it shows the cart and never even probes the server.
+  // The check runs on mount AND on `pageshow`(persisted) (the canonical bfcache-restore signal — a
+  // mount-only effect does NOT re-run when Android Chrome restores /cart from cache) AND on
+  // visibilitychange→visible. It only NAVIGATES (router.replace, so /cart is off the back stack) — it
+  // creates no order and no payment attempt; checkout resumes the existing one via the restore path.
+  const forwardingRef = useRef(false); // guards against overlapping checks / a double replace
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      if (forwardingRef.current) return; // a check is in flight or a forward is already under way
+      // Gate on the per-tab marker FIRST: only a genuine return-from-payment may auto-forward. A
+      // deliberate Cart visit (no recent marker) shows the cart — never bounce it to checkout.
+      if (!paymentInFlightRecently()) {
+        // AKT-CARTSYNC: an ordinary cart view. The CartProvider is initialised once at app load and is
+        // NOT otherwise re-read on client-side navigation, so an out-of-band change to the server cart —
+        // chiefly the backend (AKT-CARTCLR) clearing purchased rows after a PAID order, but also a change
+        // made from the New App or another tab — leaves this page showing a STALE snapshot while
+        // Checkout's fresh read correctly reports the true (often empty) cart. The reported symptom: Cart
+        // lists a purchased item and "Proceed to checkout" lands on "Your cart is empty". Re-read the
+        // AUTHORITATIVE server cart on every view so the two always agree. This adopts the server's own
+        // state and never deletes locally, so items added AFTER a paid order (preserved by the backend's
+        // created_on guard) still show. Idempotent GET; runs on mount, bfcache restore and tab return. It
+        // never navigates — an ordinary cart visit is still never bounced to checkout.
+        refresh();
+        return;
+      }
+      forwardingRef.current = true;
+      let hasResumableOrder = false;
+      try {
+        const r = await fetch('/api/checkout/outstanding', { cache: 'no-store' });
+        if (r.ok) hasResumableOrder = !!(await r.json())?.data?.order_id;
+      } catch { hasResumableOrder = false; }
+      if (!alive) { forwardingRef.current = false; return; }
+      if (shouldForwardCartToCheckout({ hasResumableOrder, returningFromPayment: true })) {
+        clearPaymentInFlight(); // consume the marker — forward at most once per excursion
+        router.replace('/checkout'); // navigating away — keep the latch set so no second replace fires
+      } else {
+        forwardingRef.current = false; // nothing to resume — allow a later bfcache/visibility re-check
+        // AKT-CARTSYNC: returned from a payment excursion but there is NOTHING to resume — the common
+        // cause is that the order is now PAID and the backend (AKT-CARTCLR) already cleared its purchased
+        // rows. The CartProvider is initialised once at app load and is not otherwise re-read on
+        // navigation, so this page would keep showing the STALE pre-payment snapshot while Checkout's
+        // fresh read correctly reports empty (the reported P1 mismatch). Re-read the AUTHORITATIVE server
+        // cart so the two agree. This adopts the server's own state — it never deletes locally — so items
+        // added AFTER the paid order (which the backend's created_on guard preserves) are shown, and a
+        // non-paid order's cart is untouched. Idempotent GET; the marker + forwardingRef keep it bounded.
+        refresh();
+      }
+    };
+    void check(); // mount (and a fresh reload, which fires pageshow with persisted=false → handled below)
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) void check(); }; // bfcache restore
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); }; // tab return
+    window.addEventListener('pageshow', onPageShow);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      alive = false;
+      window.removeEventListener('pageshow', onPageShow);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [router, refresh]);
   const appliedCode = summary?.coupon?.code;
   // Load the coupon list whenever signed in (not only when nothing is applied) so the sheet's
   // Applied/Used tabs have data; re-fetch when the applied coupon changes so used/applied stay current.
@@ -122,19 +197,28 @@ export default function CartPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-36 pt-5 sm:pb-10 lg:max-w-7xl">
-      {/* On mobile the global top bar already shows "Your cart" — don't repeat the H1; keep the
-          piece-count line + Continue shopping. On desktop (no top bar) show the full header. */}
+      {/* On mobile the global top bar already shows "Your cart" AND the "Continue shopping" shortcut
+          (MobileTopBar, aligned on one row — New App CartScreen parity), so here we keep only the
+          piece-count line. On desktop (no top bar) show the full header: title + Continue shopping. */}
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h1 className="hidden text-lg font-semibold text-ink sm:block">Your cart</h1>
           <p className="text-[12px] text-ink-muted sm:mt-0.5">{itemCount} item{itemCount !== 1 ? 's' : ''} · {pieceCount} piece{pieceCount !== 1 ? 's' : ''}</p>
         </div>
-        <Link href="/" className="shrink-0 text-[13px] font-semibold text-brand hover:text-brand-700">Continue shopping</Link>
+        <Link href="/" className="hidden shrink-0 text-[13px] font-semibold text-brand hover:text-brand-700 sm:inline-block">Continue shopping</Link>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         {/* items + coupon */}
         <div className="space-y-4">
+          {/* New App parity (CartScreen header): the "confirmed at checkout" line is ONE plain row at
+              the TOP — above the rewards track and the lines, no tinted box. The server stays the
+              authority for price, stock and delivery at checkout. */}
+          <div className="flex items-start gap-2 text-[12.5px] leading-snug text-ink-muted">
+            <svg className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+            <span>Prices, stock and delivery are confirmed by AKT at checkout.</span>
+          </div>
+
           {/* Progress to the order minimum and the nearest coupon — one track, like the New App. */}
           {showRewards && (
             <RewardsTrack
@@ -150,12 +234,6 @@ export default function CartPage() {
               onExplore={() => router.push('/categories')}
             />
           )}
-
-          {/* Sets expectations before checkout re-prices — the server is authoritative for all three. */}
-          <div className="flex items-start gap-2 rounded-xl bg-surface-alt px-3.5 py-3 text-[12.5px] leading-snug text-ink-soft">
-            <svg className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
-            <span>Prices, stock and delivery are confirmed by AKT at checkout.</span>
-          </div>
 
           {hasOos ? (
             <div className="flex items-start gap-2.5 rounded-xl border border-signal/40 bg-signal-soft/60 px-4 py-3" data-testid="cart-oos-banner">
@@ -177,7 +255,8 @@ export default function CartPage() {
 
           <div className="overflow-hidden rounded-2xl border border-surface-border bg-surface">
             {items.map((it, i) => {
-              const atMax = it.maxOrder ? it.qty >= it.maxOrder : false;
+              const pack = packOf(it);
+              const atMax = pack.max ? it.qty >= pack.max : false;
               const atStock = it.available != null ? it.qty >= it.available : false;
               const oos = it.inStock === false;
               return (
@@ -191,7 +270,7 @@ export default function CartPage() {
 
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex items-start justify-between gap-2">
-                      <Link href={`/product/details/${it.slug}`} className="line-clamp-2 text-[13.5px] font-medium leading-snug text-ink">
+                      <Link href={`/product/details/${it.slug}`} className="line-clamp-2 t-label text-ink">
                         {it.name}
                       </Link>
                       <button onClick={() => removeItem(it)} aria-label={`Remove ${it.name}`} className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition active:text-brand">
@@ -211,13 +290,17 @@ export default function CartPage() {
                       )}
                     </div>
 
+                    {pack.min > 1 ? (
+                      <p className="mt-1 text-[11.5px] text-ink-muted">Pack of {pack.min}{pack.jump > 1 && pack.jump !== pack.min ? ` · steps of ${pack.jump}` : ''}</p>
+                    ) : null}
+
                     <div className="mt-2.5 flex items-center justify-between">
                       <div className="inline-flex h-11 items-center rounded-xl border border-surface-border">
-                        <button onClick={() => setQty(it.id, it.qty - 1)} aria-label="Decrease" className="flex h-full w-11 items-center justify-center text-lg text-ink-soft active:text-brand">−</button>
+                        <button onClick={() => setQty(it.id, stepDown(it))} aria-label={pack.min > 1 && it.qty <= pack.min ? 'Remove' : 'Decrease'} className="flex h-full w-11 items-center justify-center text-lg text-ink-soft active:text-brand">−</button>
                         <span className="w-8 text-center text-[14px] font-semibold tabular-nums">{it.qty}</span>
-                        <button onClick={() => setQty(it.id, it.qty + 1)} disabled={atMax || atStock} aria-label="Increase" className="flex h-full w-11 items-center justify-center text-lg text-ink-soft active:text-brand disabled:opacity-30">+</button>
+                        <button onClick={() => { const n = stepUp(it); if (n > it.qty) setQty(it.id, n); }} disabled={atMax || atStock} aria-label="Increase" className="flex h-full w-11 items-center justify-center text-lg text-ink-soft active:text-brand disabled:opacity-30">+</button>
                       </div>
-                      <div className="text-[15px] font-semibold tabular-nums text-ink">{inr(it.price * it.qty)}</div>
+                      <div className="t-price-sm text-ink">{inr(it.price * it.qty)}</div>
                     </div>
                   </div>
                 </div>
@@ -241,7 +324,7 @@ export default function CartPage() {
                       ) : null}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="line-clamp-2 text-[13px] font-medium leading-snug text-ink-soft">{u.name || `Item #${u.pid}`}</div>
+                      <div className="line-clamp-2 t-label text-ink-soft">{u.name || `Item #${u.pid}`}</div>
                       <span className="mt-1 inline-block rounded-md bg-surface-strong px-2 py-0.5 text-[11px] font-semibold text-ink-muted">{u.reason}</span>
                     </div>
                     <button onClick={() => removeItem({ id: String(u.pid), name: u.name, price: 0, qty: u.qty })} aria-label={`Remove ${u.name || 'item'}`} className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition active:text-brand">
@@ -252,8 +335,6 @@ export default function CartPage() {
               </div>
             ) : null}
           </div>
-
-          <TrustStrip />
         </div>
 
         {/* summary (desktop pinned; mobile inline above the sticky bar) */}
@@ -268,7 +349,7 @@ export default function CartPage() {
           )}
 
           <div className="rounded-2xl border border-surface-border bg-surface p-4">
-            <h2 className="text-sm font-semibold text-ink">Order summary</h2>
+            <h2 className="t-section text-ink">Order summary</h2>
             {/* While a quantity change is reconciling with the server, the per-line price updates
                 optimistically but these server totals lag ~0.3s. Dim them (not the line) so a
                 transiently-stale amount never reads as the final total (C1). Server stays authoritative. */}
@@ -276,8 +357,8 @@ export default function CartPage() {
               {breakupRows ?? <Row label="Item total" value={inr(subtotal)} />}
             </dl>
             <div className={`mt-3 flex items-center justify-between border-t border-surface-border pt-3 transition-opacity ${syncing ? 'opacity-50' : ''}`} aria-busy={syncing || undefined}>
-              <span className="text-sm font-semibold text-ink">Total</span>
-              <span className="text-lg font-bold tabular-nums text-ink">{inr(grand)}</span>
+              <span className="t-body-strong text-ink">Total</span>
+              <span className="t-price text-ink">{inr(grand)}</span>
             </div>
             {summary && summary.total_weight > 0 && (
               <p className="mt-2 text-[11.5px] text-ink-muted">Total weight {summary.total_weight.toFixed(3)} kg · prices include GST</p>

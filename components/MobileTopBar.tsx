@@ -7,6 +7,7 @@ import { WishlistCount } from './WishlistCount';
 import { SearchSheet } from './SearchSheet';
 import { useMobileTitleEntry } from '@/lib/mobile-header';
 import { chromeFor } from '@/lib/chrome';
+import { uiCards } from '@/lib/theme';
 
 /**
  * Mobile (<sm) app-style top bar — the New App's category/detail chrome: a back arrow, the page
@@ -39,6 +40,8 @@ export function MobileTopBar() {
   const entry = useMobileTitleEntry();
   const isHome = pathname === '/';
   const title = (entry && entry.path === pathname ? entry.title : TITLES[pathname]) ?? 'AKTTOOLS';
+  // The product page has its own h1 with the product name; this bar must not be a second one.
+  const TitleTag = uiCards && pathname.startsWith('/product/details/') ? 'p' : 'h1';
   const chrome = chromeFor(pathname); // central per-route config (search icon + cart visibility)
 
   // Browse / search screens (a full-width search field sits right below) carry their back arrow and
@@ -68,7 +71,7 @@ export function MobileTopBar() {
           <Image src="/akt-logo.png" alt="AKTTOOLS — Akinfo Tools Private Limited" width={84} height={50} priority className="h-9 w-auto" />
         </Link>
       ) : (
-        <h1 className="min-w-0 flex-1 truncate text-[17px] font-bold leading-tight text-ink">{title}</h1>
+        <TitleTag className="min-w-0 flex-1 truncate text-[17px] font-bold leading-tight text-ink">{title}</TitleTag>
       )}
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -90,6 +93,17 @@ export function MobileTopBar() {
               </svg>
             </Link>
           </>
+        )}
+        {/* Cart: a "Continue shopping" shortcut ON the title row, aligned with the "Your cart" title
+            (New App CartScreen header parity). This replaces the separate Continue-shopping row the
+            cart page used to draw below the title on mobile, so the cart content starts higher. */}
+        {pathname === '/cart' && (
+          <Link
+            href="/"
+            className="whitespace-nowrap rounded-full px-2.5 py-1 text-[13px] font-semibold text-brand transition hover:bg-surface-strong"
+          >
+            Continue shopping
+          </Link>
         )}
         {/* PDP: a search icon (keeps the gallery high), mirroring the New App's Product header. Opens
             the keyboard-aware search sheet (a bare /search link would redirect to /categories). */}

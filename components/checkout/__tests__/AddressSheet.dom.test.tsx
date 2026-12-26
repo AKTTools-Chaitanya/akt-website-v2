@@ -48,7 +48,7 @@ describe('AddressSheet — inline add (never leaves checkout)', () => {
     render(<AddressSheet {...baseProps} />);
     await userEvent.click(screen.getByRole('button', { name: /Add a new address/ }));
     expect(screen.getByText('Add a new address')).toBeInTheDocument(); // the sheet title
-    expect(screen.getByLabelText('Pincode')).toBeInTheDocument();
+    expect(screen.getByLabelText(/enter your pincode/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Back to address list/ }));
     expect(screen.getAllByRole('radio').length).toBeGreaterThan(0);
   });
@@ -70,11 +70,13 @@ describe('AddressSheet — inline add (never leaves checkout)', () => {
     render(<AddressSheet {...baseProps} onAdded={onAdded} onChoose={onChoose} onClose={onClose} />);
 
     await userEvent.click(screen.getByRole('button', { name: /Add a new address/ }));
-    await userEvent.type(screen.getByLabelText('Pincode'), '560001');
-    // City/State appear only once the pincode resolves (gates the save — unrecognised = undeliverable).
-    await waitFor(() => expect(screen.getByLabelText('State')).toHaveValue('Karnataka'));
-    await userEvent.type(screen.getByLabelText('Full name'), 'Rahul Verma');
-    await userEvent.type(screen.getByLabelText('Flat / House / Building no.'), 'B-12, Orchard');
+    // STEP 1 (pincode) — type it, wait for the lookup to resolve the place, then advance with Continue.
+    await userEvent.type(screen.getByLabelText(/enter your pincode/i), '560001');
+    await waitFor(() => expect(screen.getByText(/Bengaluru, Karnataka/)).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: /^Continue$/ }));
+    // STEP 2 (details) — the resolved place carries forward; complete name + house and save.
+    await userEvent.type(screen.getByLabelText(/full name/i), 'Rahul Verma');
+    await userEvent.type(screen.getByLabelText(/flat \/ house \/ building no\./i), 'B-12, Orchard');
     await userEvent.click(screen.getByRole('button', { name: /Save address/ }));
 
     await waitFor(() => expect(onAdded).toHaveBeenCalledWith(NEXT));
@@ -84,7 +86,7 @@ describe('AddressSheet — inline add (never leaves checkout)', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/addresses', expect.objectContaining({ method: 'POST' }));
   });
 
-  it('an unrecognised pincode keeps the save gated (no City/State, Save does nothing)', async () => {
+  it('an unrecognised pincode gates STEP ONE — Continue stays disabled, so Save is never reached', async () => {
     const fetchMock = vi.fn(async (url: string | URL) => {
       const u = String(url);
       if (u.includes('resolve-pincode')) return jsonOk({ ok: true, recognised: false });
@@ -94,13 +96,14 @@ describe('AddressSheet — inline add (never leaves checkout)', () => {
     const onAdded = vi.fn();
     render(<AddressSheet {...baseProps} onAdded={onAdded} />);
     await userEvent.click(screen.getByRole('button', { name: /Add a new address/ }));
-    await userEvent.type(screen.getByLabelText('Pincode'), '000000');
-    // resolve-pincode fired and came back unrecognised; City/State never appear
+    await userEvent.type(screen.getByLabelText(/enter your pincode/i), '000000');
+    // resolve-pincode fired and came back unrecognised
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(screen.queryByLabelText('State')).toBeNull();
-    // attempting to save surfaces the gate and does NOT post
-    await userEvent.click(screen.getByRole('button', { name: /Save address/ }));
-    await waitFor(() => expect(screen.getByText(/do not recognise this pincode\. please check/i)).toBeInTheDocument());
+    // The gate IS step one: the error shows, Continue stays disabled, so step two (and Save) is unreachable
+    // and no address POST can ever fire.
+    await waitFor(() => expect(screen.getByText(/do not recognise this pincode/i)).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /^Continue$/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Save address/ })).toBeNull();
     expect(onAdded).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalledWith('/api/addresses', expect.objectContaining({ method: 'POST' }));
   });

@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { track, type AnalyticsItem, type EcommerceExtras, type ConsentState } from './gtm';
+import { track, type AnalyticsItem, type EcommerceExtras } from './gtm';
 import type { CartLine } from './cart-types';
 
 /**
  * GA4 ecommerce wiring (Phase 2). Pure mappers + fire-once guards + the backend-authoritative
- * purchase gate, all unit-tested. Event PUSHES live in `lib/gtm.ts` (Consent Mode v2 gates GA4
- * storage at the tag level — events carry product data ONLY, never PII).
+ * purchase gate, all unit-tested. Event sends live in `lib/gtm.ts` (GA4 runs for every visitor with
+ * no consent gate — events carry product data ONLY, never PII).
  *
  * IMPORTANT (no fabrication): brand/category are NOT present on cart lines/items, so cart-derived
  * events omit them. Only the PDP (server-resolved) can supply item_brand/item_category.
@@ -82,38 +82,6 @@ export function firePurchaseIfPaid(args: {
   markPurchaseFired(args.orderId);
   track.purchase(args.orderId, args.items, args.extras);
   return true;
-}
-
-/* ----------------------------------------------- consent (Consent Mode v2) ----------------------- */
-
-/**
- * The customer's stored choice, if any. Default (no choice) is null → banner shown, consent DENIED.
- * Accepts the current JSON shape and the legacy 'granted'/'denied' strings (older grants, where both
- * analytics and ads moved together).
- */
-export function readStoredConsent(): ConsentState | null {
-  try {
-    const v = localStorage.getItem('akt_consent');
-    if (!v) return null;
-    if (v === 'granted') return { analytics: true, ads: true };
-    if (v === 'denied') return { analytics: false, ads: false };
-    const p = JSON.parse(v) as Partial<ConsentState>;
-    if (typeof p?.analytics === 'boolean' && typeof p?.ads === 'boolean') return { analytics: p.analytics, ads: p.ads };
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-/** Re-apply a previously stored choice to Consent Mode on load (so the choice persists across visits). */
-export function applyStoredConsent(): ConsentState | null {
-  const choice = readStoredConsent();
-  if (!choice) return null;
-  const analytics = choice.analytics ? 'granted' : 'denied';
-  const ads = choice.ads ? 'granted' : 'denied';
-  const w = window as unknown as { gtag?: (...a: unknown[]) => void };
-  w.gtag?.('consent', 'update', { ad_storage: ads, ad_user_data: ads, ad_personalization: ads, analytics_storage: analytics });
-  return choice;
 }
 
 /* ----------------------------------------------- fire-once hook -------------------------------- */

@@ -1,0 +1,90 @@
+/* AKT card design (PERMANENT look). Appearance only: every rule is scoped to html[data-ui], which the
+   layout sets when NEXT_PUBLIC_UI_CARDS=true (lib/theme.ts). Without it this file does nothing. */
+html[data-ui] { --w-line: #E6ECF2; --w-shadow: 0 10px 22px -14px rgba(44, 74, 110, .34); --w-lift: 0 18px 28px -14px rgba(44, 74, 110, .42); }
+
+/* 1. Cards and picture tiles */
+html[data-ui] main :is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky),
+html[data-ui] main [class~="rounded-[16px]"][class~="aspect-square"] { position: relative; overflow: visible; border-color: var(--w-line); box-shadow: var(--w-shadow); }
+html[data-ui] main a[class~="rounded-xl"][class~="border-surface-border"][class~="bg-surface"],
+html[data-ui] main ul[class~="rounded-xl"][class~="border-surface-border"] { border-color: var(--w-line); box-shadow: var(--w-shadow); }
+/* cards that used to clip their children to the rounded corner */
+html[data-ui] main :is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky)[class~="overflow-hidden"] > :first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+html[data-ui] main :is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky)[class~="overflow-hidden"] > :last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+@media (min-width: 640px) {
+  html[data-ui] main a:is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky)[class~="sm:flex-row"] > :first-child { border-radius: 19px 0 0 19px; }
+  html[data-ui] main a:is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky)[class~="sm:flex-row"] > :last-child { border-radius: 0 19px 19px 0; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html[data-ui] main a:is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky), html[data-ui] main a.group > div:is([class~="rounded-2xl"],[class~="rounded-[16px]"]) { transition: transform .2s ease, box-shadow .2s ease; }
+  html[data-ui] main a:is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky):hover, html[data-ui] main a.group:hover > div:is([class~="rounded-2xl"],[class~="rounded-[16px]"]) { transform: translateY(-3px); box-shadow: var(--w-lift); }
+}
+
+/* 2. Header: the search field without the decorative microphone and camera, a roomier cart button */
+html[data-ui] header form[role="search"] input ~ span[aria-hidden] { display: none; }
+html[data-ui] header form[role="search"] > div { min-height: 56px; } /* the height those two gave the header */
+html[data-ui] header button[aria-label="Open cart"].bg-ink { height: 44px; padding-inline: 14px; border-radius: 10px; }
+
+/* 3. Homepage rails: room for the card shadow, and whole cards across a desktop */
+html[data-ui] main > section > .scrollbar-hide[class~="overflow-x-auto"]:is(.snap-x,.container-x) { padding-top: 10px; padding-bottom: 26px; margin-top: calc(var(--rail-gap, 0px) - 10px); margin-bottom: -22px; }
+html[data-ui] main > section > .scrollbar-hide.snap-x { --rail-gap: 1rem; }
+/* "Order again" is its own page container, so it keeps the container's margins and padding */
+html[data-ui] main > section > .scrollbar-hide.snap-x:not(.container-x) { margin-inline: -8px; padding-inline: 8px; scroll-padding-inline: 8px; }
+html[data-ui] main > section > .scrollbar-hide.snap-x.container-x { scroll-padding-inline: 1rem; }
+@media (min-width: 640px) { html[data-ui] main > section > .scrollbar-hide.snap-x.container-x { scroll-padding-inline: 1.5rem; } }
+@media (min-width: 1024px) { html[data-ui] main > section > .scrollbar-hide.snap-x.container-x { scroll-padding-inline: 2rem; } }
+@media (min-width: 1240px) {
+  html[data-ui] main > section > .scrollbar-hide.snap-x > div { width: calc((100% - 60px) / 6); }
+  html[data-ui] main > section > .scrollbar-hide.snap-x[class~="sm:gap-4"] > div { width: calc((100% - 80px) / 6); }
+  html[data-ui] main > section > .scrollbar-hide.container-x > a { width: calc((100% - 128px) / 9); }
+}
+
+/* 4. Page titles and browse tiles */
+html[data-ui] main .container-x > h1:not(.sr-only) { font-size: 32px; line-height: 38px; font-weight: 900; letter-spacing: -.02em; }
+html[data-ui] .ui-listing-title { margin-bottom: 4px; font-size: 20px; line-height: 25px; font-weight: 900; letter-spacing: -.015em; text-wrap: balance; }
+
+html[data-ui] main span.text-ink-muted:has(+ label) { white-space: nowrap; }
+@media (max-width: 639px) {
+  html[data-ui] main span.text-ink-muted + label { min-width: 0; }
+  html[data-ui] main span.text-ink-muted + label > select { min-width: 0; width: 100%; padding-right: 4px; }
+}
+
+/* 5. Subcategory rail */
+html[data-ui] main aside:has(> nav[aria-label$=" subcategories"]) { background: linear-gradient(#EAF1F8, #F3F7FB); }
+html[data-ui] main nav[aria-label$=" subcategories"] a > span:first-child { background: #fff; box-shadow: 0 7px 13px -8px rgba(44, 74, 110, .5); }
+@media (max-width: 1023px) {
+  html[data-ui] main aside:has(> nav[aria-label$=" subcategories"]) { padding: 8px 0 0 5px; max-height: calc(100dvh - var(--app-header-h, 116px) - 2.75rem - 3.75rem - 2.75rem); } /* ends above the tab bar before any scrolling */
+  html[data-ui] main nav[aria-label$=" subcategories"] li > a { border-radius: 16px 0 0 16px; gap: 4px; padding: 7px 5px 6px 4px; }
+  html[data-ui] main nav[aria-label$=" subcategories"] li > a:hover { background: transparent; }
+  html[data-ui] main nav[aria-label$=" subcategories"] li > a[aria-current] { background: #fff; }
+  html[data-ui] main nav[aria-label$=" subcategories"] li > a[aria-current]::before { left: -5px; width: 4px; }
+  html[data-ui] main nav[aria-label$=" subcategories"] li > a > span:first-child { width: 50px; border-radius: 14px; }
+  html[data-ui] .ui-seeall { position: sticky; bottom: 0; margin-left: -5px; }
+  html[data-ui] .ui-seeall button { display: flex; width: 100%; min-height: 52px; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-top: 1px solid #DCE6EF; background: #fff; color: #C21309; font-size: 12px; line-height: 14px; font-weight: 700; }
+}
+@media (min-width: 1024px) {
+  html[data-ui] main aside:has(> nav[aria-label$=" subcategories"]) { overflow: visible; max-height: none; padding: 18px 10px 10px; border: 1px solid var(--w-line); border-radius: 20px; background: #fff; box-shadow: var(--w-shadow); }
+  html[data-ui] main nav[aria-label$=" subcategories"] > h2 { padding-inline: 8px; font-size: 16px; }
+  html[data-ui] main nav[aria-label$=" subcategories"] > ul { max-height: calc(100vh - 14.5rem); overflow-y: auto; padding-bottom: 8px; scrollbar-width: thin; scrollbar-color: #C3D1DE transparent; }
+  html[data-ui] main nav[aria-label$=" subcategories"] li > a { border-radius: 14px; font-size: 14px; }
+  html[data-ui] main nav[aria-label$=" subcategories"] li > a:hover { background: #F2F6FA; }
+  html[data-ui] main nav[aria-label$=" subcategories"] li > a[aria-current] { background: #FDECEA; }
+  html[data-ui] main nav[aria-label$=" subcategories"] li > a > span:first-child { width: 46px; height: 46px; border: 1px solid var(--w-line); border-radius: 12px; }
+}
+
+/* 6. Product page: the information sections as cards, in the same order */
+html[data-ui] main div.mt-12.space-y-8:has(> section > h2) { display: grid; gap: 24px; align-items: start; }
+html[data-ui] main div.mt-12.space-y-8:has(> section > h2) > section { position: relative; margin: 0; padding: 24px; border: 1px solid var(--w-line); border-radius: 20px; background: #fff; box-shadow: var(--w-shadow); }
+@media (min-width: 1024px) {
+  html[data-ui] main div.mt-12.space-y-8:has(> section > h2) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html[data-ui] main div.mt-12.space-y-8:has(> section > h2) > section:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 639px) {
+  html[data-ui] main div.mt-12.space-y-8:has(> section > h2) > section { padding: 18px 16px; }
+  html[data-ui] main nav[aria-label="Breadcrumb"] { flex-wrap: nowrap; }
+  html[data-ui] main nav[aria-label="Breadcrumb"] > span { white-space: nowrap; }
+  html[data-ui] main nav[aria-label="Breadcrumb"] > span:last-child { min-width: 0; }
+  html[data-ui] main nav[aria-label="Breadcrumb"] > span:last-child > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* 7. Checkout: a cool page ground in place of the warm grey */
+html[data-ui] main > .min-h-screen[class~="bg-surface-alt"] { background-color: #F5F9FC; }

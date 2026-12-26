@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { labelInvoiceItems, withPhoneStyles } from '@/lib/invoice-phone';
 
 /**
  * Renders the server's authenticated invoice HTML in a SANDBOXED iframe. `allow-same-origin` lets the
@@ -10,6 +11,23 @@ import { useRef } from 'react';
  */
 export function InvoiceFrame({ html, orderId }: { html: string; orderId: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
+  const doc = useMemo(() => withPhoneStyles(html), [html]);
+
+  // Phones: label the item rows and let the frame grow to its content, so there is one scroll, not two.
+  const fit = useCallback(() => {
+    const f = ref.current;
+    const d = f?.contentDocument;
+    if (!f || !d?.body) return;
+    labelInvoiceItems(d);
+    f.style.height = '';
+    if (f.clientWidth <= 600) f.style.height = `${d.documentElement.scrollHeight}px`;
+  }, []);
+  useEffect(() => {
+    fit(); // the frame may have loaded before this component became interactive
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [fit, doc]);
+
   const print = () => {
     const w = ref.current?.contentWindow;
     try {
@@ -31,7 +49,8 @@ export function InvoiceFrame({ html, orderId }: { html: string; orderId: string 
         <iframe
           ref={ref}
           title={`Invoice for order ${orderId}`}
-          srcDoc={html}
+          srcDoc={doc}
+          onLoad={fit}
           sandbox="allow-same-origin allow-modals"
           className="h-[78vh] w-full"
         />

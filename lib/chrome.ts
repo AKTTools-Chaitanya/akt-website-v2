@@ -23,7 +23,8 @@ export interface Chrome {
   search: MobileSearch;
   /** Show the cart icon in the mobile top bar? (The Cart bottom-tab is always present regardless.) */
   headerCart: boolean;
-  /** Show the mobile bottom tab bar? False on focused flows (checkout, orders, account tasks, support). */
+  /** Show the mobile bottom tab bar? False only on the checkout funnel; the whole /account section
+   *  keeps it (a deliberate AKT product decision — see the RULES comment below). */
   bottomNav: boolean;
 }
 
@@ -54,11 +55,11 @@ const RULES: Rule[] = [
   { test: exact('/brands'), chrome: BROWSE_PILL },
   { test: under('/collections'), chrome: BROWSE_PILL },
 
-  // Account: the tab root + the two shopping surfaces keep the bottom bar; task screens are focused.
-  { test: exact('/account'), chrome: TAB_PLAIN },
-  { test: exact('/account/wishlist'), chrome: TAB_PLAIN },
-  { test: exact('/account/buy-again'), chrome: TAB_PLAIN },
-  { test: under('/account'), chrome: FOCUSED }, // orders, addresses, wallet, delete, support (+children)
+  // Account: the WHOLE account section keeps the persistent bottom tab bar (AKT product decision —
+  // a consistent app-like nav across account; a deliberate deviation from the New App, which hides
+  // the tab bar on its pushed task screens and relies on the header back arrow). Account pages add
+  // extra mobile bottom padding so their content clears the fixed nav.
+  { test: under('/account'), chrome: TAB_PLAIN }, // hub + orders, addresses, wallet, delete, support, wishlist, buy-again (+children)
 
   // Static/info pages (web-specific, no New App analog): ordinary browsing chrome, no search box.
   { test: under('/about-us'), chrome: TAB_PLAIN },

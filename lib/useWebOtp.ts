@@ -12,6 +12,24 @@ import { requestWebOtp, webOtpSupported, type NavigatorLike } from '@/lib/otp';
  *
  * The code is passed to `onCode` only; it is never logged, stored, or sent to analytics here.
  */
+/**
+ * AKT-WEBOTP-OFF (2026-12-24): WebOTP automatic SMS reading is TEMPORARILY DISABLED for the first V2
+ * production release. The live OTP SMS template does not carry the origin-bound final line
+ * `@<host> #<otp>` that WebOTP requires (see lib/otp.ts and the side-session notes
+ * webotp-existing-template-compat / webotp-website-template-plan), so navigator.credentials.get()
+ * could only ever fail or leave a misleading "fills in automatically" hint on screen.
+ *
+ * While this is `false` the hook: never calls navigator.credentials.get(), registers and re-arms NO
+ * SMS-reading listener, never requests the WebOTP permission, and reports `supported: false` so the
+ * LoginModal hides the auto-read hint. Manual six-digit entry, auto-verify on completion, paste,
+ * `autocomplete="one-time-code"`, and resend are all unaffected — they do not depend on this hook.
+ *
+ * The full implementation below is intentionally retained. To re-enable WebOTP once a DLT-approved
+ * website template with the origin line is live and tested on real Android Chrome, flip this to `true`
+ * (no other change required).
+ */
+const WEBOTP_ENABLED = false;
+
 export function useWebOtp({
   enabled,
   rearmKey = 0,
@@ -24,10 +42,10 @@ export function useWebOtp({
 }): { supported: boolean } {
   const onCodeRef = useRef(onCode);
   onCodeRef.current = onCode;
-  const [supported] = useState(() => typeof window !== 'undefined' && webOtpSupported(window));
+  const [supported] = useState(() => WEBOTP_ENABLED && typeof window !== 'undefined' && webOtpSupported(window));
 
   useEffect(() => {
-    if (!enabled || !supported) return;
+    if (!WEBOTP_ENABLED || !enabled || !supported) return;
     const nav: NavigatorLike | undefined = typeof navigator !== 'undefined' ? (navigator as NavigatorLike) : undefined;
     const controller = new AbortController();
     let cancelled = false;

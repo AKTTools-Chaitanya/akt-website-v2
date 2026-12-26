@@ -8,7 +8,8 @@ function stubFetch(json: unknown, status = 200) {
     'fetch',
     vi.fn(async (url: string, init: any) => {
       calls.push({ url: String(url), init });
-      return { status, json: async () => json } as Response;
+      // `ok` must mirror the status so the AKT-AUTHKEEP non-2xx guard is exercised faithfully.
+      return { status, ok: status >= 200 && status < 300, json: async () => json } as Response;
     }),
   );
   return calls;
@@ -130,5 +131,51 @@ describe('auth-api — verify', () => {
     expect(b.get('device_id')).toBe('w_dev');
     expect(b.get('otp_code')).toBeNull();
     expect(calls[0].url).toMatch(/api-verify-email-phone-otp$/);
+  });
+});
+
+/**
+ * AKT-AUTHKEEP (B3, 2026-12-24) — a TRANSIENT backend failure must NOT be read as an expired token.
+ * The backend signals a genuine invalid/expired token as HTTP 200 + {status:false} (`sendJson` never sets
+ * a non-200 code), so any non-2xx (429 rate-limit, 5xx, gateway 502/503/504) is transport/transient and
+ * must classify as `network` (session preserved by session.ts), never `invalid`/`expired` (logout).
+ * Each case tested independently (429, 500, 502, network throw, genuine expiry).
+ */
+describe('auth-api — B3: transient HTTP vs genuine token expiry (AKT-AUTHKEEP)', () => {
+  it('HTTP 429 (rate-limit) → network (session kept), NOT invalid', async () => {
+    stubFetch({ status: false, message: 'Too Many Requests' }, 429);
+    await expect(getProfile('raw.tok')).resolves.toEqual({ ok: false, reason: 'network' });
+  });
+
+  it('HTTP 500 → network, NOT invalid', async () => {
+    stubFetch({ status: false }, 500);
+    await expect(getProfile('raw.tok')).resolves.toEqual({ ok: false, reason: 'network' });
+  });
+
+  it('HTTP 502 (bad gateway) → network, NOT invalid', async () => {
+    stubFetch('<html>502 Bad Gateway</html>', 502);
+    await expect(getProfile('raw.tok')).resolves.toEqual({ ok: false, reason: 'network' });
+  });
+
+  it('HTTP 503/504 → network, NOT invalid', async () => {
+    stubFetch({}, 503);
+    await expect(getProfile('raw.tok')).resolves.toEqual({ ok: false, reason: 'network' });
+    stubFetch({}, 504);
+    await expect(getProfile('raw.tok')).resolves.toEqual({ ok: false, reason: 'network' });
+  });
+
+  it('thrown fetch (network failure) → network, NOT invalid', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNRESET'); }));
+    await expect(getProfile('raw.tok')).resolves.toEqual({ ok: false, reason: 'network' });
+  });
+
+  it('GENUINE token expiry — HTTP 200 + {status:false} — DOES classify as invalid (clears session)', async () => {
+    stubFetch({ status: false, message: 'Unauthorized access.' }, 200);
+    await expect(getProfile('dead.tok')).resolves.toEqual({ ok: false, reason: 'invalid' });
+  });
+
+  it('valid token — HTTP 200 + {status:true,user} — stays authenticated', async () => {
+    stubFetch({ status: true, user: { id: 7, user_phone: '9000000199', user_email: 'e@x.com', username: 'E' } }, 200);
+    await expect(getProfile('good.tok')).resolves.toMatchObject({ ok: true, user: { id: 7 } });
   });
 });

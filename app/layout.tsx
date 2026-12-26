@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { ScrollRestorer } from '@/components/ScrollRestorer';
+import { BackGuard } from '@/components/BackGuard';
 import { Lato } from 'next/font/google';
 import { config, org } from '@/lib/config';
 import { Header } from '@/components/Header';
@@ -12,10 +13,14 @@ import { AuthModalProvider } from '@/lib/auth-modal';
 import { WishlistProvider } from '@/lib/wishlist';
 import { MobileTitleProvider } from '@/lib/mobile-header';
 import { Analytics, AnalyticsNoScript } from '@/components/Analytics';
-import { ConsentBanner } from '@/components/ConsentBanner';
+import { RouteAnalytics } from '@/components/RouteAnalytics';
 import { JsonLd } from '@/components/JsonLd';
 import { organizationSchema, websiteSchema, localBusinessSchema } from '@/lib/seo';
 import './globals.css';
+import '@/styles/cards.css';
+import '@/styles/snow.css';
+import { uiCards, uiSnow } from '@/lib/theme';
+import { SnowFall } from '@/components/SnowFall';
 
 // Clean, quiet, premium — the UI stays neutral so the red logo is the brand.
 // Lato — the New App's typeface (400 Regular / 700 Bold / 900 Black), matching src/design-system/tokens.
@@ -61,14 +66,17 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={sans.variable}>
+    <html lang="en" className={sans.variable} data-ui={uiCards ? 'cards' : undefined} data-snow={uiSnow ? 'on' : undefined}>
       <head>
         <Analytics />
         <JsonLd data={[organizationSchema(), websiteSchema(), localBusinessSchema()]} />
       </head>
       <body>
         <AnalyticsNoScript />
+        <RouteAnalytics />
+        {uiSnow && <SnowFall variant="page" />}
         <ScrollRestorer />
+        <BackGuard />
         <CartProvider>
           <AuthModalProvider>
            <WishlistProvider>
@@ -82,7 +90,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <BottomNav />
               <CartDrawer />
               <LoginModal />
-              <ConsentBanner />
             </MobileTitleProvider>
            </WishlistProvider>
           </AuthModalProvider>

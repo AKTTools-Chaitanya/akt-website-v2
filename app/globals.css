@@ -34,6 +34,34 @@ h1, h2, h3 {
   letter-spacing: -0.012em;
 }
 
+/* ──────────────────────────────────────────────────────────────────────────
+   AKT typography scale — mirrors the New App's src/design-system/tokens `type`
+   1:1 (the same Lato scale, sizes, weights and letter-spacing). This is the
+   single source for text on the money/stock surfaces: change a value here and
+   the website matches the app, and the variant NAMES track the app's own
+   (`price`, `priceSmall` → `t-price`, `t-price-sm`; `label`, `section`, …).
+
+   WHY THIS EXISTS: Lato ships only 400/700/900, so `font-medium` (500) collapses
+   to 400 and `font-semibold` (600) to 700 — the markup was asking for weights the
+   font cannot render, so prices came out at 700 (not the app's 900 Black) and
+   line names at 400 (not the app's 700 Bold). These classes name the app's real
+   weights, so the website reads with the same density as the app.
+   ────────────────────────────────────────────────────────────────────────── */
+@layer components {
+  .t-display   { font-size: 2rem;      line-height: 2.25rem;   font-weight: 900; letter-spacing: -0.019em; }
+  .t-h1        { font-size: 1.625rem;  line-height: 1.9375rem; font-weight: 900; letter-spacing: -0.015em; }
+  .t-h2        { font-size: 1.375rem;  line-height: 1.75rem;   font-weight: 700; letter-spacing: -0.009em; }
+  .t-section   { font-size: 1.125rem;  line-height: 1.5rem;    font-weight: 700; letter-spacing: -0.006em; }
+  .t-body      { font-size: 0.9375rem; line-height: 1.375rem;  font-weight: 400; }
+  .t-body-strong { font-size: 0.9375rem; line-height: 1.375rem; font-weight: 700; }
+  .t-label     { font-size: 0.8125rem; line-height: 1.125rem;  font-weight: 700; }
+  .t-caption   { font-size: 0.75rem;   line-height: 1rem;      font-weight: 400; }
+  .t-eyebrow   { font-size: 0.6875rem; line-height: 0.875rem;  font-weight: 700; letter-spacing: 0.109em; text-transform: uppercase; }
+  /* prices — the app draws every price in Lato 900 Black with tight tracking; tabular so columns align */
+  .t-price     { font-size: 1.125rem;  line-height: 1.375rem;  font-weight: 900; letter-spacing: -0.011em; font-variant-numeric: tabular-nums; }
+  .t-price-sm  { font-size: 0.9375rem; line-height: 1.125rem;  font-weight: 900; letter-spacing: -0.006em; font-variant-numeric: tabular-nums; }
+}
+
 /* The black "drama band" — trust strip + footer. The one place black earns its weight; a faint
    red glow ties it to the brand. */
 .surface-ink {
