@@ -98,7 +98,7 @@ async function loadBrandMap() {
 
 function toDoc(p, { cat, scat, sscat, brand }) {
   const mrp = num(p.pro_actual_price);
-  const disc = num(p.pro_discounted_price);
+  const disc = num(p.campaign_price) || num(p.pro_discounted_price); // a running Bumper Deal, as lib/price.ts
   const onSale = disc > 0 && disc < mrp;
   const price = onSale ? disc : mrp > 0 ? mrp : disc;
   const discount_pct = onSale && mrp > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;

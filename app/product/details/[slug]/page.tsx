@@ -230,7 +230,7 @@ export default async function ProductPage({ params }: Params) {
           {/* Verified-only reassurance — delivery time is FAQ-stated; no invented shipping cost or return window */}
           <ul className="mt-6 grid gap-3 rounded-xl border border-surface-border bg-surface p-4 text-[13px] text-ink-soft sm:grid-cols-3">
             <li className="flex items-center gap-2">
-              <TruckIcon /> Usually ships in 5–7 working days
+              <TruckIcon /> Ships the same day or next working day
             </li>
             <li className="flex items-center gap-2">
               <ShieldIcon /> Secure payments

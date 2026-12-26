@@ -69,4 +69,16 @@ describe('priceView — storefront sale-price rule', () => {
     expect(v.price).toBe(500);
     expect(v.onSale).toBe(false);
   });
+
+  // Values as api-product-detail sent them for JCID P15 on 26 Dec 2026: the MRP sits in pro_discounted_price.
+  it('shows the running Bumper Deal price, which is what the cart charges', () => {
+    expect(priceView(p({ pro_actual_price: '45000', pro_discounted_price: 45000, campaign_price: 17998.200000000001 })))
+      .toEqual({ mrp: 45000, price: 17998.2, onSale: true, discountPct: 60 });
+  });
+  it('uses the deal price when the regular selling price is still sent too', () => {
+    expect(priceView(p({ pro_actual_price: '45000', pro_discounted_price: '19998', campaign_price: 17998.2 })).price).toBe(17998.2);
+  });
+  it.each([undefined, null, 0, '', 'abc'])('ignores an empty deal price (%s)', (campaign_price) => {
+    expect(priceView(p({ pro_actual_price: '45000', pro_discounted_price: '19998', campaign_price }))).toMatchObject({ price: 19998, onSale: true });
+  });
 });

@@ -96,9 +96,9 @@ export interface FeedProduct {
   pro_image: string;
   pro_short_description?: string;
   pro_description?: string;
-  price: number;
-  mrp: number;
-  discount_pct: number;
+  pro_actual_price: string | number;
+  pro_discounted_price: string | number;
+  campaign_price?: string | number;
   in_stock: boolean;
   brand_name?: string;
   cat_name?: string;
@@ -109,7 +109,7 @@ export async function getAllProductsForFeed(): Promise<FeedProduct[]> {
   const index = meiliClient().index<ProductDoc>(PRODUCTS_INDEX);
   const fields = [
     'pro_id', 'pro_name', 'pro_url', 'pro_image', 'pro_short_description', 'pro_description',
-    'price', 'mrp', 'discount_pct', 'in_stock', 'brand_name', 'cat_name',
+    'pro_actual_price', 'pro_discounted_price', 'campaign_price', 'in_stock', 'brand_name', 'cat_name',
   ];
   const out: FeedProduct[] = [];
   const limit = 1000;

@@ -16,10 +16,14 @@ export function formatINR(n: number): string {
 /**
  * Mirrors the storefront/feed rule: AKT sells at pro_discounted_price when > 0, else
  * pro_actual_price. price = MRP (strikethrough), sale price = what the customer pays.
+ *
+ * A running Bumper Deal arrives as `campaign_price`, and the API then sends the MRP in
+ * pro_discounted_price. The cart charges campaign_price, so it is the price to show.
  */
-export function priceView(p: Product): PriceView {
+export function priceView(p: Pick<Product, 'pro_actual_price' | 'pro_discounted_price'> & { campaign_price?: unknown }): PriceView {
   const mrp = Number(p.pro_actual_price) || 0;
-  const disc = Number(p.pro_discounted_price) || 0;
+  const deal = Math.round((Number(p.campaign_price) || 0) * 100) / 100;
+  const disc = deal > 0 ? deal : Number(p.pro_discounted_price) || 0;
   const onSale = disc > 0 && disc < mrp;
   const price = onSale ? disc : (mrp > 0 ? mrp : disc);
   const discountPct = onSale && mrp > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;

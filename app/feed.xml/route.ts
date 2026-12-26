@@ -1,6 +1,6 @@
 import { getAllProductsForFeed } from '@/lib/search';
 import { config, org, productUrl } from '@/lib/config';
-import { firstImage } from '@/lib/price';
+import { firstImage, priceView } from '@/lib/price';
 
 /**
  * Google Merchant Center product feed (RSS 2.0 + g: namespace), served at /feed.xml.
@@ -39,8 +39,8 @@ export async function GET() {
     .map((p) => {
       const link = `${config.siteUrl}${productUrl(p.pro_url)}`;
       const image = firstImage(p.pro_image);
-      const onSale = p.discount_pct > 0 && p.mrp > p.price;
-      const listPrice = onSale ? p.mrp : p.price;
+      const { price, mrp, onSale } = priceView(p); // the price the product page shows, deals included
+      const listPrice = onSale ? mrp : price;
       const description = stripHtml(p.pro_short_description || p.pro_description || p.pro_name).slice(0, 4900);
 
       return [
@@ -52,7 +52,7 @@ export async function GET() {
         image ? `    <g:image_link>${xmlEscape(image)}</g:image_link>` : '',
         `    <g:availability>${p.in_stock ? 'in_stock' : 'out_of_stock'}</g:availability>`,
         `    <g:price>${listPrice.toFixed(2)} INR</g:price>`,
-        onSale ? `    <g:sale_price>${p.price.toFixed(2)} INR</g:sale_price>` : '',
+        onSale ? `    <g:sale_price>${price.toFixed(2)} INR</g:sale_price>` : '',
         '    <g:condition>new</g:condition>',
         p.brand_name ? `    <g:brand>${cdata(p.brand_name)}</g:brand>` : '',
         // No GTIN/MPN in the catalog yet → tell Google honestly (feed stays valid).
