@@ -157,7 +157,7 @@ describe('ProductGallery — opens the viewer', () => {
   it('offers no zoom target when the product has no photo', () => {
     render(<ProductGallery images={[]} name="VIVO" />);
     expect(screen.getByTestId('product-gallery-open')).toBeDisabled();
-    expect(within(screen.getByTestId('product-gallery-open')).getByText('No image')).toBeInTheDocument();
+    expect(within(screen.getByTestId('product-gallery-open')).getByText('No photo')).toBeInTheDocument();
     expect(screen.queryByTestId('product-image-viewer')).toBeNull();
   });
 });

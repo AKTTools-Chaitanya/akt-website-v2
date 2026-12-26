@@ -36,5 +36,6 @@ it('FAQ states the current returns rule and none of the old site claims', () => 
   expect(all).toContain('within 24 hours of delivery');
   expect(all).toContain('within 3 days of reporting');
   expect(all).toContain('5 to 10 working days after it reaches our warehouse');
+  expect(all).toContain('If we cancel your order, you get the full amount back');
   expect(all).not.toMatch(/covid|instamojo|paytm|5 to 7 working days/i);
 });
