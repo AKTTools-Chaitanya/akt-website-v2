@@ -68,6 +68,22 @@ describe('RewardsTrack', () => {
     expect(screen.getByTestId('cart-rewards-explore')).toBeInTheDocument();
   });
 
+  it('a guest (no onViewAll) sees the same minimum-order progress, without the coupons link', () => {
+    render(<RewardsTrack basis={400} mov={{ value: 699, met: false, shortfall: 299 }} offer={null} applied={null} {...noop} onViewAll={undefined} />);
+    expect(screen.getByTestId('cart-rewards-headline')).toHaveTextContent('Add ₹299 more to place your order');
+    expect(screen.getByTestId('cart-rewards-marker-699')).toBeInTheDocument();
+    expect(screen.getByTestId('cart-rewards-explore')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /view all/i })).toBeNull();
+  });
+
+  it('drops "you’re here" when it would overlap the minimum-order label, and keeps it when there is room', () => {
+    const { rerender } = render(<RewardsTrack basis={549} mov={{ value: 699, met: false, shortfall: 150 }} offer={null} applied={null} {...noop} />);
+    expect(screen.queryByTestId('cart-rewards-here')).toBeNull();
+    expect(screen.getByTestId('cart-rewards-total')).toHaveTextContent('Cart ₹549');
+    rerender(<RewardsTrack basis={300} mov={{ value: 699, met: false, shortfall: 399 }} offer={null} applied={null} {...noop} />);
+    expect(screen.getByTestId('cart-rewards-here')).toHaveTextContent('₹300');
+  });
+
   it('renders nothing when the basket clears MOV and there is no offer', () => {
     const { container } = render(<RewardsTrack basis={2000} mov={{ value: 699, met: true, shortfall: 0 }} offer={null} applied={null} {...noop} />);
     expect(container).toBeEmptyDOMElement();
