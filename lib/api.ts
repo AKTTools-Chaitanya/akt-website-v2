@@ -75,10 +75,28 @@ export async function getHome(): Promise<HomeData | null> {
   return r.status && r.data ? r.data : null;
 }
 
-/** Product detail by slug (pro_url). Public — no token needed. */
+/** The address as the catalogue stores it; a malformed `%` is left as it came. */
+function decodeSlug(slug: string): string {
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
+
+/** Product detail by slug (pro_url). Public — no token needed.
+ *  null ONLY when the backend says the product does not exist: the page then answers 404 and Google drops it.
+ *  Any other failure throws (a 500, which Google retries), so an outage can never delist live products. */
 export async function getProductBySlug(slug: string): Promise<ProductDetailData | null> {
-  const r = await apiPost<ProductDetailData>('api-product-detail', { slug });
-  return r.status && r.data ? r.data : null;
+  // Next passes the address still encoded, so a live product such as `57=6m-ic` arrives as `57%3D6m-ic`.
+  const body = { slug: decodeSlug(slug) };
+  const missing = (r: ApiEnvelope<ProductDetailData>) => !(r.status && r.data) && /not found/i.test(r.message ?? '');
+  let r = await apiPost<ProductDetailData>('api-product-detail', body);
+  // A cached "not found" can outlive the product's return, so confirm it with a fresh lookup.
+  if (missing(r)) r = await apiPost<ProductDetailData>('api-product-detail', body, { revalidate: 0 });
+  if (r.status && r.data) return r.data;
+  if (missing(r)) return null;
+  throw new Error(`Product lookup failed: ${r.message || 'no reason given'}`);
 }
 
 /** Product list (home/category/search reuse). type = all | brand | category | subcategory. */
