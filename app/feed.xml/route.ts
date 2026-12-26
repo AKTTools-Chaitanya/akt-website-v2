@@ -8,13 +8,11 @@ import { firstImage, priceView } from '@/lib/price';
  *
  * Fixes every defect of the legacy feed: canonical akinfotools.com links (not m.), the brand is
  * set, availability/price are correct. Reads existing catalog data (Meili index) — no new API,
- * no production impact. Regenerated hourly; Google fetches on the cadence you set in Merchant Center.
+ * no production impact. Google fetches on the cadence you set in Merchant Center.
  */
-// ISR only (revalidate), NOT force-static. force-static baked the feed ONCE at build — and when the
-// image was built before the Meili `products` index existed, it baked an EMPTY feed that never
-// self-healed. With plain ISR (like app/sitemap.ts) the feed regenerates hourly from the live index,
-// so a build that precedes the index recovers on its own within the hour (AKT, 2026-12-25).
-export const revalidate = 3600;
+// Built on request. A saved copy could be empty: the build cannot reach the search index, and a refresh during an
+// outage would replace a good copy.
+export const dynamic = 'force-dynamic';
 
 function cdata(s: unknown): string {
   return `<![CDATA[${String(s ?? '').replace(/]]>/g, ']]]]><![CDATA[>')}]]>`;
@@ -31,9 +29,9 @@ function stripHtml(s: unknown): string {
 }
 
 export async function GET() {
-  // Degrade to an empty feed if Meili is unreachable (e.g. during the CI image build) rather
-  // than failing the build/response; it regenerates hourly (revalidate) once the index is live.
   const products = await getAllProductsForFeed().catch(() => []);
+  // An empty feed tells Google every product is gone. A 503 tells it to come back.
+  if (!products.length) return new Response('Temporarily unavailable\n', { status: 503, headers: { 'Retry-After': '600' } });
 
   const items = products
     .map((p) => {
