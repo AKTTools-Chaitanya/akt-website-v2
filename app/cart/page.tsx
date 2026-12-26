@@ -149,11 +149,17 @@ export default function CartPage() {
     );
   }
 
-  // AKT-RESVVIEW: lines the server (via view-checkout) reports as unavailable — physically in stock
-  // but their last unit held by another order's reservation, so the order would be refused. Named and
-  // blocked HERE so the customer removes them in the cart instead of being bounced from checkout.
+  // AKT-CARTOOS: the authoritative out-of-stock signal on the cart is the server's `summary.unavailable`
+  // list. react-api's api-get-cart keeps every out-of-stock / limited-stock line in `out_of_stock_items`
+  // and NEVER in `cart_items`, so `items[].inStock` is structurally always true and cannot gate checkout
+  // on its own — the cart let the customer Proceed while the checkout screen (and submit) refused the
+  // same basket, and on mobile (no quick-cart drawer) that was the first they heard of it. Count both the
+  // (vestigial) in-list flag AND the server's unavailable lines, so the banner + the Proceed CTA block
+  // exactly what checkout will. New App parity: out-of-stock is named AND blocking on the cart, on mobile
+  // and desktop alike.
   const oosLines = items.filter((i) => i.inStock === false);
-  const hasOos = oosLines.length > 0;
+  const oosCount = oosLines.length + (summary?.unavailable?.length ?? 0);
+  const hasOos = oosCount > 0;
 
   const t = summary?.totals;
   const grand = t ? t.grand_paise / 100 : subtotal;
@@ -240,9 +246,9 @@ export default function CartPage() {
               <svg className="mt-0.5 h-4 w-4 shrink-0 text-signal" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
               <div className="text-[12.5px] leading-snug text-ink">
                 <span className="font-semibold text-signal">
-                  {oosLines.length === 1 ? 'One item is out of stock' : `${oosLines.length} items are out of stock`}
+                  {oosCount === 1 ? 'One item is out of stock' : `${oosCount} items are out of stock`}
                 </span>
-                <span className="text-ink-soft"> — remove {oosLines.length === 1 ? 'it' : 'them'} to continue to checkout.</span>
+                <span className="text-ink-soft"> — remove {oosCount === 1 ? 'it' : 'them'} to continue to checkout.</span>
               </div>
             </div>
           ) : null}
@@ -384,7 +390,7 @@ export default function CartPage() {
                 hasOos || (summary && !summary.mov.met) ? 'pointer-events-none bg-brand/40' : 'bg-brand'
               }`}
             >
-              {hasOos ? `Remove out-of-stock item${oosLines.length === 1 ? '' : 's'}` : summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Proceed to checkout'}
+              {hasOos ? `Remove out-of-stock item${oosCount === 1 ? '' : 's'}` : summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Proceed to checkout'}
             </Link>
             {mode === 'guest' && <p className="mt-2 hidden text-center text-[11px] text-ink-muted sm:block">You’ll sign in with OTP at checkout.</p>}
           </div>
@@ -393,7 +399,7 @@ export default function CartPage() {
 
       {/* Mobile sticky checkout bar */}
       <StickyBar
-        primaryLabel={hasOos ? `Remove out-of-stock item${oosLines.length === 1 ? '' : 's'}` : summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Proceed to checkout'}
+        primaryLabel={hasOos ? `Remove out-of-stock item${oosCount === 1 ? '' : 's'}` : summary && !summary.mov.met ? `Add ${inr(summary.mov.shortfall_paise / 100)} more` : 'Proceed to checkout'}
         href="/checkout"
         disabled={hasOos || (summary ? !summary.mov.met : false) || syncing}
         amount={inr(grand)}
