@@ -5,8 +5,8 @@
  * KNOWN DISCREPANCIES (flagged for owner confirmation — see the Phase 3 report, not silently resolved):
  *  - Two addresses exist: the STORE/office in Karol Bagh (110005, from /contact & /about) and the
  *    REGISTERED office in New Rajendra Nagar (110060, from /privacy & /terms). Presented separately.
- *  - Contact email: config says support@akinfotools.com; the legal pages' grievance email is
- *    akinfowebwork@gmail.com; the /contact page's address is Cloudflare-obfuscated (unreadable).
+ *  - Contact email: RESOLVED by the owner on 26 Dec 2026. akinfotool@gmail.com is used for both support
+ *    and grievances (support@akinfotools.com has no mail service behind it).
  */
 
 export const LAST_UPDATED = '9 September 2026'; // from the legacy /privacy & /terms pages (as published)
@@ -16,8 +16,8 @@ export const legal = {
   brand: 'AKTTOOLS',
   phone: '+91 96400 57000',
   whatsapp: '+91 88516 30600',
-  supportEmail: 'support@akinfotools.com', // config.org — AKT to confirm
-  grievanceEmail: 'akinfowebwork@gmail.com', // from the live /privacy & /terms pages
+  supportEmail: 'akinfotool@gmail.com', // same as org.email in lib/config.ts
+  grievanceEmail: 'akinfotool@gmail.com', // owner, 26 Dec 2026: the inbox customers already write to
   grievanceOfficer: 'MD Adnan Ansari, Website Administrator',
   store: {
     // from /contact (the store/office shown to customers)
