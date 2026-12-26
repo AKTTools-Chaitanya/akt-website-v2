@@ -105,15 +105,34 @@ export interface FeedProduct {
   cat_name?: string;
 }
 
+// The client's own limit covers only the start of each answer, so the whole read has one too.
+const READ_ALL_MS = 20_000;
+
 /** Every document in the index, or an error: a short list would tell Google the missing products are gone. */
 async function allDocuments(fields: string[]): Promise<any[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Search index took too long')), READ_ALL_MS);
+  });
+  try {
+    return await Promise.race([readAll(fields), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readAll(fields: string[]): Promise<any[]> {
   const index = meiliClient().index<ProductDoc>(PRODUCTS_INDEX);
   const out: any[] = [];
   const limit = 1000;
   for (let offset = 0; offset < 50000; offset += limit) {
     const { results, total } = await index.getDocuments({ fields: fields as any, limit, offset });
     out.push(...results);
-    if (out.length >= total) return out;
+    if (out.length >= total) {
+      // A repeated product means the index was replaced halfway through, so others are missing.
+      if (new Set(out.map((r) => r.pro_id)).size < out.length) throw new Error('Search index changed while being read');
+      return out;
+    }
     if (results.length < limit) break;
   }
   throw new Error(`Search index returned only ${out.length} products`);
@@ -130,5 +149,5 @@ export async function getAllProductsForFeed(): Promise<FeedProduct[]> {
 
 /** All product slugs from the Meili index — feeds the XML sitemap. */
 export async function getAllProductSlugs(): Promise<string[]> {
-  return (await allDocuments(['pro_url'])).map((r) => r.pro_url).filter(Boolean);
+  return (await allDocuments(['pro_id', 'pro_url'])).map((r) => r.pro_url).filter(Boolean);
 }
