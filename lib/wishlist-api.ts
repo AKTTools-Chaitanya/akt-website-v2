@@ -76,6 +76,7 @@ export function toWishlistProduct(row: Record<string, unknown>): Product | null 
     pro_image: str(row.pro_image),
     pro_actual_price: num(row.pro_actual_price),
     pro_discounted_price: num(row.pro_discounted_price),
+    ...(num(row.campaign_price) > 0 ? { campaign_price: num(row.campaign_price) } : {}),
     qty: num(row.qty),
     ...(minOrder > 1 ? { min_order: minOrder } : {}),
   } as Product;

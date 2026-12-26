@@ -1,6 +1,6 @@
 import { getAllProductsForFeed } from '@/lib/search';
 import { config, org, productUrl } from '@/lib/config';
-import { firstImage } from '@/lib/price';
+import { firstImage, priceView } from '@/lib/price';
 
 /**
  * Google Merchant Center product feed (RSS 2.0 + g: namespace), served at /feed.xml.
@@ -8,13 +8,26 @@ import { firstImage } from '@/lib/price';
  *
  * Fixes every defect of the legacy feed: canonical akinfotools.com links (not m.), the brand is
  * set, availability/price are correct. Reads existing catalog data (Meili index) — no new API,
- * no production impact. Regenerated hourly; Google fetches on the cadence you set in Merchant Center.
+ * no production impact. Google fetches on the cadence you set in Merchant Center.
  */
-// ISR only (revalidate), NOT force-static. force-static baked the feed ONCE at build — and when the
-// image was built before the Meili `products` index existed, it baked an EMPTY feed that never
-// self-healed. With plain ISR (like app/sitemap.ts) the feed regenerates hourly from the live index,
-// so a build that precedes the index recovers on its own within the hour (AKT, 2026-12-25).
-export const revalidate = 3600;
+// Built on request. A saved copy could be empty: the build cannot reach the search index, and a refresh during an
+// outage would replace a good copy.
+export const dynamic = 'force-dynamic';
+
+// The feed is about 9 MB and takes a second to build, so each server keeps its last good one for an hour.
+const KEEP_MS = 60 * 60 * 1000;
+// In an outage the last good one is sent for up to a day. After that its prices and stock are too old to trust.
+const OUTAGE_MS = 24 * 60 * 60 * 1000;
+let saved: { xml: string; at: number } | null = null;
+let building: Promise<string> | null = null;
+
+const respond = (xml: string, maxAge = 3600) =>
+  new Response(xml, {
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': `public, max-age=${maxAge}, s-maxage=${maxAge}`,
+    },
+  });
 
 function cdata(s: unknown): string {
   return `<![CDATA[${String(s ?? '').replace(/]]>/g, ']]]]><![CDATA[>')}]]>`;
@@ -31,16 +44,29 @@ function stripHtml(s: unknown): string {
 }
 
 export async function GET() {
-  // Degrade to an empty feed if Meili is unreachable (e.g. during the CI image build) rather
-  // than failing the build/response; it regenerates hourly (revalidate) once the index is live.
-  const products = await getAllProductsForFeed().catch(() => []);
+  if (saved && Date.now() - saved.at < KEEP_MS) return respond(saved.xml);
+  try {
+    // Requests that arrive together share one build.
+    building ??= buildFeed().finally(() => { building = null; });
+    return respond(await building);
+  } catch (err) {
+    console.error('[feed] build failed:', err instanceof Error ? err.message : err);
+    if (saved && Date.now() - saved.at < OUTAGE_MS) return respond(saved.xml, 300);
+    return new Response('Temporarily unavailable\n', { status: 503, headers: { 'Retry-After': '600' } });
+  }
+}
+
+async function buildFeed(): Promise<string> {
+  const products = await getAllProductsForFeed();
+  // An empty feed tells Google every product is gone.
+  if (!products.length) throw new Error('no products');
 
   const items = products
     .map((p) => {
       const link = `${config.siteUrl}${productUrl(p.pro_url)}`;
       const image = firstImage(p.pro_image);
-      const onSale = p.discount_pct > 0 && p.mrp > p.price;
-      const listPrice = onSale ? p.mrp : p.price;
+      const { price, mrp, onSale } = priceView(p); // the price the product page shows, deals included
+      const listPrice = onSale ? mrp : price;
       const description = stripHtml(p.pro_short_description || p.pro_description || p.pro_name).slice(0, 4900);
 
       return [
@@ -52,7 +78,7 @@ export async function GET() {
         image ? `    <g:image_link>${xmlEscape(image)}</g:image_link>` : '',
         `    <g:availability>${p.in_stock ? 'in_stock' : 'out_of_stock'}</g:availability>`,
         `    <g:price>${listPrice.toFixed(2)} INR</g:price>`,
-        onSale ? `    <g:sale_price>${p.price.toFixed(2)} INR</g:sale_price>` : '',
+        onSale ? `    <g:sale_price>${price.toFixed(2)} INR</g:sale_price>` : '',
         '    <g:condition>new</g:condition>',
         p.brand_name ? `    <g:brand>${cdata(p.brand_name)}</g:brand>` : '',
         // No GTIN/MPN in the catalog yet → tell Google honestly (feed stays valid).
@@ -75,10 +101,6 @@ ${items}
 </channel>
 </rss>`;
 
-  return new Response(xml, {
-    headers: {
-      'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=3600, s-maxage=3600',
-    },
-  });
+  saved = { xml, at: Date.now() };
+  return xml;
 }

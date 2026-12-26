@@ -4,10 +4,10 @@ import { buildMetadata } from '../seo';
 import { org } from '../config';
 
 describe('Phase 3 info/policy pages', () => {
-  it('exposes the six expected routes', () => {
+  it('exposes the expected routes', () => {
     const hrefs = POLICY_LINKS.map((l) => l.href).sort();
     expect(hrefs).toEqual(
-      ['/about-us', '/contact-us', '/privacy-policy', '/return-policy', '/shipping-payment-policy', '/terms-conditions'].sort(),
+      ['/about-us', '/contact-us', '/faq', '/privacy-policy', '/return-policy', '/shipping-payment-policy', '/terms-conditions'].sort(),
     );
   });
 

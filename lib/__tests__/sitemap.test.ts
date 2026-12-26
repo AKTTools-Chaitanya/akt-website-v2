@@ -18,6 +18,8 @@ vi.mock('../catalog', () => ({
 }));
 
 import sitemap from '../../app/sitemap';
+import { getCategoriesMeta } from '../catalog';
+import { getAllProductSlugs } from '../search';
 
 afterEach(() => vi.clearAllMocks());
 
@@ -42,5 +44,14 @@ describe('sitemap inclusion / exclusion', () => {
 
     // every url is absolute
     for (const u of urls) expect(u.startsWith('https://')).toBe(true);
+  });
+
+  it.each([
+    ['the search index is down', () => vi.mocked(getAllProductSlugs).mockRejectedValueOnce(new Error('down'))],
+    ['the search index is empty', () => vi.mocked(getAllProductSlugs).mockResolvedValueOnce([])],
+    ['the backend gives no categories', () => vi.mocked(getCategoriesMeta).mockResolvedValueOnce([])],
+  ])('errors instead of dropping pages when %s', async (_name, breakIt) => {
+    breakIt();
+    await expect(sitemap()).rejects.toThrow('Sitemap data unavailable');
   });
 });

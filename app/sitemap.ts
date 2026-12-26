@@ -5,8 +5,8 @@ import { getAllProductSlugs } from '@/lib/search';
 import { getBrands, getCategoriesMeta, getCategoryNav } from '@/lib/catalog';
 import { POLICY_LINKS } from '@/lib/legal';
 
-// Rebuild hourly (ISR) so new products enter the sitemap without a redeploy.
-export const revalidate = 3600;
+// Built on request, for the reason given in app/feed.xml/route.ts.
+export const dynamic = 'force-dynamic';
 
 /**
  * Dynamic XML sitemap generated from live data (Meili product slugs + category/brand taxonomy).
@@ -21,6 +21,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     getBrands().catch(() => []),
     getCategoryNav().catch(() => []),
   ]);
+  // Answer with an error, which Google retries, rather than a sitemap that has lost its pages.
+  if (!slugs.length || !cats.length || !brands.length || !nav.length) throw new Error('Sitemap data unavailable');
 
   const staticPages: MetadataRoute.Sitemap = [
     { url: absoluteUrl('/'), lastModified: now, changeFrequency: 'daily', priority: 1 },

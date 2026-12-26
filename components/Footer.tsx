@@ -23,7 +23,7 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
       { label: 'About us', href: '/about-us' },
       { label: 'Shipping & delivery', href: '/shipping-payment-policy' },
       { label: 'Returns & refunds', href: '/return-policy' },
-      { label: 'FAQ', href: '/contact-us' },
+      { label: 'FAQ', href: '/faq' },
       { label: 'Terms & conditions', href: '/terms-conditions' },
     ],
   },

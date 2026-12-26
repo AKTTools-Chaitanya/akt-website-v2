@@ -1,4 +1,5 @@
 import { config } from './config';
+import { withDealPrices } from './deal-prices';
 import { toProduct } from './home';
 import type { SearchResult } from './search';
 
@@ -96,7 +97,8 @@ export async function appSearch(args: AppSearchArgs): Promise<SearchResult> {
 
   const data = (json.data ?? {}) as Record<string, unknown>;
   const rawItems = Array.isArray(data.items) ? (data.items as Record<string, unknown>[]) : [];
-  const hits = rawItems.map(toProduct).filter((p) => p.pro_url && Number(p.pro_id));
+  // The shared index has no deal price.
+  const hits = await withDealPrices(rawItems.map(toProduct).filter((p) => p.pro_url && Number(p.pro_id)));
   const facets = (data.facets ?? {}) as Record<string, unknown>;
 
   return {

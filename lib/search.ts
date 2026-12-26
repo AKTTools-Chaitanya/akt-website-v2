@@ -14,7 +14,8 @@ export function meiliClient(admin = false): MeiliSearch {
   const apiKey = admin
     ? process.env.MEILI_ADMIN_KEY
     : process.env.MEILI_SEARCH_KEY ?? process.env.MEILI_ADMIN_KEY;
-  return new MeiliSearch({ host: HOST, apiKey });
+  // Without no-store, Next keeps the answers and the sitemap and feed are rebuilt from old data.
+  return new MeiliSearch({ host: HOST, apiKey, requestConfig: { cache: 'no-store' }, timeout: 10_000 });
 }
 
 /**
@@ -96,42 +97,57 @@ export interface FeedProduct {
   pro_image: string;
   pro_short_description?: string;
   pro_description?: string;
-  price: number;
-  mrp: number;
-  discount_pct: number;
+  pro_actual_price: string | number;
+  pro_discounted_price: string | number;
+  campaign_price?: string | number;
   in_stock: boolean;
   brand_name?: string;
   cat_name?: string;
 }
 
-/** All products (feed fields) from the Meili index — powers the Google Shopping feed. */
-export async function getAllProductsForFeed(): Promise<FeedProduct[]> {
-  const index = meiliClient().index<ProductDoc>(PRODUCTS_INDEX);
-  const fields = [
-    'pro_id', 'pro_name', 'pro_url', 'pro_image', 'pro_short_description', 'pro_description',
-    'price', 'mrp', 'discount_pct', 'in_stock', 'brand_name', 'cat_name',
-  ];
-  const out: FeedProduct[] = [];
-  const limit = 1000;
-  for (let offset = 0; offset < 50000; offset += limit) {
-    const res: any = await index.getDocuments({ fields, limit, offset });
-    const rows: any[] = res.results ?? res ?? [];
-    for (const r of rows) if (r.pro_url && r.pro_name) out.push(r as FeedProduct);
-    if (rows.length < limit) break;
+// The client's own limit covers only the start of each answer, so the whole read has one too.
+const READ_ALL_MS = 20_000;
+
+/** Every document in the index, or an error: a short list would tell Google the missing products are gone. */
+async function allDocuments(fields: string[]): Promise<any[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Search index took too long')), READ_ALL_MS);
+  });
+  try {
+    return await Promise.race([readAll(fields), limit]);
+  } finally {
+    clearTimeout(timer);
   }
-  return out;
 }
 
-/** All product slugs from the Meili index — feeds the XML sitemap. Paged for large catalogs. */
-export async function getAllProductSlugs(): Promise<string[]> {
+async function readAll(fields: string[]): Promise<any[]> {
   const index = meiliClient().index<ProductDoc>(PRODUCTS_INDEX);
-  const out: string[] = [];
+  const out: any[] = [];
   const limit = 1000;
   for (let offset = 0; offset < 50000; offset += limit) {
-    const res: any = await index.getDocuments({ fields: ['pro_url'], limit, offset });
-    const rows: ProductDoc[] = res.results ?? res ?? [];
-    for (const r of rows) if (r.pro_url) out.push(r.pro_url);
-    if (rows.length < limit) break;
+    const { results, total } = await index.getDocuments({ fields: fields as any, limit, offset });
+    out.push(...results);
+    if (out.length >= total) {
+      // A repeated product means the index was replaced halfway through, so others are missing.
+      if (new Set(out.map((r) => r.pro_id)).size < out.length) throw new Error('Search index changed while being read');
+      return out;
+    }
+    if (results.length < limit) break;
   }
-  return out;
+  throw new Error(`Search index returned only ${out.length} products`);
+}
+
+/** All products (feed fields) from the Meili index — powers the Google Shopping feed. */
+export async function getAllProductsForFeed(): Promise<FeedProduct[]> {
+  const rows = await allDocuments([
+    'pro_id', 'pro_name', 'pro_url', 'pro_image', 'pro_short_description', 'pro_description',
+    'pro_actual_price', 'pro_discounted_price', 'campaign_price', 'in_stock', 'brand_name', 'cat_name',
+  ]);
+  return rows.filter((r) => r.pro_url && r.pro_name);
+}
+
+/** All product slugs from the Meili index — feeds the XML sitemap. */
+export async function getAllProductSlugs(): Promise<string[]> {
+  return (await allDocuments(['pro_id', 'pro_url'])).map((r) => r.pro_url).filter(Boolean);
 }

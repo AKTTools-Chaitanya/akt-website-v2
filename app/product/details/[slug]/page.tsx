@@ -1,9 +1,10 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { getProductBySlug } from '@/lib/api';
+import { findProduct } from '@/lib/product-lookup';
 import { getBrands, getCategoriesMeta } from '@/lib/catalog';
 import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-detail';
+import { withDealPrices } from '@/lib/deal-prices';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl, bench } from '@/lib/config';
 import { uiCards } from '@/lib/theme';
@@ -42,7 +43,7 @@ async function resolveCategory(catId: unknown): Promise<{ name: string; href: st
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const data = await getProductBySlug(params.slug);
+  const data = await findProduct(params.slug);
   if (!data) return { title: 'Product not found', robots: { index: false, follow: false } };
   const p = data.product;
   const view = toProductDetailView(data);
@@ -61,16 +62,17 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 export default async function ProductPage({ params }: Params) {
-  const data = await getProductBySlug(params.slug);
+  const data = await findProduct(params.slug);
   if (!data) notFound();
 
   const p = data.product;
   const view = toProductDetailView(data);
   const pv = priceView(p);
   const available = inStock(p);
-  const [brand, category] = await Promise.all([
+  const [brand, category, related] = await Promise.all([
     resolveBrand(view.brandId),
     resolveCategory((p as { cat_id?: unknown }).cat_id),
+    withDealPrices((data.related_products ?? []).slice(0, 5)),
   ]);
 
   const visibleBrand = brand && showBrand(brand.name) ? brand : null; // display only; analytics + schema keep `brand`
@@ -230,7 +232,7 @@ export default async function ProductPage({ params }: Params) {
           {/* Verified-only reassurance — delivery time is FAQ-stated; no invented shipping cost or return window */}
           <ul className="mt-6 grid gap-3 rounded-xl border border-surface-border bg-surface p-4 text-[13px] text-ink-soft sm:grid-cols-3">
             <li className="flex items-center gap-2">
-              <TruckIcon /> Usually ships in 5–7 working days
+              <TruckIcon /> Ships the same day or next working day
             </li>
             <li className="flex items-center gap-2">
               <ShieldIcon /> Secure payments
@@ -252,11 +254,11 @@ export default async function ProductPage({ params }: Params) {
       />
 
       {/* Related — shared ProductCard */}
-      {data.related_products?.length > 0 && (
+      {related.length > 0 && (
         <section className="mt-14">
           <h2 className="text-xl font-semibold tracking-tight">Related products</h2>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {data.related_products.slice(0, 5).map((rp) => (
+            {related.map((rp) => (
               <ProductCard key={String(rp.pro_id)} p={rp} />
             ))}
           </div>

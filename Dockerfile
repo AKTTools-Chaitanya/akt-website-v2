@@ -9,7 +9,7 @@ COPY . .
 
 # NEXT_PUBLIC_* are inlined into the client bundle at BUILD time, so they must be present
 # here (passed via --build-arg from the workflow / docker compose build args). The private
-# server env (API_BASE_URL, MEILI_*, AUTH_COOKIE_SECRET) is read at RUNTIME, not baked in.
+# server env (MEILI_*, AUTH_COOKIE_SECRET) is read at RUNTIME, not baked in.
 ARG NEXT_PUBLIC_SITE_URL
 # Analytics tag IDs (old-site parity: GA4 + Meta Pixel, every visitor, no consent gate). Set ONLY on the
 # public apex build; left empty on staging (V2) and V3 so test traffic never reaches the live accounts.
@@ -22,14 +22,21 @@ ARG NEXT_PUBLIC_CASHFREE_MODE=sandbox
 # Look switches (lib/theme.ts), off by default: the card design, and the winter snow on top of it.
 ARG NEXT_PUBLIC_UI_CARDS=false
 ARG NEXT_PUBLIC_UI_SNOW=false
+# The shop whose data fills the pages made at build time (home, categories, brands). Visitors see that copy
+# until its first refresh, so a public build must name the live shop. The running container has its own value.
+ARG API_BASE_URL=https://mrtechnobaba.co.in
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
     NEXT_PUBLIC_GA4_ID=$NEXT_PUBLIC_GA4_ID \
     NEXT_PUBLIC_META_PIXEL_ID=$NEXT_PUBLIC_META_PIXEL_ID \
     NEXT_PUBLIC_INDEXABLE=$NEXT_PUBLIC_INDEXABLE \
     NEXT_PUBLIC_CASHFREE_MODE=$NEXT_PUBLIC_CASHFREE_MODE \
     NEXT_PUBLIC_UI_CARDS=$NEXT_PUBLIC_UI_CARDS \
-    NEXT_PUBLIC_UI_SNOW=$NEXT_PUBLIC_UI_SNOW
+    NEXT_PUBLIC_UI_SNOW=$NEXT_PUBLIC_UI_SNOW \
+    API_BASE_URL=$API_BASE_URL
 
+RUN if [ "$NEXT_PUBLIC_INDEXABLE" = "true" ] && [ "$API_BASE_URL" != "https://akinfotools.com" ]; then \
+      echo "A public build needs --build-arg API_BASE_URL=https://akinfotools.com" >&2; exit 1; \
+    fi
 RUN npm run build
 
 # ── Runtime stage ─────────────────────────────────────────────────────────────
