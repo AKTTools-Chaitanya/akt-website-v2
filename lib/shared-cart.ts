@@ -59,6 +59,13 @@ async function call(
   token?: string,
 ): Promise<{ status: boolean; data: Record<string, unknown>; message: string }> {
   let json: { status?: boolean; data?: unknown; message?: unknown };
+  // Upstream (BFF → react-api) timeout. The legacy PHP api shares one FPM pool with the live site and
+  // can stall under load; without a cap that stalled socket would hold the BFF request open and, in
+  // turn, the browser's cart request — the stall that wedges the serial queue. Abort at 12s (under the
+  // browser's 15s cart timeout) so the BFF returns a clean "cart unavailable" 502 first, rather than
+  // the browser having to give up on a silent BFF. Caught below exactly like any transport failure.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
   try {
     const res = await fetch(`${config.apiBase}/${path}`, {
       method: 'POST',
@@ -71,11 +78,14 @@ async function call(
       },
       body: form(params),
       cache: 'no-store',
+      signal: controller.signal,
     });
     json = await res.json();
   } catch (err) {
     console.error(`[shared-cart] ${path} → fetch failed:`, err instanceof Error ? err.message : err);
     throw new CartUnavailableError();
+  } finally {
+    clearTimeout(timer);
   }
   const message = typeof json?.message === 'string' ? json.message : '';
   const data = (json?.data && typeof json.data === 'object' ? json.data : {}) as Record<string, unknown>;
