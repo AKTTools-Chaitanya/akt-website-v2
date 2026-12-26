@@ -7,7 +7,7 @@ import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-de
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl, bench } from '@/lib/config';
 import { uiCards } from '@/lib/theme';
-import { buildMetadata, productSchema, breadcrumbSchema } from '@/lib/seo';
+import { buildMetadata, productSchema, productTitle, breadcrumbSchema } from '@/lib/seo';
 import { seoOverride } from '@/lib/seo-overrides';
 import { JsonLd } from '@/components/JsonLd';
 import { ViewItemTracker } from '@/components/ViewItemTracker';
@@ -51,7 +51,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const discontinued = Number((p as { status?: unknown }).status) !== 1;
   const override = seoOverride(productUrl(p.pro_url)); // Phase-5 hand-written title/description for priority PDPs
   return buildMetadata({
-    title: override?.title || (brand && showBrand(brand.name) ? `${p.pro_name} — ${brand.name}` : p.pro_name),
+    title: override?.title || productTitle(p.pro_name, brand?.name),
     description: override?.description || desc,
     path: productUrl(p.pro_url),
     images: view.gallery.slice(0, 4),
@@ -86,6 +86,7 @@ export default async function ProductPage({ params }: Params) {
       specs: view.specs,
       description: view.description || toPlainText(p.pro_description) || undefined,
       priceUnavailable: view.priceUnavailable,
+      images: view.gallery,
     }),
     breadcrumbSchema(crumbs),
   ];
@@ -235,7 +236,7 @@ export default async function ProductPage({ params }: Params) {
               <ShieldIcon /> Secure payments
             </li>
             <li className="flex items-center gap-2">
-              <ReturnIcon /> <Link href="https://akinfotools.com/refund-policy" className="hover:text-brand">Returns per our policy</Link>
+              <ReturnIcon /> <Link href="/return-policy" className="hover:text-brand">Returns per our policy</Link>
             </li>
           </ul>
         </div>

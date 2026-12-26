@@ -29,6 +29,9 @@ export const legal = {
   },
 };
 
+/** Confirmed by the owner on 26 Dec 2026: 7 days, customer pays. Shown on /return-policy and sent to Google. */
+export const returnPolicy = { days: 7 };
+
 /** The six info/policy routes, for cross-linking and the footer. */
 export const POLICY_LINKS: { href: string; label: string }[] = [
   { href: '/about-us', label: 'About us' },

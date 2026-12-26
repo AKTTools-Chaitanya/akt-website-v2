@@ -88,6 +88,9 @@ export const config = {
 /** Organization/brand identity — powers Organization + LocalBusiness schema, OG, footer. */
 export const org = {
   name: 'AKTTOOLS',
+  /** The name customers search for ("ak info tools" / "akinfotools") — page titles and Google's site name. */
+  searchName: 'Akinfo Tools',
+  alternateNames: ['AKTTOOLS', 'AK Info Tools', 'AKT Tools', 'akinfotools'],
   legalName: 'Akinfo Tools Private Limited',
   logo: '/akt-logo.png',
   phone: '+91-96400-57000', // AKT to confirm the canonical support number
