@@ -16,13 +16,16 @@ export const dynamic = 'force-dynamic';
 
 // The feed is about 9 MB and takes a second to build, so each server keeps its last good one for an hour.
 const KEEP_MS = 60 * 60 * 1000;
+// In an outage the last good one is sent for up to a day. After that its prices and stock are too old to trust.
+const OUTAGE_MS = 24 * 60 * 60 * 1000;
 let saved: { xml: string; at: number } | null = null;
+let building: Promise<string> | null = null;
 
-const respond = (xml: string) =>
+const respond = (xml: string, maxAge = 3600) =>
   new Response(xml, {
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=3600, s-maxage=3600',
+      'Cache-Control': `public, max-age=${maxAge}, s-maxage=${maxAge}`,
     },
   });
 
@@ -42,10 +45,21 @@ function stripHtml(s: unknown): string {
 
 export async function GET() {
   if (saved && Date.now() - saved.at < KEEP_MS) return respond(saved.xml);
-  const products = await getAllProductsForFeed().catch(() => []);
-  // An empty feed tells Google every product is gone. Send the last good one, or a 503 so it comes back.
-  if (!products.length && saved) return respond(saved.xml);
-  if (!products.length) return new Response('Temporarily unavailable\n', { status: 503, headers: { 'Retry-After': '600' } });
+  try {
+    // Requests that arrive together share one build.
+    building ??= buildFeed().finally(() => { building = null; });
+    return respond(await building);
+  } catch (err) {
+    console.error('[feed] build failed:', err instanceof Error ? err.message : err);
+    if (saved && Date.now() - saved.at < OUTAGE_MS) return respond(saved.xml, 300);
+    return new Response('Temporarily unavailable\n', { status: 503, headers: { 'Retry-After': '600' } });
+  }
+}
+
+async function buildFeed(): Promise<string> {
+  const products = await getAllProductsForFeed();
+  // An empty feed tells Google every product is gone.
+  if (!products.length) throw new Error('no products');
 
   const items = products
     .map((p) => {
@@ -88,5 +102,5 @@ ${items}
 </rss>`;
 
   saved = { xml, at: Date.now() };
-  return respond(xml);
+  return xml;
 }

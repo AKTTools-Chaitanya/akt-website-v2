@@ -49,8 +49,25 @@ describe('/feed.xml', () => {
     const during = await GET();
     expect(during.status).toBe(200);
     expect(await during.text()).toBe(first);
+    expect(during.headers.get('cache-control')).toContain('max-age=300,');
 
     vi.mocked(getAllProductsForFeed).mockResolvedValueOnce([{ ...P15, pro_name: 'New name' }]);
     expect(await (await GET()).text()).toContain('New name');
+  });
+
+  it('stops sending the last good feed once it is a day old', async () => {
+    vi.useFakeTimers();
+    vi.mocked(getAllProductsForFeed).mockResolvedValueOnce([P15]);
+    await GET();
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+    vi.mocked(getAllProductsForFeed).mockRejectedValueOnce(new Error('down'));
+    expect((await GET()).status).toBe(503);
+  });
+
+  it('builds once for requests that arrive together', async () => {
+    vi.mocked(getAllProductsForFeed).mockResolvedValue([P15]);
+    const all = await Promise.all([GET(), GET(), GET()]);
+    expect(all.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(getAllProductsForFeed).toHaveBeenCalledTimes(1);
   });
 });

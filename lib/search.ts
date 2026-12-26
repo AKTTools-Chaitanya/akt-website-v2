@@ -15,7 +15,7 @@ export function meiliClient(admin = false): MeiliSearch {
     ? process.env.MEILI_ADMIN_KEY
     : process.env.MEILI_SEARCH_KEY ?? process.env.MEILI_ADMIN_KEY;
   // Without no-store, Next keeps the answers and the sitemap and feed are rebuilt from old data.
-  return new MeiliSearch({ host: HOST, apiKey, requestConfig: { cache: 'no-store' } });
+  return new MeiliSearch({ host: HOST, apiKey, requestConfig: { cache: 'no-store' }, timeout: 10_000 });
 }
 
 /**
@@ -105,34 +105,30 @@ export interface FeedProduct {
   cat_name?: string;
 }
 
-/** All products (feed fields) from the Meili index — powers the Google Shopping feed. */
-export async function getAllProductsForFeed(): Promise<FeedProduct[]> {
+/** Every document in the index, or an error: a short list would tell Google the missing products are gone. */
+async function allDocuments(fields: string[]): Promise<any[]> {
   const index = meiliClient().index<ProductDoc>(PRODUCTS_INDEX);
-  const fields = [
-    'pro_id', 'pro_name', 'pro_url', 'pro_image', 'pro_short_description', 'pro_description',
-    'pro_actual_price', 'pro_discounted_price', 'campaign_price', 'in_stock', 'brand_name', 'cat_name',
-  ];
-  const out: FeedProduct[] = [];
+  const out: any[] = [];
   const limit = 1000;
   for (let offset = 0; offset < 50000; offset += limit) {
-    const res: any = await index.getDocuments({ fields, limit, offset });
-    const rows: any[] = res.results ?? res ?? [];
-    for (const r of rows) if (r.pro_url && r.pro_name) out.push(r as FeedProduct);
-    if (rows.length < limit) break;
+    const { results, total } = await index.getDocuments({ fields: fields as any, limit, offset });
+    out.push(...results);
+    if (out.length >= total) return out;
+    if (results.length < limit) break;
   }
-  return out;
+  throw new Error(`Search index returned only ${out.length} products`);
 }
 
-/** All product slugs from the Meili index — feeds the XML sitemap. Paged for large catalogs. */
+/** All products (feed fields) from the Meili index — powers the Google Shopping feed. */
+export async function getAllProductsForFeed(): Promise<FeedProduct[]> {
+  const rows = await allDocuments([
+    'pro_id', 'pro_name', 'pro_url', 'pro_image', 'pro_short_description', 'pro_description',
+    'pro_actual_price', 'pro_discounted_price', 'campaign_price', 'in_stock', 'brand_name', 'cat_name',
+  ]);
+  return rows.filter((r) => r.pro_url && r.pro_name);
+}
+
+/** All product slugs from the Meili index — feeds the XML sitemap. */
 export async function getAllProductSlugs(): Promise<string[]> {
-  const index = meiliClient().index<ProductDoc>(PRODUCTS_INDEX);
-  const out: string[] = [];
-  const limit = 1000;
-  for (let offset = 0; offset < 50000; offset += limit) {
-    const res: any = await index.getDocuments({ fields: ['pro_url'], limit, offset });
-    const rows: ProductDoc[] = res.results ?? res ?? [];
-    for (const r of rows) if (r.pro_url) out.push(r.pro_url);
-    if (rows.length < limit) break;
-  }
-  return out;
+  return (await allDocuments(['pro_url'])).map((r) => r.pro_url).filter(Boolean);
 }
