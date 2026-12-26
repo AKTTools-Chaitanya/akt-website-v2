@@ -1,8 +1,35 @@
 // The STAGING api (mrtechnobaba.co.in) uses a SELF-SIGNED TLS cert, which Node's fetch rejects.
-// Allow it ONLY when explicitly enabled (staging/dev). MUST be unset/false in production —
-// akinfotools.com has a valid cert, so prod never needs (or should have) this.
-if (process.env.API_ALLOW_SELF_SIGNED === 'true') {
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+// Allow it ONLY when explicitly enabled AND in a non-production build (staging/dev). MUST be
+// unset/false in production — akinfotools.com has a valid cert, so prod never needs this.
+//
+// P7-1 (defense-in-depth): the `NODE_ENV === 'production'` guard is a HARD refusal, not just a
+// convention. Even if `API_ALLOW_SELF_SIGNED=true` is mistakenly carried into a production deploy,
+// TLS verification is NEVER disabled — a misconfig can't silently drop certificate validation for
+// EVERY outbound fetch (the flag sets the process-wide `NODE_TLS_REJECT_UNAUTHORIZED`). The misuse
+// is logged loudly (no secret is involved) so ops catches it.
+/**
+ * Decide whether the self-signed-TLS escape hatch may apply, from the environment. Pure + exported
+ * so the policy is unit-testable without import-time side effects. `misconfiguredInProd` is true
+ * only when the flag was requested but refused because the build is production.
+ */
+export function selfSignedTlsDecision(
+  env: { API_ALLOW_SELF_SIGNED?: string; NODE_ENV?: string },
+): { allow: boolean; misconfiguredInProd: boolean } {
+  const requested = env.API_ALLOW_SELF_SIGNED === 'true';
+  if (!requested) return { allow: false, misconfiguredInProd: false };
+  if (env.NODE_ENV === 'production') return { allow: false, misconfiguredInProd: true };
+  return { allow: true, misconfiguredInProd: false };
+}
+
+{
+  const tls = selfSignedTlsDecision(process.env);
+  if (tls.allow) {
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+  } else if (tls.misconfiguredInProd) {
+    console.error(
+      '[config] API_ALLOW_SELF_SIGNED is set in a PRODUCTION build — IGNORED; TLS verification stays ON.',
+    );
+  }
 }
 
 /** Central config. All backend calls go to the EXISTING react-api — nothing is reimplemented. */
