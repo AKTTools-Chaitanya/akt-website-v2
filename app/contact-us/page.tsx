@@ -57,9 +57,20 @@ export default function ContactPage() {
       </section>
 
       <section>
+        <H2>Complaints and Grievance Officer</H2>
+        <P>If your problem has not been solved, write to our Grievance Officer with your order number.</P>
+        <div className="mt-2">
+          <p>Grievance Officer: {legal.grievanceOfficer}</p>
+          <p>Email: <a href={`mailto:${legal.grievanceEmail}`} className="text-ink underline hover:text-brand">{legal.grievanceEmail}</a></p>
+          <p>Phone: <a href={`tel:${legal.phone.replace(/\s/g, '')}`} className="text-ink underline hover:text-brand">{legal.phone}</a></p>
+        </div>
+        <P>We acknowledge complaints within 48 hours and aim to resolve them within 30 days.</P>
+      </section>
+
+      <section>
         <P>
-          For questions about your personal data, our Grievance Officer&rsquo;s details are on the{' '}
-          <Link href="/privacy-policy" className="text-ink underline hover:text-brand">Privacy Policy</Link> page. To cancel an
+          How we use your personal data is explained in our{' '}
+          <Link href="/privacy-policy" className="text-ink underline hover:text-brand">Privacy Policy</Link>. To cancel an
           order or request a refund, see <Link href="/return-policy" className="text-ink underline hover:text-brand">Returns &amp; Refunds</Link>.
         </P>
       </section>
