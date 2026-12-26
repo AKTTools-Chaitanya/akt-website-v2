@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { POLICY_LINKS, legal } from '../legal';
 import { buildMetadata } from '../seo';
+import { org } from '../config';
 
 describe('Phase 3 info/policy pages', () => {
   it('exposes the six expected routes', () => {
@@ -25,7 +26,8 @@ describe('Phase 3 info/policy pages', () => {
   it('business facts are present and not placeholders', () => {
     expect(legal.legalName).toBe('Akinfo Tools Private Limited');
     expect(legal.phone).toMatch(/\d/);
-    expect(legal.supportEmail).toContain('@');
+    // one address everywhere: the inbox the owner's team reads
+    for (const e of [legal.supportEmail, legal.grievanceEmail, org.email]) expect(e).toBe('akinfotool@gmail.com');
     expect(legal.registeredOffice.lines.join(' ')).toMatch(/110060/); // registered office
     expect(legal.store.lines.join(' ')).toMatch(/110005/); // store/office
   });

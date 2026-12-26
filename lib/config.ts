@@ -91,7 +91,7 @@ export const org = {
   legalName: 'Akinfo Tools Private Limited',
   logo: '/akt-logo.png',
   phone: '+91-96400-57000', // AKT to confirm the canonical support number
-  email: 'support@akinfotools.com', // AKT to confirm
+  email: 'akinfotool@gmail.com', // owner, 26 Dec 2026. support@akinfotools.com cannot receive mail: the domain has no MX record
   address: { locality: 'Delhi', region: 'DL', country: 'IN' },
   // AKT to confirm exact social profile URLs (drives schema `sameAs` + brand entity signals):
   sameAs: [
