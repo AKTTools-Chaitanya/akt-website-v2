@@ -31,6 +31,8 @@ const nextConfig = {
       { source: '/wishlist', destination: '/account/wishlist', permanent: true },
       { source: '/signin', destination: '/account', permanent: true },
       { source: '/bumper-deals', destination: '/collections/deals', permanent: true },
+      // AI guides from the previous site (June 2026), replaced by the live /llms.txt.
+      ...['ai', 'llms-full', 'llms-products', 'llms-categories', 'llms-brands'].map((f) => ({ source: `/${f}.txt`, destination: '/llms.txt', permanent: true })),
       // Category pages renamed or removed before V2 that customers still open (24-26 Dec 2026 logs).
       { source: '/product-category/akt-spare-parts', destination: '/product-category/mobile-spare-parts', permanent: true },
       { source: '/product-category/akt-spare-parts/lcd-main', destination: '/product-category/mobile-spare-parts', permanent: true },

@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { getProductBySlug } from '@/lib/api';
+import { findProduct } from '@/lib/product-lookup';
 import { getBrands, getCategoriesMeta } from '@/lib/catalog';
 import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-detail';
 import { withDealPrices } from '@/lib/deal-prices';
@@ -43,7 +43,7 @@ async function resolveCategory(catId: unknown): Promise<{ name: string; href: st
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const data = await getProductBySlug(params.slug);
+  const data = await findProduct(params.slug);
   if (!data) return { title: 'Product not found', robots: { index: false, follow: false } };
   const p = data.product;
   const view = toProductDetailView(data);
@@ -62,7 +62,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 export default async function ProductPage({ params }: Params) {
-  const data = await getProductBySlug(params.slug);
+  const data = await findProduct(params.slug);
   if (!data) notFound();
 
   const p = data.product;

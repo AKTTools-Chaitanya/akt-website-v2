@@ -1,17 +1,26 @@
 import { getProductsByIds } from './api';
 import type { Product } from './types';
 
+const LOOKUP_LIMIT_MS = 1500;
+
 /**
- * Add the running Bumper Deal price to products from a source that leaves it out (the shared search index,
- * related products). One cached catalogue lookup for the products `needsLookup` picks; a failed lookup keeps
- * the products as they came, so a listing never breaks over a deal price.
+ * Give products the catalogue's current prices, including a running Bumper Deal, when their source leaves the
+ * deal out (the shared search index, related products). One cached lookup, about 30 ms from the server.
+ * If it fails or is slow, the products keep the price they came with, so a listing never waits on a deal price.
  */
-export async function withDealPrices(products: Product[], needsLookup: (p: Product) => boolean = () => true): Promise<Product[]> {
-  const ids = products.filter(needsLookup).map((p) => Number(p.pro_id));
-  if (!ids.length) return products;
-  const rows = await getProductsByIds(ids).catch(() => []);
-  const deals = new Map(rows.filter((r) => Number(r.campaign_price) > 0).map((r) => [Number(r.pro_id), r.campaign_price]));
-  return deals.size
-    ? products.map((p) => (deals.has(Number(p.pro_id)) ? { ...p, campaign_price: deals.get(Number(p.pro_id)) } : p))
-    : products;
+export async function withDealPrices(products: Product[]): Promise<Product[]> {
+  if (!products.length) return products;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const rows = await Promise.race([
+    getProductsByIds(products.map((p) => Number(p.pro_id))).catch(() => []),
+    new Promise<Product[]>((resolve) => { timer = setTimeout(() => resolve([]), LOOKUP_LIMIT_MS); }),
+  ]);
+  clearTimeout(timer);
+  const byId = new Map(rows.filter((r) => Number(r.pro_actual_price) > 0 || Number(r.pro_discounted_price) > 0).map((r) => [Number(r.pro_id), r]));
+  return products.map((p) => {
+    const now = byId.get(Number(p.pro_id));
+    if (!now) return p;
+    const { pro_actual_price, pro_discounted_price, campaign_price } = now;
+    return { ...p, pro_actual_price, pro_discounted_price, campaign_price };
+  });
 }
