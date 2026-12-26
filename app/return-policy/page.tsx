@@ -54,10 +54,11 @@ export default function ReturnPolicyPage() {
 
       <section>
         <H2>Refunds</H2>
+        <P>For a returned item, we first receive it at our warehouse and check it. Your refund is then made within <strong>{returnPolicy.refundDays}</strong>, whether it goes to your wallet or your bank. Small refunds, such as shipping charges, can be made the same day.</P>
         <P>There are two ways to receive a refund:</P>
         <UL>
-          <li><strong>Refund to wallet:</strong> you receive the full refund amount in your wallet with no deduction, usable for future shopping. Processing time: within 24 hours.</li>
-          <li><strong>Refund to source (bank account):</strong> the amount is returned to your original payment source, subject to a deduction of 3% of the transaction value. Processing time: 5&ndash;10 working days.</li>
+          <li><strong>Refund to wallet:</strong> you receive the full refund amount in your wallet with no deduction, usable for future shopping.</li>
+          <li><strong>Refund to source (bank account):</strong> the amount is returned to your original payment source, subject to a deduction of 3% of the transaction value.</li>
         </UL>
         <P>After an order is successfully cancelled, refunds are made within 7 working days from the date of cancellation. If you paid by card, the refund is issued to the original card; payment-gateway payments are refunded to the same account.</P>
       </section>

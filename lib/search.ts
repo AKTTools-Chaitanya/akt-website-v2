@@ -14,7 +14,8 @@ export function meiliClient(admin = false): MeiliSearch {
   const apiKey = admin
     ? process.env.MEILI_ADMIN_KEY
     : process.env.MEILI_SEARCH_KEY ?? process.env.MEILI_ADMIN_KEY;
-  return new MeiliSearch({ host: HOST, apiKey });
+  // Without no-store, Next keeps the answers and the sitemap and feed are rebuilt from old data.
+  return new MeiliSearch({ host: HOST, apiKey, requestConfig: { cache: 'no-store' } });
 }
 
 /**

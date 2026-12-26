@@ -30,8 +30,9 @@ export const legal = {
 };
 
 /** Confirmed by the owner and warehouse on 26 Dec 2026: problems only, reported within 24 hours of delivery, sent back within
- *  3 days of reporting, customer pays transport, no change-of-mind returns. Shown on /return-policy. */
-export const returnPolicy = { reportHours: 24, sendBackDays: 3 };
+ *  3 days of reporting, customer pays transport, no change-of-mind returns. Refunds take the same time to the wallet and to the bank, counted
+ *  from the item reaching the warehouse and being checked. Shown on /return-policy and /faq. */
+export const returnPolicy = { reportHours: 24, sendBackDays: 3, refundDays: '5 to 10 working days' };
 
 /** The info/policy routes, for cross-linking and the footer. */
 export const POLICY_LINKS: { href: string; label: string }[] = [

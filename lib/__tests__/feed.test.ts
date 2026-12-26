@@ -1,9 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../search', () => ({ getAllProductsForFeed: vi.fn() }));
+const { feedMock } = vi.hoisted(() => ({ feedMock: vi.fn() }));
+vi.mock('../search', () => ({ getAllProductsForFeed: feedMock }));
 
-import { GET } from '../../app/feed.xml/route';
 import { getAllProductsForFeed } from '../search';
+
+// The route keeps its last good feed in memory, so every test starts with a fresh copy of it.
+let GET: () => Promise<Response>;
+beforeEach(async () => {
+  vi.resetModules();
+  vi.mocked(getAllProductsForFeed).mockReset();
+  ({ GET } = await import('../../app/feed.xml/route'));
+});
+afterEach(() => vi.useRealTimers());
 
 const P15 = {
   pro_id: 9642, pro_name: 'JCID P15', pro_url: 'jcid-p15', pro_image: 'https://akinfotools.com/a.jpg',
@@ -26,5 +35,22 @@ describe('/feed.xml', () => {
     const res = await GET();
     expect(res.status).toBe(503);
     expect(res.headers.get('cache-control')).toBeNull();
+  });
+
+  it('builds once an hour, and keeps the last good feed through an outage', async () => {
+    vi.useFakeTimers();
+    vi.mocked(getAllProductsForFeed).mockResolvedValueOnce([P15]);
+    const first = await (await GET()).text();
+    expect(await (await GET()).text()).toBe(first);
+    expect(getAllProductsForFeed).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(60 * 60 * 1000);
+    vi.mocked(getAllProductsForFeed).mockRejectedValueOnce(new Error('down'));
+    const during = await GET();
+    expect(during.status).toBe(200);
+    expect(await during.text()).toBe(first);
+
+    vi.mocked(getAllProductsForFeed).mockResolvedValueOnce([{ ...P15, pro_name: 'New name' }]);
+    expect(await (await GET()).text()).toContain('New name');
   });
 });

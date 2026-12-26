@@ -20,13 +20,14 @@ export default function FaqPage() {
           <H2>{f.question}</H2>
           <P>
             {f.answer}
-            {f.link && (
-              <>
-                {' '}
-                <Link href={f.link.href} className="text-ink underline hover:text-brand">{f.link.label}</Link>
-              </>
-            )}
           </P>
+          {f.links && (
+            <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1.5">
+              {f.links.map((l) => (
+                <Link key={l.href} href={l.href} className="text-ink underline hover:text-brand">{l.label}</Link>
+              ))}
+            </p>
+          )}
         </section>
       ))}
     </LegalLayout>

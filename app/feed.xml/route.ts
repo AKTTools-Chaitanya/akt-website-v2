@@ -14,6 +14,18 @@ import { firstImage, priceView } from '@/lib/price';
 // outage would replace a good copy.
 export const dynamic = 'force-dynamic';
 
+// The feed is about 9 MB and takes a second to build, so each server keeps its last good one for an hour.
+const KEEP_MS = 60 * 60 * 1000;
+let saved: { xml: string; at: number } | null = null;
+
+const respond = (xml: string) =>
+  new Response(xml, {
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600, s-maxage=3600',
+    },
+  });
+
 function cdata(s: unknown): string {
   return `<![CDATA[${String(s ?? '').replace(/]]>/g, ']]]]><![CDATA[>')}]]>`;
 }
@@ -29,8 +41,10 @@ function stripHtml(s: unknown): string {
 }
 
 export async function GET() {
+  if (saved && Date.now() - saved.at < KEEP_MS) return respond(saved.xml);
   const products = await getAllProductsForFeed().catch(() => []);
-  // An empty feed tells Google every product is gone. A 503 tells it to come back.
+  // An empty feed tells Google every product is gone. Send the last good one, or a 503 so it comes back.
+  if (!products.length && saved) return respond(saved.xml);
   if (!products.length) return new Response('Temporarily unavailable\n', { status: 503, headers: { 'Retry-After': '600' } });
 
   const items = products
@@ -73,10 +87,6 @@ ${items}
 </channel>
 </rss>`;
 
-  return new Response(xml, {
-    headers: {
-      'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=3600, s-maxage=3600',
-    },
-  });
+  saved = { xml, at: Date.now() };
+  return respond(xml);
 }
