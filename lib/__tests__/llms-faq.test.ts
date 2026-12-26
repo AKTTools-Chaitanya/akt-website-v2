@@ -20,12 +20,14 @@ describe('/llms.txt', () => {
     for (const f of faqs) expect(text).toContain(f.answer);
   });
 
-  it('still answers when the catalogue is down', async () => {
-    vi.mocked(getCategoryNav).mockRejectedValueOnce(new Error('down'));
-    vi.mocked(getBrands).mockRejectedValueOnce(new Error('down'));
-    const text = await (await GET()).text();
-    expect(text).not.toContain('## Categories');
-    expect(text).toContain('## Questions and answers');
+  // lib/catalog answers an outage with empty lists, not an error.
+  it.each([
+    ['categories', () => vi.mocked(getCategoryNav).mockResolvedValueOnce([])],
+    ['brands', () => vi.mocked(getBrands).mockResolvedValueOnce([])],
+    ['anything', () => vi.mocked(getBrands).mockRejectedValueOnce(new Error('down'))],
+  ])('answers 503 when the backend gives no %s', async (_name, breakIt) => {
+    breakIt();
+    expect((await GET()).status).toBe(503);
   });
 });
 
