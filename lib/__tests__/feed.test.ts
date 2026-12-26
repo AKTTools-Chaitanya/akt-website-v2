@@ -16,7 +16,7 @@ afterEach(() => vi.useRealTimers());
 
 const P15 = {
   pro_id: 9642, pro_name: 'JCID P15', pro_url: 'jcid-p15', pro_image: 'https://akinfotools.com/a.jpg',
-  pro_actual_price: '45000', pro_discounted_price: 45000, campaign_price: 17998.2, in_stock: true,
+  pro_actual_price: '45000', pro_discounted_price: 45000, campaign_price: 17998.2, qty: 3, min_order: 1,
 };
 
 describe('/feed.xml', () => {
@@ -25,6 +25,12 @@ describe('/feed.xml', () => {
     const xml = await (await GET()).text();
     expect(xml).toContain('<g:price>45000.00 INR</g:price>');
     expect(xml).toContain('<g:sale_price>17998.20 INR</g:sale_price>');
+  });
+
+  it('says out of stock when less is left than the minimum order', async () => {
+    vi.mocked(getAllProductsForFeed).mockResolvedValueOnce([P15, { ...P15, pro_id: 2505, qty: 1, min_order: 2 }]);
+    const xml = await (await GET()).text();
+    expect(xml.match(/<g:availability>\w+/g)).toEqual(['<g:availability>in_stock', '<g:availability>out_of_stock']);
   });
 
   it.each([

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatINR, priceView } from '../price';
+import { formatINR, priceView, inStock } from '../price';
 import type { Product } from '../types';
 
 /**
@@ -80,5 +80,14 @@ describe('priceView — storefront sale-price rule', () => {
   });
   it.each([undefined, null, 0, '', 'abc'])('ignores an empty deal price (%s)', (campaign_price) => {
     expect(priceView(p({ pro_actual_price: '45000', pro_discounted_price: '19998', campaign_price }))).toMatchObject({ price: 19998, onSale: true });
+  });
+});
+
+describe('inStock', () => {
+  it.each([
+    [0, 1, false], [1, 1, true], [1, 2, false], [2, 2, true], [29, 30, false], [30, 30, true],
+    ['1', '2', false], ['2', '2', true], [5, undefined, true], [5, 0, true], [5, null, true], [-3, 1, false], [undefined, 1, false],
+  ])('quantity %s with minimum order %s → %s', (qty, min_order, expected) => {
+    expect(inStock({ qty, min_order })).toBe(expected);
   });
 });

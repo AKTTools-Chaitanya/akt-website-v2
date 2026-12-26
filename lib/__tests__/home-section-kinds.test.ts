@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classify, toProduct } from '../home';
+import { inStock } from '../price';
 
 /**
  * Homepage section-KIND coverage guard (G3 P1). Pins the shared `api-app-home` contract against the
@@ -83,5 +84,15 @@ describe('toProduct — the real rail item shape maps to a renderable product (n
     const p = toProduct({ id: 5, name: 'X', slug: 'x', thumb: 't.jpg', price: 500 } as Parameters<typeof toProduct>[0]);
     expect(p.pro_actual_price).toBe(500);
     expect(p.pro_discounted_price).toBe(500);
+  });
+});
+
+describe('toProduct — stock', () => {
+  const item = { id: 5, name: 'X', slug: 'x', thumb: 't.jpg', price: 500, min_order: 30 };
+  it('keeps a pack product in stock when the rail leaves the quantity out', () => {
+    expect(inStock(toProduct(item as Parameters<typeof toProduct>[0]))).toBe(true);
+  });
+  it('shows it as out of stock when the rail says less is left than one pack', () => {
+    expect(inStock(toProduct({ ...item, qty: 29 } as Parameters<typeof toProduct>[0]))).toBe(false);
   });
 });

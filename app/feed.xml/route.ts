@@ -1,6 +1,6 @@
 import { getAllProductsForFeed } from '@/lib/search';
 import { config, org, productUrl } from '@/lib/config';
-import { firstImage, priceView } from '@/lib/price';
+import { firstImage, inStock, priceView } from '@/lib/price';
 
 /**
  * Google Merchant Center product feed (RSS 2.0 + g: namespace), served at /feed.xml.
@@ -76,7 +76,7 @@ async function buildFeed(): Promise<string> {
         `    <g:description>${cdata(description)}</g:description>`,
         `    <g:link>${xmlEscape(link)}</g:link>`,
         image ? `    <g:image_link>${xmlEscape(image)}</g:image_link>` : '',
-        `    <g:availability>${p.in_stock ? 'in_stock' : 'out_of_stock'}</g:availability>`,
+        `    <g:availability>${inStock(p) ? 'in_stock' : 'out_of_stock'}</g:availability>`,
         `    <g:price>${listPrice.toFixed(2)} INR</g:price>`,
         onSale ? `    <g:sale_price>${price.toFixed(2)} INR</g:sale_price>` : '',
         '    <g:condition>new</g:condition>',
