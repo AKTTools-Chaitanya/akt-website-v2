@@ -33,7 +33,8 @@ type Props = {
   busy?: boolean;
   onApply: (code: string) => void;
   onRemove: () => void;
-  onViewAll: () => void;
+  /** opens the coupon list; omitted for a guest, who must sign in before using a coupon */
+  onViewAll?: () => void;
   onExplore: () => void;
 };
 
@@ -71,10 +72,13 @@ export function RewardsTrack({ basis, mov, offer, applied, furtherRungs, busy = 
   ].sort((a, b) => a.at - b.at);
   const allCleared = markers.every((m) => m.done);
 
-  // "you're here" rides the fill end; dropped when it would sit on top of a marker label. The 21%
-  // gap is the New App's: a 68px label column on a ~326px track needs ~21% between centres before the
-  // text stops overlapping, and an overlapping hint is worse than a missing one (the markers never move).
-  const hereClear = markers.every((m) => Math.abs(pct(m.at, scale) - fill) > 21);
+  // "you're here" rides the fill end; dropped when it would sit on top of a marker label, because an
+  // overlapping hint is worse than a missing one (the footer still shows the cart total). The gap is
+  // measured between where the labels are DRAWN (both are pulled in from the track's ends), and 28%
+  // keeps "you're here" and "minimum order" apart on the narrowest phone (a ~254px track at 320px).
+  const markerLeft = (at: number) => Math.max(10, Math.min(90, pct(at, scale)));
+  const hereLeft = Math.max(6, Math.min(94, fill));
+  const hereClear = markers.every((m) => Math.abs(markerLeft(m.at) - hereLeft) > 28);
 
   return (
     <div className={`rounded-2xl border bg-surface p-4 ${unlocked ? 'border-success/50' : 'border-surface-border'}`} data-testid="cart-rewards-track">
@@ -84,7 +88,7 @@ export function RewardsTrack({ basis, mov, offer, applied, furtherRungs, busy = 
         ) : (
           <span className="text-[11px] font-bold tracking-wide text-ink-muted">YOUR PROGRESS</span>
         )}
-        <button onClick={onViewAll} className="flex items-center gap-1 text-[11px] font-bold text-brand">VIEW ALL <Chevron /></button>
+        {onViewAll && <button onClick={onViewAll} className="flex items-center gap-1 text-[11px] font-bold text-brand">VIEW ALL <Chevron /></button>}
       </div>
 
       {/* The blocker leads; the reward is the second line until the minimum is met. */}
@@ -119,13 +123,13 @@ export function RewardsTrack({ basis, mov, offer, applied, furtherRungs, busy = 
           </div>
           <div className="relative mt-1.5 h-9 text-[11px]">
             {hereClear && (
-              <div className="absolute flex -translate-x-1/2 flex-col items-center" style={{ left: `${Math.max(6, Math.min(94, fill))}%` }} data-testid="cart-rewards-here">
+              <div className="absolute flex -translate-x-1/2 flex-col items-center" style={{ left: `${hereLeft}%` }} data-testid="cart-rewards-here">
                 <span className="font-bold text-ink">{inr(basis)}</span>
                 <span className="text-ink-muted">you’re here</span>
               </div>
             )}
             {markers.map((m) => (
-              <div key={m.at} className="absolute flex w-20 -translate-x-1/2 flex-col items-center text-center" style={{ left: `${Math.max(10, Math.min(90, pct(m.at, scale)))}%` }}>
+              <div key={m.at} className="absolute flex w-20 -translate-x-1/2 flex-col items-center text-center" style={{ left: `${markerLeft(m.at)}%` }}>
                 <span className={`font-bold ${m.reward && m.done ? 'text-success' : 'text-ink'}`}>{m.top}</span>
                 <span className={m.reward ? 'text-success' : 'text-ink-muted'}>{m.bottom}</span>
               </div>
