@@ -26,7 +26,7 @@ import { SnowFall } from '@/components/SnowFall';
 // Lato — the New App's typeface (400 Regular / 700 Bold / 900 Black), matching src/design-system/tokens.
 const sans = Lato({ subsets: ['latin'], weight: ['400', '700', '900'], variable: '--font-sans', display: 'swap' });
 
-const title = 'AKTTOOLS — Mobile, Laptop & Repair Tools';
+const title = 'Akinfo Tools — Mobile & Laptop Repair Tools';
 const description =
   'AKTTOOLS (Akinfo Tools) — genuine tools and spare parts for mobile, laptop and board-level repair. 24+ brands, GST invoice, same-day dispatch across India.';
 
@@ -46,7 +46,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(config.siteUrl),
-  title: { default: title, template: '%s · AKTTOOLS' },
+  title: { default: title, template: `%s · ${org.searchName}` },
   description,
   applicationName: org.name,
   icons: { icon: '/akt-logo-mark.png' },
@@ -54,7 +54,7 @@ export const metadata: Metadata = {
   robots: config.indexable ? { index: true, follow: true } : { index: false, follow: false },
   openGraph: {
     type: 'website',
-    siteName: org.name,
+    siteName: org.searchName,
     title,
     description,
     url: config.siteUrl,

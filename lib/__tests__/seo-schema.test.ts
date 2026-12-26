@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { itemListSchema, breadcrumbSchema, buildMetadata, productSchema, absoluteUrl } from '../seo';
+import { itemListSchema, breadcrumbSchema, buildMetadata, productSchema, productTitle, stripSiteName, websiteSchema, absoluteUrl } from '../seo';
+import { SEO_OVERRIDES } from '../seo-overrides';
 
 describe('itemListSchema', () => {
   it('emits an ItemList with positions and ABSOLUTE PDP urls', () => {
@@ -60,5 +61,44 @@ describe('productSchema — accurate, no fabricated reviews/price', () => {
   it('emits NO Offer when price is unavailable (never a ₹0 offer)', () => {
     const s = productSchema({ ...base, pro_discounted_price: 0, pro_actual_price: 0 }, { priceUnavailable: true }) as any;
     expect(s.offers).toBeUndefined();
+  });
+});
+
+describe('titles', () => {
+  it('adds the brand only when the product name does not already carry it', () => {
+    expect(productTitle('MAANT ME-02 Reverse Separation Pad', 'MaAnt')).toBe('MAANT ME-02 Reverse Separation Pad');
+    expect(productTitle('2UUL DA67 Press Plate', '2UUL Brand')).toBe('2UUL DA67 Press Plate');
+    expect(productTitle('MECHANIC IMove 01 STENCIL', 'Mechanic Stencil')).toBe('MECHANIC IMove 01 STENCIL');
+    expect(productTitle('D9 Soldering Tip ', 'Quick')).toBe('D9 Soldering Tip — Quick');
+    expect(productTitle('Samsung A15 Lcd Flex', 'Other')).toBe('Samsung A15 Lcd Flex');
+    expect(productTitle('Cutting Wire', 'Combo Offer')).toBe('Cutting Wire');
+    expect(productTitle('98611 IC', null)).toBe('98611 IC');
+  });
+  it('drops a trailing site name so it never appears twice, and leaves other titles alone', () => {
+    expect(stripSiteName('Buy Mobile Accessories at Wholesale Prices | AK Info Tools')).toBe('Buy Mobile Accessories at Wholesale Prices');
+    expect(stripSiteName('BGA Reballing Stencils Wholesale | Akinfo Tools')).toBe('BGA Reballing Stencils Wholesale');
+    expect(stripSiteName('Mobile Repairing Software | Activation/Renew Code Software')).toBe('Mobile Repairing Software | Activation/Renew Code Software');
+    expect(stripSiteName('Akinfo Tools (AKT Tools) — Mobile & Laptop Repair Tools')).toBe('Akinfo Tools (AKT Tools) — Mobile & Laptop Repair Tools');
+  });
+  it('hand-written titles are unique and never carry the site name', () => {
+    const titles = Object.values(SEO_OVERRIDES).map((o) => o.title).filter(Boolean) as string[];
+    expect(new Set(titles).size).toBe(titles.length);
+    for (const t of titles) expect(stripSiteName(t)).toBe(t);
+  });
+  it('tells Google the name customers search for', () => {
+    expect((websiteSchema() as any).name).toBe('Akinfo Tools');
+    expect((websiteSchema() as any).alternateName).toContain('AK Info Tools');
+  });
+  it('product data uses the product id as sku and every gallery photo', () => {
+    const s = productSchema({ pro_id: 19, pro_name: 'X', pro_url: 'x', pro_image: 'https://x/1.jpg', pro_discounted_price: 98, sku: '105' } as any, { images: ['https://x/1.jpg', 'https://x/2.jpg'] }) as any;
+    expect(s.sku).toBe('19');
+    expect(s.image).toHaveLength(2);
+  });
+});
+
+describe('returns', () => {
+  it('sends Google the same rule the returns page states: 7 days, customer pays', () => {
+    const s = productSchema({ pro_id: 19, pro_name: 'X', pro_url: 'x', pro_image: '', pro_discounted_price: 98 } as any) as any;
+    expect(s.offers.hasMerchantReturnPolicy).toMatchObject({ merchantReturnDays: 7, returnFees: 'https://schema.org/ReturnFeesCustomerResponsibility', applicableCountry: 'IN' });
   });
 });

@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { buildMetadata } from '@/lib/seo';
-import { LegalLayout, H2, P, UL, ReviewNote } from '@/components/LegalLayout';
+import { returnPolicy } from '@/lib/legal';
+import { LegalLayout, H2, P, UL } from '@/components/LegalLayout';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Returns & Refunds',
-  description: 'Akinfo Tools cancellation, replacement and refund policy — wallet and bank refunds, damaged or faulty items, and product variation.',
+  description: 'Akinfo Tools return, cancellation, replacement and refund policy — 7-day returns, wallet and bank refunds, damaged or faulty items, and product variation.',
   path: '/return-policy',
 });
 
@@ -13,7 +14,7 @@ export const metadata: Metadata = buildMetadata({
  * Reuses ONLY the clear, product-relevant terms from akinfotools.com/refund-policy. The legacy page
  * also contains generic services-business template text ("services / projects / service period") and
  * an unrelated data block — both are outdated/contradictory for a products store and are deliberately
- * NOT reproduced; they are flagged for owner review instead (see the ReviewNote and the Phase 3 report).
+ * NOT reproduced. The return window and who pays transport were confirmed by the owner (26 Dec 2026).
  */
 export default function ReturnPolicyPage() {
   return (
@@ -37,6 +38,15 @@ export default function ReturnPolicyPage() {
       </section>
 
       <section>
+        <H2>Returning an item</H2>
+        <UL>
+          <li>You can return an item within <strong>{returnPolicy.days} days of delivery</strong>.</li>
+          <li>Please <Link href="/contact-us" className="text-ink underline hover:text-brand">contact us</Link> with your order number before sending anything back.</li>
+          <li>Return transportation charges are paid by the customer.</li>
+        </UL>
+      </section>
+
+      <section>
         <H2>Damaged, faulty or warranty replacement</H2>
         <P>If an item arrives physically damaged or faulty, or qualifies for warranty/guarantee replacement, please contact us. For replacements, transportation charges are borne by the customer.</P>
       </section>
@@ -49,9 +59,6 @@ export default function ReturnPolicyPage() {
           <li><strong>Refund to source (bank account):</strong> the amount is returned to your original payment source, subject to a deduction of 3% of the transaction value. Processing time: 5&ndash;10 working days.</li>
         </UL>
         <P>After an order is successfully cancelled, refunds are made within 7 working days from the date of cancellation. If you paid by card, the refund is issued to the original card; payment-gateway payments are refunded to the same account.</P>
-        <ReviewNote>
-          This page reflects the cancellation-and-replacement terms published by Akinfo Tools. A clear time window for returning a non-defective item (change of mind) is not stated in the source and needs owner confirmation before launch; the source also contains unrelated services-business wording that has been omitted here. See <Link href="/contact-us" className="text-ink underline hover:text-brand">Contact us</Link> for help with any specific order.
-        </ReviewNote>
       </section>
 
       <section>

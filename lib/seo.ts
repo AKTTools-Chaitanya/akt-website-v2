@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { config, org, productUrl } from './config';
 import type { Product } from './types';
 import { priceView, allImages, inStock } from './price';
+import { returnPolicy } from './legal';
 
 /** Absolute URL on the canonical origin — used for canonical, OG, schema, sitemap. */
 export function absoluteUrl(path = '/'): string {
@@ -9,6 +10,23 @@ export function absoluteUrl(path = '/'): string {
 }
 
 /* ----------------------------------- Metadata ----------------------------------- */
+
+/** Drop a trailing "| AK Info Tools" from a CMS title — the layout already appends the name. */
+export function stripSiteName(title: string): string {
+  return title.replace(/\s*[|·—-]\s*(ak\s?info\s?tools?|akt\s?tools)\s*$/i, '').trim();
+}
+
+/**
+ * Product page title: the product name, plus the brand only when it adds something. Many catalogue
+ * names already start with the brand ("MaAnt ME-02 …"), and a few "brands" are not brands at all.
+ */
+export function productTitle(name: string, brand?: string | null): string {
+  const n = name.replace(/\s+/g, ' ').trim();
+  const b = (brand ?? '').replace(/\s+brands?$/i, '').trim();
+  if (!b || /^(other|combo offer)$/i.test(b)) return n;
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return ` ${norm(n)} `.includes(` ${norm(b).split(' ')[0]} `) ? n : `${n} — ${b}`;
+}
 
 /**
  * One helper for every page's <head>: title, description, canonical, Open Graph, Twitter card,
@@ -25,23 +43,24 @@ export function buildMetadata(opts: {
   const url = absoluteUrl(opts.path);
   const images = (opts.images ?? [absoluteUrl(org.logo)]).filter(Boolean);
   const index = config.indexable && !opts.noindex;
+  const title = stripSiteName(opts.title);
   return {
-    title: opts.title,
+    title,
     description: opts.description,
     alternates: { canonical: url },
     robots: index ? { index: true, follow: true } : { index: false, follow: false },
     openGraph: {
-      title: opts.title,
+      title,
       description: opts.description,
       url,
-      siteName: org.name,
+      siteName: org.searchName,
       type: opts.type === 'product' ? 'website' : (opts.type ?? 'website'),
       images,
       locale: 'en_IN',
     },
     twitter: {
       card: 'summary_large_image',
-      title: opts.title,
+      title,
       description: opts.description,
       images,
     },
@@ -56,7 +75,8 @@ export function organizationSchema() {
     '@context': 'https://schema.org',
     '@type': 'Organization',
     '@id': `${config.siteUrl}/#organization`,
-    name: org.name,
+    name: org.searchName,
+    alternateName: org.alternateNames,
     legalName: org.legalName,
     url: config.siteUrl,
     logo: absoluteUrl(org.logo),
@@ -80,7 +100,8 @@ export function websiteSchema() {
     '@type': 'WebSite',
     '@id': `${config.siteUrl}/#website`,
     url: config.siteUrl,
-    name: org.name,
+    name: org.searchName,
+    alternateName: org.alternateNames,
     publisher: { '@id': `${config.siteUrl}/#organization` },
     potentialAction: {
       '@type': 'SearchAction',
@@ -171,10 +192,12 @@ export function productSchema(
     description?: string;
     /** Both prices 0 → do NOT publish a ₹0 Offer. */
     priceUnavailable?: boolean;
+    /** Every gallery photo; defaults to the main image only. */
+    images?: string[];
   } = {},
 ) {
   const pv = priceView(p);
-  const images = allImages(p.pro_image);
+  const images = opts.images?.length ? opts.images : allImages(p.pro_image);
   const brand = opts.brandName || ((p as any).brand_name as string | undefined);
   const rating = Number((p as any).rating) || 0;
   const reviews = Number((p as any).total_review) || 0;
@@ -187,7 +210,8 @@ export function productSchema(
     name: p.pro_name,
     image: images.length ? images : [absoluteUrl(org.logo)],
     description: desc,
-    sku: p.sku || String(p.pro_id),
+    // The product id: what Merchant Center uses as the item id, and what the previous site published.
+    sku: String(p.pro_id),
     mpn: p.sku || String(p.pro_id),
     ...(brand ? { brand: { '@type': 'Brand', name: brand } } : {}),
     ...(specs.length
@@ -196,11 +220,9 @@ export function productSchema(
   };
 
   /**
-   * Offer — only with a REAL price. Shipping & returns are intentionally OMITTED: the live policy
-   * pages (akinfotools.com/refund-policy, /terms, /faq) do NOT state shipping charges, a free-shipping
-   * threshold, or a return window, and inventing them would publish inaccurate structured data.
-   * Those belong in Merchant Center account settings once AKT confirms the real values. A product
-   * with no price (both price fields 0) emits NO Offer rather than a ₹0 one.
+   * Offer — only with a REAL price: a product with both price fields 0 emits NO Offer rather than a
+   * ₹0 one. Returns follow the owner-confirmed rule on /return-policy. Shipping stays OMITTED: the
+   * charge depends on weight and address, and Merchant Center already holds the delivery settings.
    */
   if (!opts.priceUnavailable && pv.price > 0) {
     schema.offers = {
@@ -210,6 +232,14 @@ export function productSchema(
       availability: inStock(p) ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       url: absoluteUrl(productUrl(p.pro_url)),
       seller: { '@id': `${config.siteUrl}/#organization` },
+      hasMerchantReturnPolicy: {
+        '@type': 'MerchantReturnPolicy',
+        applicableCountry: 'IN',
+        returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+        merchantReturnDays: returnPolicy.days,
+        returnMethod: 'https://schema.org/ReturnByMail',
+        returnFees: 'https://schema.org/ReturnFeesCustomerResponsibility',
+      },
     };
   }
 

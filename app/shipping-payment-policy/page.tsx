@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { buildMetadata } from '@/lib/seo';
-import { LegalLayout, H2, P, UL, ReviewNote } from '@/components/LegalLayout';
+import { LegalLayout, H2, P, UL } from '@/components/LegalLayout';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Shipping & Payment',
@@ -13,7 +13,7 @@ export const metadata: Metadata = buildMetadata({
  * Akinfo Tools has NO single legacy "shipping & payment" page (all URL variants 404). This page is
  * composed only from facts verified across the company's own /about and /terms pages and this site's
  * checkout. Specific delivery charges and timelines are NOT published on the source and are therefore
- * flagged for owner confirmation rather than invented.
+ * left out rather than invented; the page points to checkout, which shows the exact charge.
  */
 export default function ShippingPaymentPage() {
   return (
@@ -41,10 +41,8 @@ export default function ShippingPaymentPage() {
         <UL>
           <li>Every product is inspected before dispatch.</li>
           <li>We ship across India through courier partners, who deliver to your address and may contact you to coordinate delivery.</li>
+          <li>The exact delivery charge for your order and address is always shown at checkout before you pay.</li>
         </UL>
-        <ReviewNote>
-          Specific delivery charges, any free-shipping threshold and delivery time estimates are not published on the Akinfo Tools website and are <strong>to be confirmed by the owner</strong> before launch. The exact charge for your order and address is always shown at checkout before you pay.
-        </ReviewNote>
       </section>
 
       <section>
