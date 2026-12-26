@@ -112,26 +112,58 @@ function fromServer(l: CartLine): CartItem {
   };
 }
 
+// Browser → BFF cart request timeout. Without it a request to the BFF (or its upstream react-api)
+// that STALLS rather than errors — a flaky mobile network, a backgrounded tab, a saturated PHP-FPM
+// pool holding the socket — never settles. That hung promise then stalls the serial queue forever
+// and every later add/±/remove silently stops reaching the server, so the cart looks frozen until a
+// full page reload rebuilds the provider. A timeout converts a stall into an ordinary settled
+// failure: the queue advances, serverCall re-reads the authoritative cart (rolling back the
+// optimistic guess), and the customer gets a notice. 15s is comfortably above a normal slow response
+// yet short enough that a wedged request self-clears without a reload.
+const CART_FETCH_TIMEOUT_MS = 15_000;
+
 async function api(method: string, path: string, body?: unknown) {
-  const res = await fetch(path, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  let json: any = {};
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CART_FETCH_TIMEOUT_MS);
   try {
-    json = await res.json();
-  } catch {
-    /* no body */
+    const res = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    let json: any = {};
+    try {
+      json = await res.json();
+    } catch {
+      /* no body */
+    }
+    return {
+      status: res.status,
+      ok: res.ok && json?.ok !== false,
+      data: json?.data as CartSummary | undefined,
+      loggedIn: json?.logged_in === true,
+      code: json?.code as string | undefined,
+      message: json?.message as string | undefined,
+    };
+  } catch (e) {
+    // Timeout (abort) or a transport failure. Return a SETTLED non-ok result — never re-throw and
+    // never hang — so the serial queue always advances and serverCall reconciles + notifies. The
+    // code is deliberately not 'rejected', so this is never mistaken for a stock refusal.
+    const aborted = e instanceof DOMException && e.name === 'AbortError';
+    return {
+      status: 0,
+      ok: false as const,
+      data: undefined as CartSummary | undefined,
+      loggedIn: false,
+      code: (aborted ? 'timeout' : 'network') as string | undefined,
+      message: (aborted
+        ? 'The cart is taking too long to respond. Please try again.'
+        : 'Could not reach the cart. Please check your connection and try again.') as string | undefined,
+    };
+  } finally {
+    clearTimeout(timer);
   }
-  return {
-    status: res.status,
-    ok: res.ok && json?.ok !== false,
-    data: json?.data as CartSummary | undefined,
-    loggedIn: json?.logged_in === true,
-    code: json?.code as string | undefined,
-    message: json?.message as string | undefined,
-  };
 }
 
 export function CartProvider({ children }: { children: React.ReactNode }) {

@@ -44,6 +44,28 @@ describe('createSerialQueue', () => {
     await expect(r1).resolves.toBe(1);
     await expect(r2).resolves.toBe(2);
   });
+
+  it('self-heals: a task that never settles does not block the next past the guard', async () => {
+    // The deadlock the production fix targets: one request that hangs forever (a stalled socket)
+    // must NOT wedge the queue. With a short guard the next task still runs.
+    const q = createSerialQueue(50); // 50ms guard for the test
+    const log: string[] = [];
+    const hung = q(() => new Promise<void>(() => { /* never settles */ }));
+    const next = q(async () => { log.push('next:ran'); });
+    await next; // resolves once the guard releases the chain, despite `hung` never settling
+    expect(log).toEqual(['next:ran']);
+    void hung;
+  });
+
+  it('does not leave the guard timer live when a task settles normally', async () => {
+    // The guard timer must be cleared on settle so no timer dangles (regression guard).
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    const q = createSerialQueue(10_000);
+    await q(async () => 'done');
+    await tick(0);
+    expect(clearSpy).toHaveBeenCalled();
+    clearSpy.mockRestore();
+  });
 });
 
 /**

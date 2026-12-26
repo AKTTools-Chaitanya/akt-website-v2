@@ -181,3 +181,26 @@ describe('auth token forwarding', () => {
     expect((fetchMock.mock.calls[1][1].headers as Record<string, string>).Authorization).toBeUndefined();
   });
 });
+
+describe('upstream timeout', () => {
+  it('aborts a stalled react-api request at 12s and surfaces CartUnavailableError', async () => {
+    vi.useFakeTimers();
+    try {
+      // A request that never resolves on its own — it only ends when the AbortController fires.
+      fetchMock.mockImplementationOnce((_url: string, opts: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          opts.signal.addEventListener('abort', () =>
+            reject(new DOMException('The operation was aborted.', 'AbortError')),
+          );
+        }),
+      );
+      const outcome = sharedCart.get('dev1').then(() => 'resolved', (e) => (e as Error).name);
+      await vi.advanceTimersByTimeAsync(12_000); // trip the timeout
+      expect(await outcome).toBe('CartUnavailableError');
+      // The abort signal was actually wired onto the request.
+      expect((fetchMock.mock.calls[0][1] as { signal?: AbortSignal }).signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
