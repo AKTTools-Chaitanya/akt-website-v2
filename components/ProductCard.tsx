@@ -1,8 +1,8 @@
-import Image from 'next/image';
 import { SelectItemLink } from './SelectItemLink';
 import type { Product } from '@/lib/types';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl, bench } from '@/lib/config';
+import { ProductPhoto } from './ProductPhoto';
 import { QuickAdd } from './QuickAdd';
 import { WishlistButton } from './WishlistButton';
 
@@ -32,11 +32,7 @@ export function ProductCard({ p, badge, listName, meta }: { p: Product; badge?: 
         {/* Photo plate — square, NO border of its own (the card's one border encloses it, like the
             New App: two nested outlines read as heavy). Keeps only its rounded corners. */}
         <div className="relative aspect-square overflow-hidden rounded-[10px] bg-surface">
-          {img ? (
-            <Image src={img} alt={p.pro_name} fill sizes="(max-width: 640px) 46vw, 240px" className="object-contain p-2.5" />
-          ) : (
-            <div className="flex h-full items-center justify-center text-[12px] text-ink-muted">No image</div>
-          )}
+          <ProductPhoto src={img} alt={p.pro_name} fill sizes="(max-width: 640px) 46vw, 240px" className="object-contain p-2.5" />
 
           {/* Discount badge — solid AKT red pill, white bold text (Chip kind="discount"). */}
           {available && pv.onSale ? (

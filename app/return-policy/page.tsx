@@ -60,7 +60,7 @@ export default function ReturnPolicyPage() {
           <li><strong>Refund to wallet:</strong> you receive the full refund amount in your wallet with no deduction, usable for future shopping.</li>
           <li><strong>Refund to source (bank account):</strong> the amount is returned to your original payment source, subject to a deduction of 3% of the transaction value.</li>
         </UL>
-        <P>After an order is successfully cancelled, refunds are made within 7 working days from the date of cancellation. If you paid by card, the refund is issued to the original card; payment-gateway payments are refunded to the same account.</P>
+        <P>After an order is successfully cancelled, refunds are made within 7 working days from the date of cancellation. If we cancel your order, for example because an item is out of stock, you get the <strong>full amount</strong> back with no deduction, to your wallet or your bank. If you paid by card, the refund is issued to the original card; payment-gateway payments are refunded to the same account.</P>
       </section>
 
       <section>

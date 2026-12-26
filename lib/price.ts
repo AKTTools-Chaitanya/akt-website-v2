@@ -38,6 +38,10 @@ export function allImages(pro_image: string): string[] {
   return (pro_image || '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 
-export function inStock(p: Product): boolean {
-  return Number(p.qty) > 0;
+/**
+ * Can a customer buy this? Stock below the minimum order quantity cannot be bought: the cart raises the
+ * quantity to the minimum and then refuses it. The product file Google reads uses the same rule.
+ */
+export function inStock(p: { qty?: unknown; min_order?: unknown }): boolean {
+  return Number(p.qty) >= Math.max(1, Number(p.min_order) || 1);
 }

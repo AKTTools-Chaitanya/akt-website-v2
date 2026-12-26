@@ -3,13 +3,13 @@ import { test, expect } from '@playwright/test';
 /**
  * Data-independent browser regression (runs hermetically against the dev server with a dead backend —
  * the app degrades to an empty catalogue by design, so these assert SHELL/SSR/SEO/hydration/responsive/
- * consent/navigation, never catalogue data). Data-dependent flows live in staging-flows.spec.ts.
+ * first-visit/navigation, never catalogue data). Data-dependent flows live in staging-flows.spec.ts.
  */
 
 test.describe('SSR + SEO', () => {
   test('homepage SSRs the branded title, a description, lang, and JSON-LD', async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveTitle(/AKTTOOLS/);
+    await expect(page).toHaveTitle(/^Akinfo Tools \(AKT Tools\)/);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.locator('head meta[name="description"]')).toHaveCount(1);
     // organization/website/localBusiness structured data is emitted server-side.
@@ -46,17 +46,15 @@ test.describe('Responsive (runs under both desktop and mobile projects)', () => 
   }
 });
 
-test.describe('Consent (privacy-preserving default)', () => {
-  test('the cookie banner appears on a first visit and Decline persists across a reload', async ({ page, context }) => {
+// The cookie banner was removed on purpose on 2026-12-25 (b05eca9). It must not come back by accident.
+test.describe('First visit', () => {
+  test('no cookie banner or other dialog covers the page', async ({ page, context }) => {
     await context.clearCookies();
     await page.goto('/');
-    const banner = page.getByRole('dialog', { name: /cookie consent/i });
-    await expect(banner).toBeVisible();
-    await banner.getByRole('button', { name: /^Decline$/ }).click();
-    await expect(banner).toBeHidden();
-    // A stored choice is re-applied on load → the banner does not nag again.
-    await page.reload();
-    await expect(page.getByRole('dialog', { name: /cookie consent/i })).toBeHidden();
+    await page.locator('main').waitFor({ state: 'visible' });
+    await page.waitForTimeout(1000); // the old banner appeared only after hydration
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Decline$/ })).toHaveCount(0);
   });
 });
 

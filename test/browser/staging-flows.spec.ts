@@ -16,15 +16,28 @@ test.describe('Staging browser flows', () => {
   test.skip(!staging, 'needs a real staging backend (AKT_PW_STAGING=1 + API_BASE_URL)');
 
   test('a product added to the cart survives a full page reload (cart persistence)', async ({ page }) => {
-    await page.goto('/');
-    // Add the first shelf product, then reload and assert the cart count persisted.
-    const add = page.getByRole('button', { name: /add .* to cart/i }).first();
-    await add.click();
-    const countBefore = await page.getByTestId('cart-count').innerText().catch(() => '');
+    test.setTimeout(90_000); // the dev server compiles each route on first use
+    // Item count: in the header on desktop, in the bottom bar on phones. Absent for an empty cart.
+    const badge = page.locator('button[aria-label="Open cart"]:visible, nav a[href="/cart"]:visible').locator('span').filter({ hasText: /^\d+$/ }).last();
+    // Open the page twice, waiting for the cart each time. On a first visit the dev server reads the cart
+    // twice (React strict mode) and each read issues its own guest id, so an item added in between can be
+    // saved under the id that is then replaced. The second visit already has one.
+    for (let visit = 0; visit < 2; visit++) {
+      const cartRead = page.waitForResponse((r) => r.url().endsWith('/api/cart') && r.ok(), { timeout: 45_000 });
+      await page.goto('/');
+      await cartRead;
+    }
+    await page.getByRole('button', { name: /^Add .+ to cart$/ }).first().click();
+    await expect(badge).toBeVisible({ timeout: 20_000 });
+    const before = await badge.innerText();
+    // Let the server accept the line before reloading, or the reload can cancel the request.
+    const savedLines = () => page.evaluate(async () => (await (await fetch('/api/cart')).json()).data?.items?.length ?? 0);
+    await expect.poll(savedLines, { timeout: 20_000 }).toBe(1);
     await page.reload();
-    const countAfter = await page.getByTestId('cart-count').innerText().catch(() => '');
-    expect(countAfter).toBe(countBefore);
-    expect(countAfter).not.toBe('');
+    await expect(badge).toHaveText(before, { timeout: 20_000 });
+    // Leave no test cart behind on staging.
+    const cleared = await page.evaluate(() => fetch('/api/cart/clear', { method: 'POST' }).then((r) => r.status));
+    expect(cleared).toBe(200);
   });
 
   test('returning to the tab re-checks an in-flight payment, never fabricating a result (visibility return)', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSearch } from '../app-search';
 import { withDealPrices } from '../deal-prices';
-import { priceView } from '../price';
+import { firstImage, priceView } from '../price';
 import type { Product } from '../types';
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -65,5 +65,13 @@ describe('Bumper Deal prices in search and listings', () => {
     backend([], () => json({ status: true, data: { products: [DEAL_ROW] } }));
     const related = [{ pro_id: '9642', pro_actual_price: '45000', pro_discounted_price: '19998' }] as Product[];
     expect((await withDealPrices(related)).map((p) => priceView(p).price)).toEqual([17998.2]);
+  });
+
+  it('takes the photo from the catalogue, because the index changes unusual spaces in file names', async () => {
+    const lookup = (pro_image?: string) => () => json({ status: true, data: { products: [{ ...row(TSM), pro_image }] } });
+    backend([{ ...TSM, thumb: 'https://x/LS1 09.jpg' }], lookup('https://x/LS1\u00a009.jpg,https://x/b.jpg'));
+    expect(firstImage((await appSearch({ q: 'x' })).hits[0].pro_image)).toBe('https://x/LS1\u00a009.jpg');
+    backend([{ ...TSM, thumb: 'https://x/a.jpg' }], lookup());
+    expect((await appSearch({ q: 'x' })).hits[0].pro_image).toBe('https://x/a.jpg');
   });
 });

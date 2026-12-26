@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import Image from 'next/image';
 import { uiCards } from '@/lib/theme';
+import { NoPhoto, ProductPhoto } from '@/components/ProductPhoto';
 import { ProductImageViewer } from '@/components/ProductImageViewer';
 
 /**
@@ -34,7 +34,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
       >
         {main ? (
           <>
-            <Image
+            <ProductPhoto
               key={main}
               src={main}
               alt={`${name} — image ${active + 1} of ${images.length}`}
@@ -54,7 +54,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
             </span>
           </>
         ) : (
-          <span className="flex h-full items-center justify-center text-ink-muted">No image</span>
+          <NoPhoto />
         )}
       </button>
 
@@ -75,7 +75,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
               }
               data-testid={`product-gallery-thumb-${i}`}
             >
-              <Image src={src} alt={uiCards ? `${name}, photo ${i + 1}` : ''} fill sizes="64px" loading="lazy" className="object-contain p-1" />
+              <ProductPhoto small src={src} alt={uiCards ? `${name}, photo ${i + 1}` : ''} fill sizes="64px" loading="lazy" className="object-contain p-1" />
             </button>
           ))}
         </div>

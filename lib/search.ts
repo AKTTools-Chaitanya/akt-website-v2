@@ -100,7 +100,8 @@ export interface FeedProduct {
   pro_actual_price: string | number;
   pro_discounted_price: string | number;
   campaign_price?: string | number;
-  in_stock: boolean;
+  qty?: string | number;
+  min_order?: string | number;
   brand_name?: string;
   cat_name?: string;
 }
@@ -142,7 +143,7 @@ async function readAll(fields: string[]): Promise<any[]> {
 export async function getAllProductsForFeed(): Promise<FeedProduct[]> {
   const rows = await allDocuments([
     'pro_id', 'pro_name', 'pro_url', 'pro_image', 'pro_short_description', 'pro_description',
-    'pro_actual_price', 'pro_discounted_price', 'campaign_price', 'in_stock', 'brand_name', 'cat_name',
+    'pro_actual_price', 'pro_discounted_price', 'campaign_price', 'qty', 'min_order', 'brand_name', 'cat_name',
   ]);
   return rows.filter((r) => r.pro_url && r.pro_name);
 }

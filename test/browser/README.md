@@ -1,7 +1,7 @@
 # Website V2 — Playwright browser regression (Phase C)
 
 Browser-level regression for the dimensions a jsdom component test cannot reach: real SSR + hydration,
-responsive layout, cookies/consent, client navigation + history, and (against staging) cart persistence
+responsive layout, first visit, client navigation + history, and (against staging) cart persistence
 and payment-return behaviour.
 
 ## Two modes
@@ -16,8 +16,8 @@ npx playwright test --project=desktop
 ```
 
 Covers: SSR title/description/lang/JSON-LD, a11y `main` landmark, hydration (no mismatch error / uncaught
-exception), **no horizontal overflow** at 1280 and 375, the **consent banner** (privacy-preserving default;
-Decline persists across reload), client navigation + Back history, and a real **404** shell.
+exception), **no horizontal overflow** at 1280 and 375, **no cookie banner** on a first visit (removed
+2026-12-25), client navigation + Back history, and a real **404** shell.
 
 **Staging (data-dependent flows).** `staging-flows.spec.ts` is skipped unless pointed at a real backend:
 

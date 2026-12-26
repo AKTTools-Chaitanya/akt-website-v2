@@ -213,7 +213,8 @@ export function toProduct(it: RawItem): Product {
     pro_description: '',
     pro_actual_price: mrp, // MRP (strikethrough)
     pro_discounted_price: price, // what the customer pays
-    qty: it.qty != null ? num(it.qty) : 1, // curated rails are in-stock; default to 1 when omitted
+    // curated rails are in stock: when the quantity is omitted, assume just enough to buy (the minimum order)
+    qty: it.qty != null ? num(it.qty) : Math.max(1, num(it.min_order)),
     stock_message: (it.stock_message as string | null) ?? null,
     min_order: it.min_order != null ? num(it.min_order) : undefined,
     max_order: it.max_order != null ? num(it.max_order) : undefined,
