@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { getProductBySlug } from '@/lib/api';
 import { getBrands, getCategoriesMeta } from '@/lib/catalog';
 import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-detail';
+import { withDealPrices } from '@/lib/deal-prices';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl, bench } from '@/lib/config';
 import { uiCards } from '@/lib/theme';
@@ -68,9 +69,10 @@ export default async function ProductPage({ params }: Params) {
   const view = toProductDetailView(data);
   const pv = priceView(p);
   const available = inStock(p);
-  const [brand, category] = await Promise.all([
+  const [brand, category, related] = await Promise.all([
     resolveBrand(view.brandId),
     resolveCategory((p as { cat_id?: unknown }).cat_id),
+    withDealPrices((data.related_products ?? []).slice(0, 5)),
   ]);
 
   const visibleBrand = brand && showBrand(brand.name) ? brand : null; // display only; analytics + schema keep `brand`
@@ -252,11 +254,11 @@ export default async function ProductPage({ params }: Params) {
       />
 
       {/* Related — shared ProductCard */}
-      {data.related_products?.length > 0 && (
+      {related.length > 0 && (
         <section className="mt-14">
           <h2 className="text-xl font-semibold tracking-tight">Related products</h2>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {data.related_products.slice(0, 5).map((rp) => (
+            {related.map((rp) => (
               <ProductCard key={String(rp.pro_id)} p={rp} />
             ))}
           </div>
