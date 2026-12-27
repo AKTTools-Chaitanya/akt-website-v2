@@ -97,6 +97,10 @@ async function fetchProducts() {
   return rows.filter((r) => Number(r.variable_price) === 0);
 }
 
+/* AKT-AVAIL 2026-12-26: the shared stock rule, identical to akt_is_available() in PHP and
+   inStock() on the website. In stock only when qty covers the minimum order. qty is not altered. */
+const inStock = (p) => num(p.qty) >= Math.max(1, num(p.min_order));
+
 const toDoc = (p) => {
   const price = num(p.pro_discounted_price) || num(p.pro_actual_price);
   const mrp = num(p.pro_actual_price);
@@ -107,7 +111,7 @@ const toDoc = (p) => {
     stock_note: clean(p.stock_message) || '',
     image: clean(String(p.pro_image ?? '').split(',')[0]),
     price, mrp: mrp > price ? mrp : 0, discount_pct: mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0,
-    qty: num(p.qty), in_stock: num(p.qty) > 0, min_order: Math.max(1, num(p.min_order)), jump: Math.max(1, num(p.jump_value)),
+    qty: num(p.qty), in_stock: inStock(p), min_order: Math.max(1, num(p.min_order)), jump: Math.max(1, num(p.jump_value)),
     created_ts: Date.parse(p.created_on || '') || 0, best_selling: String(p.best_selling) === '1',
   };
 };

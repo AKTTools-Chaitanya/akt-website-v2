@@ -218,6 +218,8 @@ export function toProduct(it: RawItem): Product {
     stock_message: (it.stock_message as string | null) ?? null,
     min_order: it.min_order != null ? num(it.min_order) : undefined,
     max_order: it.max_order != null ? num(it.max_order) : undefined,
+    // The step, under the API's own name: only the card's wording reads it (lib/pack-label).
+    jump: it.jump != null ? num(it.jump) : undefined,
   };
 }
 

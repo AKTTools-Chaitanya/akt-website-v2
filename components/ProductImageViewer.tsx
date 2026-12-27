@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
 import { Sheet } from '@/components/ui/Sheet';
+import { ProductPhoto } from '@/components/ProductPhoto';
 import {
   MAX_SCALE,
   MIN_SCALE,
@@ -214,7 +214,7 @@ export function ProductImageViewer({
 
   if (!count) return null;
 
-  const src = images[wrapIndex(index, count)];
+  const src = images[wrapIndex(index, count)] ?? '';
   const cursor = zoomed ? (drag.current.active ? 'grabbing' : 'grab') : 'zoom-in';
 
   return (
@@ -251,8 +251,9 @@ export function ProductImageViewer({
               className="pointer-events-auto relative h-full w-full"
               style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`, cursor }}
             >
-              <Image
+              <ProductPhoto
                 key={src}
+                onDark
                 src={src}
                 alt={`${name} — photo ${wrapIndex(index, count) + 1} of ${count}`}
                 fill

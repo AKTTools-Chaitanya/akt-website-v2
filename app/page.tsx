@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { buildMetadata } from '@/lib/seo';
 import { getHomeView } from '@/lib/home';
+import { getBrands } from '@/lib/catalog';
 import { HeroBanner } from '@/components/HeroBanner';
 import { WinterHero } from '@/components/WinterHero';
 import { uiSnow } from '@/lib/theme';
@@ -36,7 +37,8 @@ import { SeoLinks } from '@/components/SeoLinks';
 export const revalidate = 120;
 
 export default async function Home() {
-  const view = await getHomeView(); // degrades to an empty section list on any upstream failure
+  // Both degrade instead of failing: no sections, or only the brands the home API sent.
+  const [view, brands] = await Promise.all([getHomeView(), getBrands().catch(() => [])]);
 
   // Banner → one-row Shop by Category → Shop by Brand → product shelves (HomeSections) → newsletter,
   // then ALL descriptive / SEO link text at the very bottom (SeoLinks) — never between the sections.
@@ -53,7 +55,7 @@ export default async function Home() {
       {/* "Order again" (the New App's buy_again section: the customer's paid history + View-all) is an
           admin-placed section — it renders inside HomeSections at its server-chosen position. Signed-in
           only; nothing for guests/empty. */}
-      <HomeSections sections={view.sections} />
+      <HomeSections sections={view.sections} allBrands={brands} />
       {/* Recently viewed sits after the shelves, before Learn & Grow (the New App's admin placement). */}
       <RecentlyViewed />
       <LearnGrow />

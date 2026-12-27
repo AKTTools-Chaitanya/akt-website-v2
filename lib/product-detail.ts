@@ -1,5 +1,7 @@
 import type { ProductDetailData } from './types';
 import { priceView, allImages } from './price';
+import { isPhotoUrl } from './media';
+import { countryOfOrigin, isOriginPlaceholder } from './origin';
 
 /**
  * PDP structured-content adapter — a faithful PORT of the New App's proven parser
@@ -170,6 +172,27 @@ export interface ProductDetailView {
   pack: { min: number; jump: number; max: number | null };
   /** True only when BOTH prices are 0 (data anomaly) — the PDP must not render a ₹0 price or Offer. */
   priceUnavailable: boolean;
+  /** Country to state in Additional information; null when we are not sure of it (lib/origin). */
+  origin: string | null;
+}
+
+/** Drop "Country of origin: please verify" rows and lines, so they never sit beside the real one. */
+function dropOriginPlaceholders(blocks: PdpBlock[]): PdpBlock[] {
+  const isLine = (t: string) => {
+    const at = t.indexOf(':');
+    return at > 0 && isOriginPlaceholder(t.slice(0, at), t.slice(at + 1));
+  };
+  return blocks.flatMap((b): PdpBlock[] => {
+    if (b.kind === 'table') {
+      const rows = b.rows.filter((r) => !isOriginPlaceholder(r.label, r.value));
+      return rows.length ? [{ ...b, rows }] : [];
+    }
+    if (b.kind === 'list') {
+      const items = b.items.filter((t) => !isLine(t));
+      return items.length ? [{ ...b, items }] : [];
+    }
+    return b.kind === 'para' && isLine(b.text) ? [] : [b];
+  });
 }
 
 /** Build the structured PDP view from the shared api-product-detail response. */
@@ -181,10 +204,12 @@ export function toProductDetailView(data: ProductDetailData): ProductDetailView 
   // Gallery = pro_image(s) + product_images, deduped, order preserved (first = primary).
   const gallery = [...allImages(d.pro_image), ...data.product_images.map((i) => String(i.image_name || '').trim())]
     .map((u) => u.trim())
-    .filter((u, i, all) => u && all.indexOf(u) === i);
+    .filter((u, i, all) => isPhotoUrl(u) && all.indexOf(u) === i);
 
   const shortText = toPlainText(d.pro_short_description);
-  const { specs, features: longFeatures, sections } = splitRichBlocks(toRichBlocks(d.pro_description, name));
+  const origin = countryOfOrigin(d);
+  const blocks = toRichBlocks(d.pro_description, name);
+  const { specs, features: longFeatures, sections } = splitRichBlocks(origin ? dropOriginPlaceholders(blocks) : blocks);
 
   const shortLines = (shortText ?? '').split('\n').map((s) => s.trim()).filter(Boolean);
   const liftShort = !longFeatures.length && isBulletList(shortLines);
@@ -213,5 +238,6 @@ export function toProductDetailView(data: ProductDetailData): ProductDetailView 
     pack: { min, jump, max: max > 1 ? max : null },
     // Both prices 0 → genuinely no price. priceView already falls back to MRP when only the discount is 0.
     priceUnavailable: pv.price <= 0,
+    origin,
   };
 }

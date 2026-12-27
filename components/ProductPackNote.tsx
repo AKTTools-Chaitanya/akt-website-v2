@@ -1,8 +1,9 @@
 import { formatINR } from '@/lib/price';
+import { isPack, minimumLabel } from '@/lib/pack-label';
 
 /**
- * "Sold in packs of N" — the New App's ProductPack block, spoken once in the one place a wholesale
- * customer needs it. Rendered only when the product is genuinely a pack (min > 1); a per-unit item
+ * "Sold in packs of N" (or "Minimum N" when any number from N up can be bought) — the New App's ProductPack block, spoken once in the one place a wholesale
+ * customer needs it. Rendered only when the product is sold from a minimum above one (min > 1); a per-unit item
  * never shows it. The per-pack figure is the unit price × the pack minimum — the same two numbers
  * the stepper and cart already use, so nothing here can disagree with what the customer is charged.
  */
@@ -14,6 +15,7 @@ export function ProductPackNote({
   unitPrice: number;
 }) {
   if (pack.min <= 1 || unitPrice <= 0) return null;
+  const sold = isPack(pack.min, pack.jump);
   const packPrice = unitPrice * pack.min;
   return (
     <div className="mt-4 flex items-center gap-3 rounded-xl border border-surface-border bg-surface px-4 py-3">
@@ -32,10 +34,9 @@ export function ProductPackNote({
         <path d="M12 22V12" />
       </svg>
       <div className="min-w-0">
-        <p className="text-sm font-semibold text-ink">Sold in packs of {pack.min}</p>
+        <p className="text-sm font-semibold text-ink">{sold ? `Sold in packs of ${pack.min}` : minimumLabel(pack.min, pack.jump)}</p>
         <p className="text-[13px] text-ink-soft">
-          {formatINR(unitPrice)} each · {formatINR(packPrice)} per pack
-          {pack.jump > 1 ? ` · add ${pack.jump} at a time` : ''}
+          {formatINR(unitPrice)} each · {formatINR(packPrice)} {sold ? `per pack · add ${pack.jump} at a time` : `for ${pack.min}`}
         </p>
       </div>
     </div>

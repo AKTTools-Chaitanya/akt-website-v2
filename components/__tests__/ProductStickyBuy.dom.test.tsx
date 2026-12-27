@@ -48,6 +48,13 @@ describe('ProductStickyBuy (PDP mobile sticky add bar)', () => {
     expect(h.track.addToCart).toHaveBeenCalledTimes(1);
   });
 
+  it('minimum 3, any number above it → "Minimum 3" and "Add 3 to cart", never "pack"', async () => {
+    setup({ pack: { min: 3, jump: 1, max: null } });
+    expect(screen.getByText('Minimum 3')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add 3 to cart' }));
+    expect(h.add).toHaveBeenCalledWith(ITEM, 3);
+  });
+
   it('shows "per piece" when the minimum order is 1', () => {
     setup();
     expect(screen.getByText('per piece')).toBeInTheDocument();

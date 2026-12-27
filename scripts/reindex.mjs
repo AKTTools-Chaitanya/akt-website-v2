@@ -120,7 +120,7 @@ function toDoc(p, { cat, scat, sscat, brand }) {
     price,
     mrp,
     discount_pct,
-    in_stock: num(p.qty) > 0,
+    in_stock: num(p.qty) >= Math.max(1, num(p.min_order)), // same rule as inStock() in lib/price.ts
     created_ts: p.created_on ? Date.parse(p.created_on) || 0 : 0,
   };
 }

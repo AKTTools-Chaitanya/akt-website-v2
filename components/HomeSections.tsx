@@ -1,4 +1,6 @@
 import type { NormalizedSection } from '@/lib/home';
+import type { HomeBrand } from '@/lib/types';
+import { homepageBrands } from '@/lib/brands';
 import { firstImage } from '@/lib/price';
 import { ProductRail } from './ProductRail';
 import { CategoryShowcase } from './CategoryShowcase';
@@ -32,7 +34,7 @@ const isHot = (s: NormalizedSection) => s.key.startsWith('hot_selling');
 const isBis = (s: NormalizedSection) => s.key.startsWith('back_in_stock');
 const isMosaic = (s: NormalizedSection) => s.key === 'products_by_category';
 
-export function HomeSections({ sections }: { sections: NormalizedSection[] }) {
+export function HomeSections({ sections, allBrands = [] }: { sections: NormalizedSection[]; allBrands?: HomeBrand[] }) {
   const hot = sections.filter(isHot);
   const bis = sections.filter(isBis);
   const mosaic = sections.filter(isMosaic);
@@ -68,7 +70,7 @@ export function HomeSections({ sections }: { sections: NormalizedSection[] }) {
           case 'categories':
             return <CategoryShowcase key={s.renderKey} title={s.title} categories={s.categories} seeAllHref="/categories" />;
           case 'brands':
-            return <BrandRibbon key={s.renderKey} title={s.title} brands={s.brands} seeAllHref={s.seeAllHref ?? '/categories#brands'} />;
+            return <BrandRibbon key={s.renderKey} title={s.title} brands={homepageBrands(s.brands, allBrands)} seeAllHref={s.seeAllHref ?? '/categories#brands'} />;
           case 'products':
             return <ProductRail key={s.renderKey} title={s.title ?? 'Featured'} eyebrow={EYEBROW[s.key]} products={s.products} viewAllHref={s.seeAllHref} />;
           // The admin-placed buy_again rail, rendered in its server-chosen position. Client-filled and

@@ -6,7 +6,8 @@ import { getBrands, getCategoriesMeta } from '@/lib/catalog';
 import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-detail';
 import { withDealPrices } from '@/lib/deal-prices';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
-import { productUrl, bench } from '@/lib/config';
+import { productUrl, bench, importer } from '@/lib/config';
+import { importerText } from '@/lib/origin';
 import { uiCards } from '@/lib/theme';
 import { buildMetadata, productSchema, productTitle, breadcrumbSchema } from '@/lib/seo';
 import { seoOverride } from '@/lib/seo-overrides';
@@ -114,6 +115,9 @@ export default async function ProductPage({ params }: Params) {
   if (weight > 0) attrs.push({ label: 'Weight', value: `${weight} kg` });
   const dims = ['length', 'width', 'height'].map((k) => Number((p as Record<string, unknown>)[k]) || 0);
   if (dims.every((n) => n > 0)) attrs.push({ label: 'Dimensions (L×W×H)', value: `${dims[0]} × ${dims[1]} × ${dims[2]} cm` });
+  if (view.origin) attrs.push({ label: 'Country of origin', value: view.origin });
+  const importedBy = importerText(p, importer);
+  if (importedBy) attrs.push({ label: 'Importer', value: importedBy });
 
   // Buy-box quick peek — a short spec/feature preview behind "More product details", so a desktop
   // customer can glance at the essentials without scrolling to the full stacked sections below.

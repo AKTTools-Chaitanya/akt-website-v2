@@ -1,6 +1,7 @@
 import { SelectItemLink } from './SelectItemLink';
 import type { Product } from '@/lib/types';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
+import { minimumLabel } from '@/lib/pack-label';
 import { productUrl, bench } from '@/lib/config';
 import { ProductPhoto } from './ProductPhoto';
 import { QuickAdd } from './QuickAdd';
@@ -22,6 +23,7 @@ export function ProductCard({ p, badge, listName, meta }: { p: Product; badge?: 
   const available = inStock(p);
   const qty = Number(p.qty) || 0;
   const lowStock = available && qty <= bench.lowStockThreshold;
+  const minimum = minimumLabel(Number(p.min_order), Number(p.jump_value ?? p.jump));
   const savings = pv.onSale && pv.mrp > pv.price ? pv.mrp - pv.price : 0;
   // GA4 select_item payload (no brand/category name on a listing Product — omitted, not fabricated).
   const selItem = { item_id: String(p.pro_id), item_name: p.pro_name, price: pv.price };
@@ -55,9 +57,7 @@ export function ProductCard({ p, badge, listName, meta }: { p: Product; badge?: 
 
         {/* Name — 13/16, two lines reserved so the price lands at the same point on every card. */}
         <p className="mt-1.5 line-clamp-2 min-h-[32px] px-0.5 text-[13px] font-normal leading-[16px] text-ink">{p.pro_name}</p>
-        {Number((p as { min_order?: number }).min_order) > 1 && (
-          <p className="px-0.5 text-[12px] leading-[16px] text-ink-muted">Pack of {(p as { min_order?: number }).min_order}</p>
-        )}
+        {minimum && <p className="px-0.5 text-[12px] leading-[16px] text-ink-muted">{minimum}</p>}
         {/* "Order again" history line ("4 orders · Mar 2026") — rendered only when provided, so every
             other card call site (where meta is undefined) is visually unchanged. Mirrors the New App's
             per-card buy-again meta. */}
