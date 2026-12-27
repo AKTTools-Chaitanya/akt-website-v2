@@ -13,7 +13,7 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
       { label: 'All categories', href: '/categories' },
       { label: 'Best sellers', href: '/collections/best-sellers' },
       { label: 'New arrivals', href: '/collections/new-arrivals' },
-      { label: 'Brands', href: '/categories#brands' },
+      { label: 'Brands', href: '/brands' },
       { label: "Today's deals", href: '/collections/deals' },
     ],
   },
@@ -32,7 +32,7 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
     links: [
       { label: 'My account', href: '/account' },
       { label: 'Bulk orders', href: '/contact-us' },
-      { label: 'Repair guide', href: '/contact-us' },
+      { label: 'Repair guide', href: 'https://akinfotools.com/blog' },
       { label: 'Privacy policy', href: '/privacy-policy' },
       { label: 'Contact us', href: '/contact-us' },
     ],

@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { mediaUrl } from '@/lib/media';
 import { brandUrl } from '@/lib/config';
+import { RowArrows, useSlidingRow } from './RowArrows';
 import type { HomeBrand } from '@/lib/types';
 
 /**
@@ -17,24 +17,13 @@ import type { HomeBrand } from '@/lib/types';
 export function BrandRibbon({
   brands,
   title = 'Popular brands',
-  seeAllHref = '/search',
+  seeAllHref = '/brands',
 }: {
   brands?: HomeBrand[];
   title?: string;
   seeAllHref?: string;
 }) {
-  const row = useRef<HTMLDivElement>(null);
-  const [edge, setEdge] = useState({ start: true, end: false });
-  const measure = useCallback(() => {
-    const el = row.current;
-    if (el) setEdge({ start: el.scrollLeft <= 1, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 });
-  }, []);
-  useEffect(() => {
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [measure, brands?.length]);
-  const move = (dir: 1 | -1) => row.current?.scrollBy({ left: dir * row.current.clientWidth * 0.8, behavior: 'smooth' });
+  const { row, edge, measure, move } = useSlidingRow(brands?.length);
 
   if (!brands?.length) return null;
   return (
@@ -42,12 +31,7 @@ export function BrandRibbon({
       <div className="container-x mb-4 flex items-end justify-between gap-3">
         <h2 className="font-display text-[22px] font-bold leading-7 tracking-[-0.01em] text-ink sm:text-2xl">{title}</h2>
         <div className="flex shrink-0 items-center gap-3">
-          {!(edge.start && edge.end) && (
-            <div className="hidden gap-1.5 [@media(pointer:fine)]:flex">
-              <Arrow label="Previous brands" path="m15 18-6-6 6-6" disabled={edge.start} onClick={() => move(-1)} />
-              <Arrow label="More brands" path="m9 18 6-6-6-6" disabled={edge.end} onClick={() => move(1)} />
-            </div>
-          )}
+          <RowArrows of="brands" edge={edge} move={move} />
           <Link href={seeAllHref} className="inline-flex shrink-0 items-center gap-1 pb-1 text-[13px] font-bold text-ink transition hover:text-brand">
             See all
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>
@@ -73,13 +57,5 @@ export function BrandRibbon({
         })}
       </div>
     </section>
-  );
-}
-
-function Arrow({ label, path, disabled, onClick }: { label: string; path: string; disabled: boolean; onClick: () => void }) {
-  return (
-    <button type="button" aria-label={label} disabled={disabled} onClick={onClick} className="flex h-8 w-8 items-center justify-center rounded-full border border-surface-border bg-surface text-ink transition hover:border-ink disabled:opacity-35 disabled:hover:border-surface-border">
-      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={path} /></svg>
-    </button>
   );
 }

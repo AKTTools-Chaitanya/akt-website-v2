@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { Product } from '@/lib/types';
 import { ProductCard } from './ProductCard';
+import { RowArrows, useSlidingRow } from './RowArrows';
 import { SectionHead } from './SectionHead';
 import { Segmented } from './Segmented';
 
@@ -48,27 +49,28 @@ export function HotSellingRail({ tabs }: { tabs: ProductTab[] }) {
 
 /**
  * Back in Stock — the New App's BackInStockSection: eyebrow "Restocked" + "Back in Stock" +
- * subtitle, a segmented control (Tools / Spare Parts) when both are present, and a grid of up to 4.
+ * subtitle, a segmented control (Tools / Spare Parts) when both are present, and one sliding row holding every
+ * product the home API sent. Desktop gets arrows, phones swipe.
  */
 export function BackInStockTabs({ tabs }: { tabs: ProductTab[] }) {
   const [active, setActive] = useState(0);
+  const { row, edge, measure, move } = useSlidingRow(active);
   if (!tabs.length) return null;
   const cur = tabs[Math.min(active, tabs.length - 1)]!;
 
   return (
     <section className="container-x mt-10 sm:mt-12">
-      <SectionHead eyebrow="Restocked" title="Back in Stock" subtitle="Products that returned to stock" seeAllHref={cur.viewAllHref} />
+      <SectionHead eyebrow="Restocked" title="Back in Stock" subtitle="Products that returned to stock" seeAllHref={cur.viewAllHref} arrows={<RowArrows of="products" edge={edge} move={move} />} />
       {tabs.length > 1 && (
         <div className="mt-3 overflow-x-auto scrollbar-hide">
           <Segmented options={tabs} selected={active} onSelect={setActive} />
         </div>
       )}
-      {/* Same card width as the rails (not a stretched 4-col grid, which made these boxes too big on
-          desktop): 2 per row on mobile, a left-aligned row of rail-width cards on desktop. */}
-      <div className="mt-4 flex flex-wrap gap-3 sm:gap-4">
-        {cur.products.slice(0, 4).map((p) => (
-          <div key={String(p.pro_id)} className="w-[46%] sm:w-[210px]">
-            <ProductCard p={p} />
+      {/* Same card width as the other rails. The key gives each tab a new row, so it opens at its start. */}
+      <div key={cur.key} ref={row} onScroll={measure} className="scrollbar-hide mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1" data-testid="back-in-stock-row">
+        {cur.products.map((p) => (
+          <div key={String(p.pro_id)} className="w-[44%] shrink-0 snap-start sm:w-[210px]">
+            <ProductCard p={p} listName="Back in Stock" />
           </div>
         ))}
       </div>

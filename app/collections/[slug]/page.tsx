@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getHomeView } from '@/lib/home';
-import { getCollection } from '@/lib/collections';
+import { collectionProducts, getCollection } from '@/lib/collections';
 import { ProductGrid } from '@/components/ProductGrid';
 import { buildMetadata } from '@/lib/seo';
 
@@ -26,8 +26,7 @@ export default async function CollectionPage({ params }: { params: { slug: strin
   if (!c) notFound();
 
   const view = await getHomeView();
-  const section = view.sections.find((s) => s.key === c.key && s.kind === 'products');
-  const products = section?.products ?? [];
+  const products = collectionProducts(c, view.sections);
 
   return (
     <div className="container-x py-6">

@@ -42,4 +42,28 @@ describe('getHomeView see-all hrefs (ED-1)', () => {
     // None of the see-all links point at the dead empty-query search.
     for (const href of Object.values(bykey)) expect(href).not.toMatch(/\/search\?sort=/);
   });
+
+  it('never searches for a section\'s own title (the exact sections of the live home page)', async () => {
+    const item = { id: 1, name: 'A', slug: 'a', price: 10 };
+    const sec = (key: string, title: string, see_all: unknown) => ({ key, title, see_all, items: [item] });
+    stubHome([
+      sec('hot_selling_tools', 'Hot Selling - Tools', { type: 'hot_selling', id: 0, group: 'tools' }),
+      sec('hot_selling_spare', 'Hot Selling - Spare Parts', { type: 'hot_selling', id: 0, group: 'spare' }),
+      sec('hot_selling_stencil', 'Hot Selling - Stencil & IC', { type: 'hot_selling', id: 0, group: 'stencil' }),
+      sec('back_in_stock_tools', 'Back in stock - Tools', { type: 'back_in_stock', id: 0, group: 'tools' }),
+      sec('back_in_stock_spare', 'Back in stock - Spare parts', { type: 'back_in_stock', id: 0, group: 'spare' }),
+      sec('products_by_category', 'Tools', { type: 'category', id: 5 }), // category list unavailable here
+      sec('something_new', 'A future section', { type: 'not_known_yet', id: 0 }),
+    ]);
+    const hrefs = (await getHomeView()).sections.map((s) => [s.key, s.seeAllHref]);
+    expect(hrefs).toEqual([
+      ['hot_selling_tools', '/collections/best-sellers'],
+      ['hot_selling_spare', '/collections/best-sellers'],
+      ['hot_selling_stencil', '/collections/best-sellers'],
+      ['back_in_stock_tools', undefined],
+      ['back_in_stock_spare', undefined],
+      ['products_by_category', undefined],
+      ['something_new', undefined],
+    ]);
+  });
 });

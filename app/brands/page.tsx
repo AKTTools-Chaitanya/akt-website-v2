@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { getBrands } from '@/lib/catalog';
-import { brandUrl } from '@/lib/config';
+import { brandUrl, isListed } from '@/lib/config';
 import { mediaUrl } from '@/lib/media';
 import { buildMetadata } from '@/lib/seo';
 
@@ -22,7 +22,7 @@ export function generateMetadata(): Metadata {
 }
 
 export default async function BrandsPage() {
-  const brands = await getBrands();
+  const brands = (await getBrands()).filter((b) => isListed(brandUrl(b.slug)));
 
   return (
     <div className="container-x py-8">

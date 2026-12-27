@@ -144,6 +144,13 @@ export function taxonomyUrl(...slugs: string[]) {
 export function brandUrl(slug: string) {
   return `/product-category/popular-brands/${slug}`;
 }
+/** Empty pages the owner asked to leave out of every list (27 Dec 2026). They still open from old links.
+ *  Fixed list: the category and brand data carries no product counts. Delete a line once it has products. */
+const HIDDEN_LINKS = new Set([
+  '/product-category/comming-soon',
+  '/product-category/popular-brands/black-stencil',
+]);
+export const isListed = (href: string) => !HIDDEN_LINKS.has(href);
 export function searchUrl(q: string) {
   return `/search?q=${encodeURIComponent(q)}`;
 }

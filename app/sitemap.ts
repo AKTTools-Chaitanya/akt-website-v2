@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { config, productUrl, categoryUrl, brandUrl } from '@/lib/config';
+import { config, productUrl, categoryUrl, brandUrl, isListed } from '@/lib/config';
 import { absoluteUrl } from '@/lib/seo';
 import { getAllProductSlugs } from '@/lib/search';
 import { getBrands, getCategoriesMeta, getCategoryNav } from '@/lib/catalog';
@@ -32,7 +32,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...POLICY_LINKS.map((l) => ({ url: absoluteUrl(l.href), lastModified: now, changeFrequency: 'yearly' as const, priority: 0.3 })),
   ];
 
-  const categoryPages: MetadataRoute.Sitemap = cats.map((c) => ({
+  const categoryPages: MetadataRoute.Sitemap = cats.filter((c) => isListed(categoryUrl(c.slug))).map((c) => ({
     url: absoluteUrl(categoryUrl(c.slug)),
     lastModified: now,
     changeFrequency: 'weekly',
@@ -51,7 +51,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })),
   );
 
-  const brandPages: MetadataRoute.Sitemap = brands.map((b) => ({
+  const brandPages: MetadataRoute.Sitemap = brands.filter((b) => isListed(brandUrl(b.slug))).map((b) => ({
     url: absoluteUrl(brandUrl(b.slug)),
     lastModified: now,
     changeFrequency: 'weekly',
