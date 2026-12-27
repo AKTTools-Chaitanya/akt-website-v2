@@ -34,7 +34,7 @@ export function CategoryMosaic({ cards }: { cards: MosaicCard[] }) {
       <SectionHead eyebrow="Browse the catalogue" title={heading(ready.map((c) => c.title))} />
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {ready.map((c) => (
-          <Link key={c.title} href={c.href ?? '/search'} className="group flex items-stretch gap-3 rounded-card border border-surface-border bg-surface p-3 transition hover:border-brand/40 sm:gap-5 sm:p-5">
+          <Link key={c.title} href={c.href ?? '/categories'} className="group flex items-stretch gap-3 rounded-card border border-surface-border bg-surface p-3 transition hover:border-brand/40 sm:gap-5 sm:p-5">
             <div className="grid aspect-square w-[42%] shrink-0 grid-cols-[1.4fr_1fr] gap-1.5 sm:w-[46%] sm:gap-2">
               <Frame src={c.images[0]!} alt={c.title} lead />
               <div className="grid grid-rows-3 gap-1.5 sm:gap-2">

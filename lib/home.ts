@@ -171,6 +171,10 @@ function intentHref(intent: Intent | null | undefined, maps: SlugMaps, fallbackL
     case 'deals':
     case 'discount':
       return '/collections/deals';
+    case 'hot_selling': // every group (tools, spare parts, stencil) is on this one page
+      return '/collections/best-sellers';
+    case 'back_in_stock': // no list page exists for it
+      return undefined;
     case 'category': {
       const slug = id ? maps.cat.get(id) : undefined;
       return slug ? categoryUrl(slug) : fallbackLabel ? searchUrl(fallbackLabel) : undefined;
@@ -322,7 +326,9 @@ export async function getHomeView(): Promise<HomeView> {
 
     const items = (s.items ?? []) as RawItem[];
     const kind = classify(s.key, items);
-    const seeAllHref = intentHref(s.see_all as Intent | null, maps, s.title ?? undefined);
+    // No title here: searching for a section's own name ("Hot Selling - Tools") finds unrelated products.
+    // Without a true list page the section simply has no "See all".
+    const seeAllHref = intentHref(s.see_all as Intent | null, maps);
     const base = {
       renderKey: `${s.key}:${index}`,
       key: s.key,

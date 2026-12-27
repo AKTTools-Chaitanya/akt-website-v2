@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { getCategoriesMeta, getBrands } from '@/lib/catalog';
-import { categoryUrl, brandUrl } from '@/lib/config';
+import { categoryUrl, brandUrl, isListed } from '@/lib/config';
 import { mediaUrl } from '@/lib/media';
 import { buildMetadata } from '@/lib/seo';
 import { CategoriesBrowse, type Tile } from '@/components/CategoriesBrowse';
@@ -29,14 +29,14 @@ export default async function CategoriesPage() {
     slug: c.slug,
     image: c.image ?? '',
     href: categoryUrl(c.slug),
-  }));
+  })).filter((t) => isListed(t.href));
   const brandTiles: Tile[] = brands.map((b) => ({
     id: String(b.brand_id),
     name: b.brand_name,
     slug: b.slug,
     image: mediaUrl(b.brand_image_path, b.brand_image),
     href: brandUrl(b.slug),
-  }));
+  })).filter((t) => isListed(t.href));
 
   return (
     <div className="container-x pb-8 pt-2 lg:py-8">

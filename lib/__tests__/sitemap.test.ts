@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../search', () => ({ getAllProductSlugs: vi.fn(async () => ['solder-wire', 'screwdriver-set']) }));
 vi.mock('../catalog', () => ({
-  getCategoriesMeta: vi.fn(async () => [{ cat_id: '7', cat_name: 'Mobile Repairing Tools', slug: 'mobile-repairing-tools' }]),
-  getBrands: vi.fn(async () => [{ brand_id: '1', brand_name: 'Relife', slug: 'relife' }]),
+  getCategoriesMeta: vi.fn(async () => [{ cat_id: '7', cat_name: 'Mobile Repairing Tools', slug: 'mobile-repairing-tools' }, { cat_id: '14', cat_name: 'Coming Soon', slug: 'comming-soon' }]),
+  getBrands: vi.fn(async () => [{ brand_id: '1', brand_name: 'Relife', slug: 'relife' }, { brand_id: '20', brand_name: 'Black Stencil', slug: 'black-stencil' }]),
   getCategoryNav: vi.fn(async () => [
     {
       id: '7',
@@ -38,6 +38,9 @@ describe('sitemap inclusion / exclusion', () => {
     // canonical two-segment subcategory page is now included
     expect(urls.some((u) => u.endsWith('/product-category/mobile-repairing-tools/microscope'))).toBe(true);
     expect(urls.some((u) => u.includes('/product-category/popular-brands/relife'))).toBe(true);
+
+    // excluded — the two empty pages the owner asked to hide
+    expect(urls.filter((u) => /comming-soon|black-stencil/.test(u))).toEqual([]);
 
     // excluded — /search is noindex,follow
     expect(urls.some((u) => /\/search(\?|$)/.test(u))).toBe(false);

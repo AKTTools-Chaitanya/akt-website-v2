@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../catalog', () => ({
-  getCategoryNav: vi.fn(async () => [{ name: 'Software ', href: '/product-category/software', subcategories: [{ name: 'Software Box', href: '/product-category/software/box' }] }]),
-  getBrands: vi.fn(async () => [{ brand_name: 'Relife', slug: 'relife' }, { brand_name: 'Other', slug: 'other' }]),
+  getCategoryNav: vi.fn(async () => [{ name: 'Software ', href: '/product-category/software', subcategories: [{ name: 'Software Box', href: '/product-category/software/box' }] }, { name: 'Coming Soon', href: '/product-category/comming-soon', subcategories: [] }]),
+  getBrands: vi.fn(async () => [{ brand_name: 'Relife', slug: 'relife' }, { brand_name: 'Other', slug: 'other' }, { brand_name: 'Black Stencil', slug: 'black-stencil' }]),
 }));
 
 import { GET } from '../../app/llms.txt/route';
@@ -17,6 +17,7 @@ describe('/llms.txt', () => {
     expect(text).toMatch(/- \[Software\]\(https:\/\/\S+\/product-category\/software\)\n {2}- \[Software Box\]/);
     expect(text).toMatch(/\[Relife\]\(https:\/\/\S+popular-brands\/relife\)/);
     expect(text).not.toContain('[Other]');
+    expect(text).not.toMatch(/comming-soon|black-stencil/);
     for (const f of faqs) expect(text).toContain(f.answer);
   });
 

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getCategoryNav, getBrands } from '@/lib/catalog';
-import { brandUrl } from '@/lib/config';
+import { brandUrl, isListed } from '@/lib/config';
 import { Collapsible } from './Collapsible';
 
 /**
@@ -10,7 +10,9 @@ import { Collapsible } from './Collapsible';
  * All data is the existing cached taxonomy / brand list — no new backend.
  */
 export async function SeoLinks() {
-  const [nav, brands] = await Promise.all([getCategoryNav().catch(() => []), getBrands().catch(() => [])]);
+  const [allNav, allBrands] = await Promise.all([getCategoryNav().catch(() => []), getBrands().catch(() => [])]);
+  const nav = allNav.filter((c) => isListed(c.href));
+  const brands = allBrands.filter((b) => isListed(brandUrl(b.slug)));
   if (!nav.length && !brands.length) return null;
 
   const sep = <i className="not-italic text-surface-border">|</i>;

@@ -1,5 +1,5 @@
 import { getBrands, getCategoryNav } from '@/lib/catalog';
-import { brandUrl } from '@/lib/config';
+import { brandUrl, isListed } from '@/lib/config';
 import { faqs } from '@/lib/faq';
 import { POLICY_LINKS, legal } from '@/lib/legal';
 import { absoluteUrl } from '@/lib/seo';
@@ -13,7 +13,7 @@ export async function GET() {
   // An outage arrives as empty lists. Ask the reader to come back rather than publish a guide without them.
   if (!categories.length || !brands.length) return new Response('Temporarily unavailable\n', { status: 503, headers: { 'Retry-After': '600' } });
   const link = (label: string, path: string) => `- [${label.trim()}](${absoluteUrl(path)})`;
-  const named = brands.filter((b) => b.slug && b.brand_name?.trim() && b.brand_name.trim().toLowerCase() !== 'other');
+  const named = brands.filter((b) => b.slug && isListed(brandUrl(b.slug)) && b.brand_name?.trim() && b.brand_name.trim().toLowerCase() !== 'other');
 
   const text = [
     '# Akinfo Tools',
@@ -30,7 +30,7 @@ export async function GET() {
     '',
     '## Categories',
     '',
-    ...categories.flatMap((c) => [link(c.name, c.href), ...c.subcategories.map((s) => `  ${link(s.name, s.href)}`)]),
+    ...categories.filter((c) => isListed(c.href)).flatMap((c) => [link(c.name, c.href), ...c.subcategories.map((s) => `  ${link(s.name, s.href)}`)]),
     '',
     '## Brands',
     '',

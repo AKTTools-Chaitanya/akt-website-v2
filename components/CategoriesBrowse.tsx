@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 
@@ -13,6 +13,10 @@ export type Tile = { id: string; name: string; slug: string; image: string; href
  */
 export function CategoriesBrowse({ categories, brands }: { categories: Tile[]; brands: Tile[] }) {
   const [tab, setTab] = useState<'categories' | 'brands'>('categories');
+  // Old saved links to /categories#brands open the Brands tab.
+  useEffect(() => {
+    if (window.location.hash === '#brands') setTab('brands');
+  }, []);
   const mobileItems = tab === 'categories' ? categories : brands;
 
   return (

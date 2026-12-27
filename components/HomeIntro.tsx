@@ -23,7 +23,7 @@ const BRANDS: { label: string; href: string }[] = [
   { label: 'MaAnt', href: '/product-category/popular-brands/maant' },
   { label: 'Quick', href: '/product-category/popular-brands/quick' },
   { label: 'Qianli', href: '/product-category/popular-brands/qianli' },
-  { label: 'All brands', href: '/categories#brands' },
+  { label: 'All brands', href: '/brands' },
 ];
 
 export function HomeIntro() {
