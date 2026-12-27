@@ -43,6 +43,16 @@ describe('ProductCard (home/PDP/search shelf card)', () => {
     expect(screen.getByTestId('quickadd')).toHaveAttribute('data-disabled', 'true');
   });
 
+  it.each([
+    [{ min_order: 3, jump_value: 1 }, 'Minimum 3'],
+    [{ min_order: 3, jump: 1 }, 'Minimum 3'],
+    [{ min_order: 3 }, 'Minimum 3'],
+    [{ min_order: 30, jump: 30 }, 'Pack of 30'],
+  ])('minimum order %o reads "%s"', (o, label) => {
+    render(<ProductCard p={product(o)} />);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
   it('links to the product via its slug', () => {
     render(<ProductCard p={product({ pro_url: 'soldering-iron' })} />);
     expect(screen.getByRole('link')).toHaveAttribute('href', expect.stringContaining('soldering-iron'));

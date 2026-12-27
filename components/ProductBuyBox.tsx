@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useCart, type CartItem } from '@/lib/cart';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem } from '@/lib/analytics';
+import { addLabel } from '@/lib/pack-label';
 
 /**
  * PDP buy box — MOQ-aware quantity stepper + Add to cart, wired to the EXISTING website cart
@@ -28,7 +29,6 @@ export function ProductBuyBox({
   const [added, setAdded] = useState(false);
   const cap = pack.max ?? Number.POSITIVE_INFINITY;
   const canBuy = available && !priceUnavailable;
-  const isPack = pack.min > 1; // a wholesale pack → the CTA names the pack, as in the New App
 
   const dec = () => setQty((q) => Math.max(pack.min, q - pack.jump));
   const inc = () => setQty((q) => Math.min(cap, q + pack.jump));
@@ -78,7 +78,7 @@ export function ProductBuyBox({
           disabled={!canBuy}
           className="h-12 flex-1 rounded-xl bg-brand px-6 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {!available ? 'Out of stock' : priceUnavailable ? 'Price unavailable' : added ? 'Added to cart ✓' : isPack ? `Add pack of ${pack.min}` : 'Add to cart'}
+          {!available ? 'Out of stock' : priceUnavailable ? 'Price unavailable' : added ? 'Added to cart ✓' : addLabel(pack.min, pack.jump, qty)}
         </button>
       </div>
       {moqNote && <p className="mt-2 text-xs text-ink-muted">{moqNote}</p>}

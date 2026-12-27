@@ -5,7 +5,7 @@ import { ProductGallery } from '../ProductGallery';
 
 // next/image → a plain <img>, so the viewer's presentation is tested without the optimizer.
 vi.mock('next/image', () => ({
-  default: (p: { alt: string; src: string }) => <img alt={p.alt} src={p.src} />,
+  default: (p: { alt: string; src: string; onError?: () => void }) => <img alt={p.alt} src={p.src} onError={p.onError} />,
 }));
 
 const IMG = (n: number) => `https://akinfotools.com/assets/upload/products/${n}.jpg`;
@@ -72,6 +72,19 @@ describe('ProductImageViewer — paging', () => {
     expect(screen.getByTestId('product-image-viewer-counter')).toHaveTextContent('2 / 3');
     r.rerender(<ProductImageViewer open images={[IMG(1), IMG(2), IMG(3)]} initialIndex={2} name="VIVO" onClose={() => {}} />);
     expect(screen.getByTestId('product-image-viewer-counter')).toHaveTextContent('3 / 3');
+  });
+});
+
+describe('ProductImageViewer — a photo that fails', () => {
+  it('shows the placeholder, and paging and zoom still work', () => {
+    render(<ProductImageViewer open images={[IMG(1), IMG(2)]} name="VIVO" onClose={() => {}} />);
+    fireEvent.error(screen.getByAltText('VIVO — photo 1 of 2'));
+    expect(screen.queryByAltText('VIVO — photo 1 of 2')).toBeNull();
+    expect(screen.getByTestId('no-photo')).toHaveClass('text-white');
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(scaleOf()).not.toBe('1.00');
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(screen.getByAltText('VIVO — photo 2 of 2')).toBeInTheDocument();
   });
 });
 

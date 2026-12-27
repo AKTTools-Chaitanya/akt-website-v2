@@ -4,6 +4,7 @@ import { useCart, type CartItem } from '@/lib/cart';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem } from '@/lib/analytics';
 import { formatINR } from '@/lib/price';
+import { addLabel, isPack, minimumLabel } from '@/lib/pack-label';
 
 /**
  * PDP mobile sticky add bar (New-App parity). On <lg it pins the price + Add-to-cart to the bottom of
@@ -45,7 +46,7 @@ export function ProductStickyBuy({
     else { setQty(item.id, next); track.removeFromCart(unit(pack.jump)); }
   };
 
-  const unitLabel = pack.min > 1 ? `Min ${pack.min}${pack.jump > 1 ? ` · ×${pack.jump}` : ''}` : 'per piece';
+  const unitLabel = isPack(pack.min, pack.jump) ? `Min ${pack.min} · ×${pack.jump}` : minimumLabel(pack.min, pack.jump) || 'per piece';
 
   return (
     <div
@@ -75,7 +76,7 @@ export function ProductStickyBuy({
             onClick={onAdd}
             className="h-12 min-w-[9.5rem] rounded-xl bg-brand px-6 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-700"
           >
-            {pack.min > 1 ? `Add pack of ${pack.min}` : 'Add to cart'}
+            {addLabel(pack.min, pack.jump)}
           </button>
         ) : (
           <div className="inline-flex h-12 items-center rounded-xl bg-brand text-white" aria-label="Quantity in cart">

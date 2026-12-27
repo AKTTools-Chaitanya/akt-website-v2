@@ -105,6 +105,15 @@ export const org = {
 };
 
 /**
+ * Importer shown on the product page beside the country of origin. Leave empty until the owner gives the
+ * exact legal name and address: nothing is shown until BOTH are filled in.
+ */
+export const importer = {
+  name: '',
+  address: '',
+};
+
+/**
  * "The Bench" homepage settings. These are BUSINESS policy, not product data — AKT confirms the
  * exact values. Kept here so a single edit changes the whole site (no code hunting).
  */

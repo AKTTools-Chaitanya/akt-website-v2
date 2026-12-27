@@ -27,12 +27,14 @@ const HOST = process.env.MEILI_HOST ?? 'http://127.0.0.1:7700';
 
 /* The same environment guard the builder enforces, repeated here so validation cannot be pointed
    at a staging source by mistake and then wave a production promotion through. */
-if (!/akinfotools\.com$/i.test(new URL(API).host.replace(/^www\./, ''))) {
-  console.error(`FATAL: validation only accepts the production api. Got ${API}.`);
-  process.exit(3);
-}
-if (!(NEXT_P.startsWith('prod_') && NEXT_T.startsWith('prod_'))) {
-  console.error(`FATAL: replacement indexes must be prod_-prefixed. Got ${NEXT_P} / ${NEXT_T}.`);
+/* AKT-AVAIL 2026-12-26: staging may now be validated too, but source and indexes must still belong
+   to the SAME environment, so a staging source can never wave a production promotion through. */
+const host = new URL(API).host.replace(/^www\./, '');
+const names = [NEXT_P, NEXT_T, LIVE_P, LIVE_T];
+const okProd = host === 'akinfotools.com' && names.every((n) => n.startsWith('prod_'));
+const okStaging = host === 'mrtechnobaba.co.in' && names.every((n) => n.startsWith('app_'));
+if (!okProd && !okStaging) {
+  console.error(`FATAL: source and indexes are not from one environment. Got ${host} with ${names.join(' / ')}.`);
   process.exit(3);
 }
 if (NEXT_P === LIVE_P || NEXT_T === LIVE_T) {
@@ -154,8 +156,13 @@ async function loadDocs(ix, fields) {
   return out;
 }
 console.log('\n=== field accuracy vs production source ===');
-const idx = await loadDocs(NEXT_P, ['id', 'price', 'mrp', 'discount_pct', 'qty', 'in_stock', 'brand', 'cat', 'scat', 'name', 'created_ts']);
+const idx = await loadDocs(NEXT_P, ['id', 'price', 'mrp', 'discount_pct', 'qty', 'min_order', 'in_stock', 'brand', 'cat', 'scat', 'name', 'created_ts']);
 ck('full document pass', idx.size === sp.numberOfDocuments, `${idx.size} of ${sp.numberOfDocuments} documents read`);
+{ /* AKT-AVAIL: the rule must hold for EVERY document, not only the sampled page */
+  const wrong = [...idx.values()].filter((d) => Boolean(d.in_stock) !== (Number(d.qty) >= Math.max(1, Number(d.min_order) || 1)));
+  const low = [...idx.values()].filter((d) => Number(d.qty) > 0 && Number(d.qty) < Number(d.min_order));
+  ck('stock rule holds for every document', wrong.length === 0, `${wrong.length} wrong of ${idx.size}; ${low.length} below their minimum`);
+}
 const page = await apiProducts({ type: 'all', limit: '400', page: '1', include_oos: '1', fields: 'index' });
 const rows = (page.data?.products ?? []).filter((p) => p.pro_id);
 const byId = new Map();
@@ -176,7 +183,9 @@ for (const r of rows) byId.set(String(r.pro_id), r);
     if (Number(d.price) !== expPrice) { bad.price++; problems.push(`price ${d.price}!=${expPrice}`); }
     if (Number(d.mrp) !== mrp) { bad.mrp++; problems.push(`mrp ${d.mrp}!=${mrp}`); }
     if (Number(d.qty) !== qty) { bad.qty++; problems.push(`qty ${d.qty}!=${qty}`); }
-    if (Boolean(d.in_stock) !== (qty > 0)) { bad.stock++; problems.push(`in_stock ${d.in_stock} vs qty ${qty}`); }
+    /* AKT-AVAIL: in stock only when qty covers the minimum order */
+    const min = Math.max(1, Number(src.min_order) || 1);
+    if (Boolean(d.in_stock) !== (qty >= min)) { bad.stock++; problems.push(`in_stock ${d.in_stock} vs qty ${qty} min ${min}`); }
     if (clean(d.brand) !== clean(src.brand_name)) { bad.brand++; problems.push(`brand ${JSON.stringify(d.brand)}!=${JSON.stringify(src.brand_name)}`); }
     if (clean(d.cat) !== clean(src.cat_name)) { bad.cat++; problems.push(`cat ${JSON.stringify(d.cat)}!=${JSON.stringify(src.cat_name)}`); }
     if (clean(d.scat) !== clean(src.scat_name)) { bad.scat++; problems.push(`scat ${JSON.stringify(d.scat)}!=${JSON.stringify(src.scat_name)}`); }

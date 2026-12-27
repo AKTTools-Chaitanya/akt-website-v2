@@ -1,4 +1,5 @@
 import type { Product, PriceView } from './types';
+import { isPhotoUrl } from './media';
 
 const inr = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -31,11 +32,11 @@ export function priceView(p: Pick<Product, 'pro_actual_price' | 'pro_discounted_
 }
 
 export function firstImage(pro_image: string): string {
-  return (pro_image || '').split(',').map((s) => s.trim()).filter(Boolean)[0] ?? '';
+  return allImages(pro_image)[0] ?? '';
 }
 
 export function allImages(pro_image: string): string[] {
-  return (pro_image || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return (pro_image || '').split(',').map((s) => s.trim()).filter(isPhotoUrl);
 }
 
 /**
