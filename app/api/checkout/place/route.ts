@@ -5,6 +5,7 @@ import { sharedCart } from '@/lib/shared-cart';
 import { listAddresses } from '@/lib/addresses-api';
 import { viewCheckout, courierCharges, submitCheckout, dropTransaction, shippingRateParam, toPaise, type CourierOption, type SubmitResult, CheckoutUnavailableError } from '@/lib/checkout-api';
 import { resolveIdentity, readIdentity, writeIdentity, clearIdentity, secretMisconfigured, contentsKey } from '@/lib/checkout-identity';
+import { courierGoneMessage } from '@/lib/checkout-gate';
 import { parse, placeOrderBody } from '@/lib/validate';
 import type { PlaceResult } from '@/lib/cart-types';
 
@@ -79,6 +80,13 @@ export async function POST(req: NextRequest) {
     const options = await courierCharges({ weightKg: totals.weightKg, pincode: address.pincode, address: address.address1, phone: session.user.phone || '' });
     const option = pickOption(options, shippingMethod);
     if (!option) return NextResponse.json({ ok: false, code: 'no_delivery', message: 'We could not find a delivery option for this address.' }, { status: 409, headers: NO_STORE });
+    // AKT-COURIERGONE (owner, 28 Dec 2026: "customer asked to choose a courier again"): never switch the customer
+    // to another courier and price. Refused BEFORE anything is created, and before an earlier unpaid order is
+    // retired below, so that order, its payment session and its wallet hold stay as they are. A resume with its
+    // courier still offered never gets here. ('standard' is the page's "nothing chosen" filler, not a courier.)
+    if (option.id !== shippingMethod && shippingMethod !== 'standard') {
+      return NextResponse.json({ ok: false, code: 'courier_unavailable', message: courierGoneMessage(shippingMethod) }, { status: 409, headers: NO_STORE });
+    }
     if (totals.minimumOrder && !totals.minimumOrder.met) {
       return NextResponse.json({ ok: false, code: 'below_mov', message: 'Your cart is below the minimum order value.' }, { status: 409, headers: NO_STORE });
     }

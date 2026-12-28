@@ -88,3 +88,6 @@ html[data-ui] main div.mt-12.space-y-8:has(> section > h2) > section { position:
 
 /* 7. Checkout: a cool page ground in place of the warm grey */
 html[data-ui] main > .min-h-screen[class~="bg-surface-alt"] { background-color: #F5F9FC; }
+
+/* Cards on a phone that are parts of one card on a computer (product page buying box) */
+@media (min-width: 1024px) { html[data-ui] main [data-flat-desktop][data-flat-desktop] { box-shadow: none !important; } }

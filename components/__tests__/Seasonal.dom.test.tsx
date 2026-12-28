@@ -19,13 +19,13 @@ const box = () => screen.getByRole('combobox', { name: 'Search products' }) as H
 const moving = () => screen.queryByTestId('moving-search')?.textContent;
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: Date.parse('2026-12-30T12:00:00+05:30') });
+  vi.useFakeTimers({ now: Date.parse('2026-12-31T12:00:00+05:30') });
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 300 });
   HTMLCanvasElement.prototype.getContext = (() => null) as never;
   nav.path = '/';
   less(false);
 });
-afterEach(() => { cleanup(); act(() => setMovingText({ names: [], paused: false })); vi.useRealTimers(); });
+afterEach(() => { cleanup(); document.documentElement.removeAttribute('data-ny-off'); act(() => setMovingText({ names: [], paused: false })); vi.useRealTimers(); });
 
 it('the strip shows the three messages in turn, and pause holds them', () => {
   render(<NewYearStrip />);
@@ -63,11 +63,24 @@ it('the strip still goes when the clock is a little behind the timer at midnight
   wait(1_100); expect(strip()).toBeNull();
 });
 
-it('a cached page opened after the holiday hides the strip before the first paint', () => {
-  const marks = (now: string) => { vi.setSystemTime(Date.parse(now)); document.documentElement.removeAttribute('data-ny-over'); new Function(PAGE_MARKS)(); return document.documentElement.hasAttribute('data-ny-over'); };
+const off = () => document.documentElement.hasAttribute('data-ny-off');
+
+it('a cached page hides the strip outside its days, before the first paint', () => {
+  const marks = (now: string) => { vi.setSystemTime(Date.parse(now)); document.documentElement.removeAttribute('data-ny-off'); new Function(PAGE_MARKS)(); return off(); };
+  expect(marks('2026-12-30T23:59:59+05:30')).toBe(true);
+  expect(marks('2026-12-31T00:00:00+05:30')).toBe(false);
   expect(marks('2027-01-01T23:59:59+05:30')).toBe(false);
   expect(marks('2027-01-02T00:00:00+05:30')).toBe(true);
-  document.documentElement.removeAttribute('data-ny-over');
+  document.documentElement.removeAttribute('data-ny-off');
+});
+
+it('a page left open since before 31 December shows the strip when the customer comes back to it, not while reading', () => {
+  vi.setSystemTime(Date.parse('2026-12-30T23:59:30+05:30'));
+  render(<NewYearStrip />);
+  expect(off()).toBe(true);
+  wait(60_000); expect(off()).toBe(true);
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(off()).toBe(false);
 });
 
 it('with reduced motion nothing moves until play is pressed, and the search box keeps its normal text', () => {
@@ -82,16 +95,15 @@ it('with reduced motion nothing moves until play is pressed, and the search box 
   expect(moving()).toBe('Search tools, parts or brands…');
 });
 
-it('the search box types the names, never as its value, and stops on focus or typing', () => {
+it('the search box shows the names in turn in plain text, never as its value, and stops on focus or typing', () => {
   render(<><SearchNames names={['Eagle Blade', 'Doctor Tape']} /><SearchAutocomplete /></>);
   expect(moving()).toBe('Search tools, parts or brands…');
-  const seen = new Set<string>();
-  for (let i = 0; i < 200; i++) { wait(80); seen.add(moving()!); expect(box().value).toBe(''); }
-  expect(seen).toContain('Search Eagle Blade');
-  expect(seen).toContain('Search Doctor Tape');
-  const again = new Set<string>(); // the names keep looping
-  for (let i = 0; i < 200; i++) { wait(80); again.add(moving()!); }
-  expect(again).toContain('Search Eagle Blade');
+  wait(3440 + 220); expect(moving()).toBe('Search for Eagle Blade');
+  expect(screen.getByTestId('moving-search').innerHTML).not.toMatch(/bold|border|text-ink"|text-brand/);
+  wait(3200); expect(moving()).toBe('Search for Eagle Blade'); // the whole name stays at least 3 seconds
+  wait(240); expect(moving()).toBe('Search for Doctor Tape');
+  wait(3440); expect(moving()).toBe('Search for Eagle Blade'); // looping
+  expect(box().value).toBe('');
   fireEvent.focus(box());
   expect(moving()).toBeUndefined();
   fireEvent.change(box(), { target: { value: 'relife' } });

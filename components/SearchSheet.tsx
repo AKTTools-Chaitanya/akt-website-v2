@@ -44,7 +44,7 @@ export function SearchSheet({ variant }: { variant: 'pill' | 'icon' }) {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Search tools, parts or brands"
-          className="flex h-12 w-full items-center gap-3 rounded-2xl bg-surface-alt px-4 text-left text-[15px] text-ink-muted shadow-card transition active:bg-surface-strong"
+          className="flex h-12 w-full items-center gap-3 rounded-2xl bg-surface-alt px-4 text-left text-[15px] text-ink-soft shadow-card transition active:bg-surface-strong"
         >
           {glyph('h-5 w-5 shrink-0 text-brand')}
           {open ? <span className="truncate">{SEARCH_HINT}</span> : <MovingSearchText />}

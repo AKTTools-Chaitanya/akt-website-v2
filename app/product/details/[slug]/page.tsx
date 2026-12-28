@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { findProduct } from '@/lib/product-lookup';
@@ -8,6 +9,7 @@ import { withDealPrices } from '@/lib/deal-prices';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl, bench, importer } from '@/lib/config';
 import { importerText } from '@/lib/origin';
+import { returnPolicy } from '@/lib/legal';
 import { uiCards } from '@/lib/theme';
 import { buildMetadata, productSchema, productTitle, breadcrumbSchema } from '@/lib/seo';
 import { seoOverride } from '@/lib/seo-overrides';
@@ -16,11 +18,11 @@ import { ViewItemTracker } from '@/components/ViewItemTracker';
 import { RecentlyViewedTracker } from '@/components/RecentlyViewedTracker';
 import { SetMobileTitle } from '@/lib/mobile-header';
 import { ProductGallery } from '@/components/ProductGallery';
-import { ProductBuyBox } from '@/components/ProductBuyBox';
+import { ProductBuyArea } from '@/components/ProductBuyArea';
 import { ProductStickyBuy } from '@/components/ProductStickyBuy';
 import { ProductSections } from '@/components/ProductSections';
 import { ProductPackNote } from '@/components/ProductPackNote';
-import { SpecTable, FeatureList, BuyBoxHighlights } from '@/components/ProductContent';
+import { BuyBoxHighlights } from '@/components/ProductContent';
 import { ProductCard } from '@/components/ProductCard';
 
 type Params = { params: { slug: string } };
@@ -109,7 +111,7 @@ export default async function ProductPage({ params }: Params) {
   // Additional-information attributes — only real, present values (never invented).
   const attrs: PdpSpec[] = [];
   if (visibleBrand) attrs.push({ label: 'Brand', value: visibleBrand.name });
-  if (view.categoryPath.length) attrs.push({ label: 'Category', value: view.categoryPath.join(' › ') });
+  if (view.categoryPath.length) attrs.push({ label: 'Category', value: view.categoryPath.join(' › ').replaceAll('&amp;', '&') });
   if (p.sku) attrs.push({ label: 'SKU', value: String(p.sku) });
   const weight = Number((p as { weight?: unknown }).weight) || 0;
   if (weight > 0) attrs.push({ label: 'Weight', value: `${weight} kg` });
@@ -118,11 +120,6 @@ export default async function ProductPage({ params }: Params) {
   if (view.origin) attrs.push({ label: 'Country of origin', value: view.origin });
   const importedBy = importerText(p, importer);
   if (importedBy) attrs.push({ label: 'Importer', value: importedBy });
-
-  // Buy-box quick peek — a short spec/feature preview behind "More product details", so a desktop
-  // customer can glance at the essentials without scrolling to the full stacked sections below.
-  const morePreview = view.specs.length > 0 ? <SpecTable specs={view.specs.slice(0, 6)} /> : <FeatureList items={view.features.slice(0, 6)} />;
-  const hasMore = view.specs.length > 0 || view.features.length > 0;
 
   // Low-stock ("Only N left"): the New App shows the live count at/below its threshold (qty <= 5).
   // `bench.lowStockThreshold` mirrors that exact number; `available` already covers qty <= 0.
@@ -148,25 +145,23 @@ export default async function ProductPage({ params }: Params) {
         ))}
       </nav>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:gap-12">
-        <div className="lg:sticky lg:top-24 lg:self-start">
-          <ProductGallery images={view.gallery} name={p.pro_name} />
-        </div>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_256px] lg:items-start lg:gap-6 xl:grid-cols-[minmax(0,552fr)_minmax(0,332fr)_268px] xl:gap-8">
+        <ProductGallery images={view.gallery} name={p.pro_name} />
 
-        {/* Buy box — grouped, informative, not crowded */}
-        <div>
+        {/* Name and price */}
+        <div className="min-w-0">
           <SetMobileTitle title={p.pro_name} />
 
-          <h1 className="text-2xl font-semibold leading-snug tracking-tight lg:text-[28px]">{p.pro_name}</h1>
+          <h1 className="break-words text-[21px] font-bold leading-7 lg:text-2xl lg:leading-[31px]">{p.pro_name}</h1>
 
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft lg:mt-2">
             {visibleBrand && (
-              <Link href={`/product-category/popular-brands/${visibleBrand.slug}`} className="font-medium text-ink hover:text-brand">
+              <Link href={`/product-category/popular-brands/${visibleBrand.slug}`} className="text-[15px] font-bold text-brand-700 hover:underline">
                 {visibleBrand.name}
               </Link>
             )}
             {visibleBrand && p.sku ? <span aria-hidden className="text-ink-muted">·</span> : null}
-            {p.sku ? <span>SKU {p.sku}</span> : null}
+            {p.sku ? <span className="min-w-0 break-words">SKU {p.sku}</span> : null}
           </div>
 
           {/* Price */}
@@ -174,21 +169,20 @@ export default async function ProductPage({ params }: Params) {
             <p className="mt-4 text-lg font-semibold text-ink">Price unavailable — please contact us</p>
           ) : (
             <>
-              <div className="mt-4 flex items-baseline gap-3">
-                <span className="text-[32px] font-bold leading-none text-ink">{formatINR(pv.price)}</span>
+              <div className="mt-4 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                <span className="text-[32px] font-black leading-9 text-ink">{formatINR(pv.price)}</span>
                 {pv.onSale && (
                   <>
-                    <span className="text-lg text-ink-muted line-through">{formatINR(pv.mrp)}</span>
-                    <span className="rounded-md bg-brand-50 px-2 py-0.5 text-sm font-semibold text-brand-700">{pv.discountPct}% off</span>
+                    <span className="text-[17px] text-ink-soft line-through">{formatINR(pv.mrp)}</span>
+                    <span className="rounded-md bg-brand-50 px-2 py-0.5 text-sm font-bold text-brand-700">{pv.discountPct}% off</span>
                   </>
                 )}
               </div>
-              {/* Rupee savings, in brand red — mirrors the New App PDP (ProductInfo "Save ₹X") and the
-                  product card the customer arrived from, so the card and the PDP never disagree. */}
-              {pv.onSale && pv.mrp > pv.price && (
-                <p className="mt-1.5 text-[13px] font-bold text-brand">Save {formatINR(pv.mrp - pv.price)}</p>
-              )}
-              <p className="mt-1 text-xs text-ink-muted">Inclusive of all taxes</p>
+              {/* Same saving as on the product card the customer came from. */}
+              <p className="mt-1.5 text-sm text-ink-soft">
+                {pv.onSale && pv.mrp > pv.price && <><strong className="text-brand-700">Save {formatINR(pv.mrp - pv.price)}</strong> · </>}
+                Inclusive of all taxes
+              </p>
             </>
           )}
 
@@ -197,58 +191,36 @@ export default async function ProductPage({ params }: Params) {
 
           {/* Up to three concise highlights (verbatim from product data) */}
           <BuyBoxHighlights items={view.highlights} />
-
-          {/* Expandable "More product details" — quick spec/feature peek without scrolling */}
-          {hasMore && (
-            <details className="group mt-4 border-t border-surface-border pt-4">
-              <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-brand">
-                More product details
-                <svg className="h-4 w-4 transition group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </summary>
-              <div className="mt-3">{morePreview}</div>
-            </details>
-          )}
-
-          {/* Desktop: inline buy box. Mobile/tablet: the fixed sticky bar below is the primary CTA. */}
-          <div className="hidden lg:block">
-            <ProductBuyBox item={cartItem} pack={view.pack} available={available} priceUnavailable={view.priceUnavailable} />
-          </div>
-
-          {/* Stock — In stock / Out of stock, plus the New App's low-stock "Only N left" urgency. */}
-          <div className="mt-4">
-            {!available ? (
-              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-danger">
-                <span className="h-2 w-2 rounded-full bg-danger" /> Out of stock
-              </span>
-            ) : lowStock ? (
-              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand">
-                <span className="h-2 w-2 rounded-full bg-brand" /> Only {stockQty} left
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
-                <span className="h-2 w-2 rounded-full bg-success" /> In stock
-              </span>
-            )}
-          </div>
-
-          {/* Verified-only reassurance — delivery time is FAQ-stated; no invented shipping cost or return window */}
-          <ul className="mt-6 grid gap-3 rounded-xl border border-surface-border bg-surface p-4 text-[13px] text-ink-soft sm:grid-cols-3">
-            <li className="flex items-center gap-2">
-              <TruckIcon /> Ships the same day or next working day
-            </li>
-            <li className="flex items-center gap-2">
-              <ShieldIcon /> Secure payments
-            </li>
-            <li className="flex items-center gap-2">
-              <ReturnIcon /> <Link href="/return-policy" className="hover:text-brand">Returns per our policy</Link>
-            </li>
-          </ul>
         </div>
+
+        <ProductBuyArea
+          item={cartItem}
+          pack={view.pack}
+          available={available}
+          priceUnavailable={view.priceUnavailable}
+          weightKg={weight}
+          stock={
+            !available ? (
+              <Stock className="text-danger" dot="bg-danger">Out of stock</Stock>
+            ) : lowStock ? (
+              <Stock className="text-brand-700" dot="bg-brand">Only {stockQty} left</Stock>
+            ) : (
+              <Stock className="text-success" dot="bg-success">In stock</Stock>
+            )
+          }
+        >
+          {/* Only what is confirmed: owner's shipping days, the return policy and the payment methods */}
+          <ul className="flex flex-col gap-3 text-sm leading-5">
+            <Fact icon={<TruckIcon />} title="Ships same or next working day">We ship Tuesday to Sunday</Fact>
+            <Fact icon={<ReturnIcon />} title="Problem with your item?">
+              <Link href="/return-policy" className="underline underline-offset-2 hover:text-brand">Report it within {returnPolicy.reportHours} hours</Link>
+            </Fact>
+            <Fact icon={<ShieldIcon />} title="Secure payments">UPI, cards and net banking</Fact>
+          </ul>
+        </ProductBuyArea>
       </div>
 
-      {/* Full-width product information — stacked sections, as the New App presents them. */}
+      {/* Full-width product information, then the product's own questions and answers */}
       <ProductSections
         description={view.description}
         specs={view.specs}
@@ -276,12 +248,18 @@ export default async function ProductPage({ params }: Params) {
   );
 }
 
+function Stock({ className, dot, children }: { className: string; dot: string; children: ReactNode }) {
+  return <p className={`flex items-center gap-2 text-[15px] font-bold ${className}`}><span className={`h-2 w-2 rounded-full ${dot}`} />{children}</p>;
+}
+function Fact({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+  return <li className="flex gap-2.5">{icon}<span><strong className="block">{title}</strong><span className="text-ink-soft">{children}</span></span></li>;
+}
 function TruckIcon() {
-  return (<svg className="h-4 w-4 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 6h11v9H3zM14 9h4l3 3v3h-7z" /><circle cx="7" cy="18" r="1.6" /><circle cx="17.5" cy="18" r="1.6" /></svg>);
+  return (<svg className="h-5 w-5 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 6h11v9H3zM14 9h4l3 3v3h-7z" /><circle cx="7" cy="18" r="1.6" /><circle cx="17.5" cy="18" r="1.6" /></svg>);
 }
 function ShieldIcon() {
-  return (<svg className="h-4 w-4 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3 5 6v5c0 4.4 3 8 7 10 4-2 7-5.6 7-10V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></svg>);
+  return (<svg className="h-5 w-5 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3 5 6v5c0 4.4 3 8 7 10 4-2 7-5.6 7-10V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></svg>);
 }
 function ReturnIcon() {
-  return (<svg className="h-4 w-4 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 7h13a4 4 0 0 1 0 8H8" /><path d="m6 4-3 3 3 3" /></svg>);
+  return (<svg className="h-5 w-5 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 7h13a4 4 0 0 1 0 8H8" /><path d="m6 4-3 3 3 3" /></svg>);
 }

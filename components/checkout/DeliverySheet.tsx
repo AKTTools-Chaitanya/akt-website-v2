@@ -41,13 +41,15 @@ export function badgesFor(ranked: ShippingOption[]): Record<string, string> {
   return { [cheapest.id]: 'Cheapest' };
 }
 
-export function DeliverySheet({ open, onClose, options, selectedId, onChoose, busy = false }: {
+export function DeliverySheet({ open, onClose, options, selectedId, onChoose, busy = false, notice }: {
   open: boolean;
   onClose: () => void;
   options: ShippingOption[];
   selectedId: string | null;
   onChoose: (id: string) => void;
   busy?: boolean;
+  /** why the customer is asked to choose (again) — AKT-COURIERGONE */
+  notice?: string | null;
 }) {
   const ranked = rankOptions(options);
   const badges = badgesFor(ranked);
@@ -70,6 +72,8 @@ export function DeliverySheet({ open, onClose, options, selectedId, onChoose, bu
           </svg>
         </button>
       </header>
+
+      {notice && <p role="alert" className="border-b border-surface-border bg-brand-50 px-4 py-3 text-[13px] font-semibold text-ink">{notice}</p>}
 
       <div className="flex-1 overflow-y-auto p-4" role="radiogroup" aria-label="Delivery option">
         {ranked.length === 0 ? (

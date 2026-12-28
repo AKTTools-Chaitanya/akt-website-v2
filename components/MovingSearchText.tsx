@@ -18,56 +18,64 @@ export function SearchNames({ names }: { names: string[] }) {
 function fit(name: string, box: HTMLElement): string {
   const g = document.createElement('canvas').getContext('2d');
   if (!g || !box.clientWidth) return name;
-  g.font = `700 15px ${getComputedStyle(box).fontFamily}`;
+  g.font = `400 15px ${getComputedStyle(box).fontFamily}`;
   let s = name;
-  while (s.includes(' ') && g.measureText(`Search ${s}`).width > box.clientWidth - 6) s = s.slice(0, s.lastIndexOf(' '));
+  while (s.includes(' ') && g.measureText(`Search for ${s}`).width > box.clientWidth - 2) s = s.slice(0, s.lastIndexOf(' '));
   return s;
 }
 
+const FADE = 220;
+const SHOW = 3000;
+
 /**
- * The words shown in an EMPTY search box: the normal hint, then the Hot Selling names typed one by one.
- * Only a picture of text: it is never the box's value, and screen readers skip it (the box has its own label).
+ * The words shown in an EMPTY search box: the normal hint, then "Search for" and the Hot Selling names in turn.
+ * All in the plain grey of the hint, so it never looks like something already typed. Only a picture of text:
+ * it is never the box's value, and screen readers skip it (the box has its own label).
  */
 export function MovingSearchText() {
   const { names, paused } = useMovingText();
   const pathname = usePathname();
   const box = useRef<HTMLSpanElement>(null);
-  const [typed, setTyped] = useState<string | null>(null); // null = the normal hint
-  const step = useRef({ at: -1, n: 0, hold: 20, back: true, name: '' });
+  const [name, setName] = useState<string | null>(null); // null = the normal hint
+  const [out, setOut] = useState(false); // fading out
+  const at = useRef(-1);
   // Not beside a customer's own results, and not while buying.
   const on = names.length > 0 && pathname !== '/search' && !isBuyingPage(pathname);
 
   useEffect(() => {
-    step.current = { at: -1, n: 0, hold: 20, back: true, name: '' };
-    setTyped(null);
+    at.current = -1;
+    setName(null);
   }, [names, on]);
 
   useEffect(() => {
     if (!on || paused) return;
+    let fade: ReturnType<typeof setTimeout>;
     const t = setInterval(() => {
-      const el = box.current;
-      if (document.hidden || !el?.clientWidth) return; // hidden tab, or the box of the other screen size
-      const s = step.current;
-      if (prefersLessMotion()) return setTyped(null);
-      if (s.hold > 0) return void s.hold--;
-      if (s.back && s.n > 0) s.n = Math.max(0, s.n - 2);
-      else if (s.back) {
-        s.back = false;
-        s.at = (s.at + 1) % names.length;
-        s.name = fit(names[s.at]!, el);
-      } else if (s.n < s.name.length) s.n++;
-      else {
-        s.back = true;
-        s.hold = 20;
-      }
-      setTyped(s.name.slice(0, s.n));
-    }, 80);
-    return () => clearInterval(t);
+      if (document.hidden || !box.current?.clientWidth) return; // hidden tab, or the box of the other screen size
+      if (prefersLessMotion()) return setName(null);
+      setOut(true);
+      fade = setTimeout(() => {
+        setOut(false);
+        if (!box.current) return;
+        at.current = (at.current + 1) % names.length;
+        setName(fit(names[at.current]!, box.current));
+      }, FADE);
+    }, FADE + FADE + SHOW); // out, in, and 3 seconds to read
+    return () => {
+      clearInterval(t);
+      clearTimeout(fade);
+      setOut(false);
+    };
   }, [names, on, paused]);
 
+  const move = out ? 'transition duration-[220ms] ease-in -translate-y-2 opacity-0' : '';
   return (
-    <span ref={box} aria-hidden data-testid="moving-search" className="block min-w-0 flex-1 truncate">
-      {typed === null ? SEARCH_HINT : <>Search <span className="border-r-2 border-brand pr-px font-bold text-ink">{typed}</span></>}
+    <span ref={box} aria-hidden data-testid="moving-search" className="-my-2 block min-w-0 flex-1 truncate py-2">
+      {name === null ? (
+        <span className={`block truncate ${move}`}>{SEARCH_HINT}</span>
+      ) : (
+        <>Search for <span key={name} className={`inline-block ${out ? move : 'search-name-in'}`}>{name}</span></>
+      )}
     </span>
   );
 }

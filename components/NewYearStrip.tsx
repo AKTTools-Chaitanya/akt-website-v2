@@ -3,21 +3,25 @@
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { isBuyingPage } from '@/lib/chrome';
-import { NEW_YEAR_END, NEW_YEAR_MESSAGES } from '@/lib/new-year';
+import { NEW_YEAR_END, NEW_YEAR_MESSAGES, NEW_YEAR_START } from '@/lib/new-year';
 import { prefersLessMotion, setMovingText, useMovingText } from '@/lib/moving-text';
 
 const NOTICE = NEW_YEAR_MESSAGES.map((m) => m.join('. ')).join('. ') + '.';
 
-/** The New Year holiday notice under the header. Not on the cart and checkout pages; gone after the holiday. */
+/** The New Year holiday notice under the header. Not on the cart and checkout pages.
+ *  PAGE_MARKS hides it before its first day; it is gone after the holiday. */
 export function NewYearStrip() {
   const pathname = usePathname();
   const [over, setOver] = useState(false);
 
   // A page left open over midnight, or a phone waking up later. (PAGE_MARKS covers a fresh load.)
+  // On the first day an open page shows it when the customer comes back to the page, so nothing moves while they read.
   useEffect(() => {
     let t: ReturnType<typeof setTimeout>;
     const check = () => {
-      const left = NEW_YEAR_END - Date.now();
+      const now = Date.now();
+      const left = NEW_YEAR_END - now;
+      document.documentElement.toggleAttribute('data-ny-off', now < NEW_YEAR_START || left <= 0);
       setOver(left <= 0);
       clearTimeout(t);
       // The clock can be a little behind the timer, so look again until the holiday is really over.

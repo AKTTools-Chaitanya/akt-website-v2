@@ -16,6 +16,7 @@ html[data-snow] body:has(main > .min-h-screen[class~="bg-surface-alt"]) { backgr
 
 /* Snow resting on cards, tiles, the header and the footer */
 html[data-snow] main :is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky):not(.animate-pulse)::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: 12px; pointer-events: none; background: var(--snow-cap) center / 100% 100% no-repeat; }
+@media (min-width: 1024px) { html[data-snow] main [data-flat-desktop]::before { content: none !important; } }
 html[data-snow] main [class~="rounded-[16px]"][class~="aspect-square"]::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: 12px; pointer-events: none; left: 8px; right: 8px; background: var(--snow-cap-s) center / 100% 100% no-repeat; }
 html[data-snow] main div.mt-12.space-y-8:has(> section > h2) > section::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: 12px; pointer-events: none; background: var(--snow-cap-s) center / 100% 100% no-repeat; }
 @media (max-width: 639px) { html[data-snow] main :is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky):not(.animate-pulse)::before { background-image: var(--snow-cap-s); } }
