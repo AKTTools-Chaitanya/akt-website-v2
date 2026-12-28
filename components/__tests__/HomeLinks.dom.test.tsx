@@ -26,11 +26,11 @@ it('every brands link opens /brands', () => {
   expect(hrefs(/^Repair guide$/)).toEqual(['https://akinfotools.com/blog']);
 });
 
-it('every Hot Selling tab opens Best Sellers when its full list is unavailable', () => {
+it('no Hot Selling tab opens Best Sellers, even when its full list is unavailable', () => {
   render(<HomeSections sections={[section('hot_selling_tools', { products }), section('hot_selling_spare', { products })]} />);
   for (const tab of ['Tools', 'Spare Parts', 'Stencil & IC']) {
     fireEvent.click(screen.getByText(tab));
-    expect(hrefs(/^See all/)).toEqual(['/collections/best-sellers']);
+    expect(hrefs(/^See all/)).toEqual([]);
   }
 });
 

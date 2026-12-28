@@ -126,9 +126,9 @@ interface SlugMaps {
   subsub: Map<string, string>;
 }
 
-export async function fetchJson(path: string, timeoutMs?: number): Promise<any | null> {
+async function fetchJson(path: string): Promise<any | null> {
   try {
-    const res = await fetch(`${config.apiBase}/${path}`, { next: { revalidate: 300 }, ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
+    const res = await fetch(`${config.apiBase}/${path}`, { next: { revalidate: 300 } });
     if (!res.ok) {
       // Observable, not silent: upstream reachable but unhealthy. The page still degrades gracefully.
       console.error(`[home] ${path} → upstream ${res.status}`);
@@ -172,8 +172,7 @@ function intentHref(intent: Intent | null | undefined, maps: SlugMaps): string |
     case 'deals':
     case 'discount':
       return '/collections/deals';
-    case 'hot_selling': // every group's first products are on this page; lib/home-lists gives each its full list
-      return '/collections/best-sellers';
+    case 'hot_selling':
     case 'back_in_stock': // lib/home-lists adds the link when the full list is available
       return undefined;
     case 'category': {

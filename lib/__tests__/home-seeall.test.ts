@@ -57,9 +57,9 @@ describe('getHomeView see-all hrefs (ED-1)', () => {
     ]);
     const hrefs = (await getHomeView()).sections.map((s) => [s.key, s.seeAllHref]);
     expect(hrefs).toEqual([
-      ['hot_selling_tools', '/collections/best-sellers'],
-      ['hot_selling_spare', '/collections/best-sellers'],
-      ['hot_selling_stencil', '/collections/best-sellers'],
+      ['hot_selling_tools', undefined],
+      ['hot_selling_spare', undefined],
+      ['hot_selling_stencil', undefined],
       ['back_in_stock_tools', undefined],
       ['back_in_stock_spare', undefined],
       ['products_by_category', undefined],

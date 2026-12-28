@@ -1,14 +1,14 @@
 import { expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Product } from '@/lib/types';
 
 vi.mock('../ProductCard', () => ({ ProductCard: ({ p, listName }: { p: Product; listName?: string }) => <div data-testid="card" data-list={listName}>{p.pro_name}</div> }));
-import { BackInStockTabs, HotSellingRail } from '../TabbedProducts';
+import { TabbedProducts } from '../TabbedProducts';
 
 const list = (name: string, n: number) => Array.from({ length: n }, (_, i) => ({ pro_id: `${name}${i}`, pro_name: `${name} ${i}` }) as unknown as Product);
 
 it('shows every product sent, slides with the arrows, and a new tab opens at its start', () => {
-  render(<BackInStockTabs tabs={[{ key: 'a', label: 'Tools', products: list('Tool', 20) }, { key: 'b', label: 'Spare Parts', products: list('Part', 5) }]} />);
+  render(<TabbedProducts id="back-in-stock" title="Back in Stock" tabs={[{ key: 'a', label: 'Tools', products: list('Tool', 20) }, { key: 'b', label: 'Spare Parts', products: list('Part', 5) }]} />);
   expect(screen.getAllByTestId('card')).toHaveLength(20);
   expect(screen.queryByRole('link', { name: /See all/ })).toBeNull();
 
@@ -32,6 +32,18 @@ it('shows every product sent, slides with the arrows, and a new tab opens at its
 
 it('tells analytics which list a card is in', () => {
   const tabs = [{ key: 'a', label: 'Tools', products: list('Tool', 1) }];
-  render(<><BackInStockTabs tabs={tabs} /><HotSellingRail tabs={tabs} /></>);
+  render(<><TabbedProducts id="a" title="Back in Stock" tabs={tabs} /><TabbedProducts id="b" title="Hot Selling" tabs={tabs} /></>);
   expect(screen.getAllByTestId('card').map((c) => c.dataset.list)).toEqual(['Back in Stock', 'Hot Selling']);
+});
+
+it('draws 8 cards with the page and the rest when the row comes near the screen', () => {
+  let arrive = () => {};
+  vi.stubGlobal('IntersectionObserver', class { constructor(cb: (e: unknown[]) => void) { arrive = () => cb([{ isIntersecting: true }]); } observe() {} disconnect() {} });
+  const many = Array.from({ length: 20 }, (_, i) => ({ pro_id: i, pro_name: `P${i}`, pro_url: `p${i}` }) as unknown as Product);
+  render(<TabbedProducts id="new" title="New Arrivals" tabs={[{ key: 'a', label: 'New Arrivals', products: many }]} />);
+  expect(screen.getByTestId('new-row').children).toHaveLength(8);
+  act(() => arrive());
+  expect(screen.getByTestId('new-row').children).toHaveLength(20);
+  expect(screen.queryByRole('tab')).toBeNull();
+  vi.unstubAllGlobals();
 });

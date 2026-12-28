@@ -6,7 +6,7 @@ import { ProductRail } from './ProductRail';
 import { CategoryShowcase } from './CategoryShowcase';
 import { BrandRibbon } from './BrandRibbon';
 import { PromoBanner } from './PromoBanner';
-import { HotSellingRail, BackInStockTabs, type ProductTab } from './TabbedProducts';
+import { TabbedProducts, type ProductTab } from './TabbedProducts';
 import { CategoryMosaic, type MosaicCard } from './CategoryMosaic';
 import { BuyAgain } from './BuyAgain';
 import { AnnouncementStrip } from './AnnouncementStrip';
@@ -49,7 +49,7 @@ export function HomeSections({ sections, allBrands = [] }: { sections: Normalize
     key: k,
     label: HOT_LABEL[k]!,
     products: hotBySrc.get(k)?.products ?? [],
-    viewAllHref: hotBySrc.get(k)?.seeAllHref ?? '/collections/best-sellers',
+    viewAllHref: hotBySrc.get(k)?.seeAllHref,
   }));
   const bisTabs: ProductTab[] = bis.map((s) => ({ key: s.key, label: BIS_LABEL[s.key] ?? s.title ?? 'Tools', products: s.products ?? [], viewAllHref: s.seeAllHref }));
   const mosaicCards: MosaicCard[] = mosaic.map((s) => ({
@@ -62,8 +62,8 @@ export function HomeSections({ sections, allBrands = [] }: { sections: Normalize
   return (
     <>
       {sections.map((s, i) => {
-        if (isHot(s)) return i === hotAt ? <HotSellingRail key="hot-selling" tabs={hotTabs} /> : null;
-        if (isBis(s)) return i === bisAt ? <BackInStockTabs key="back-in-stock" tabs={bisTabs} /> : null;
+        if (isHot(s)) return i === hotAt ? <TabbedProducts key="hot-selling" id="hot-selling" eyebrow="Trending" title="Hot Selling" tabs={hotTabs} /> : null;
+        if (isBis(s)) return i === bisAt ? <TabbedProducts key="back-in-stock" id="back-in-stock" eyebrow="Restocked" title="Back in Stock" subtitle="Products that returned to stock" tabs={bisTabs} /> : null;
         if (isMosaic(s)) return i === mosaicAt ? <CategoryMosaic key="catalogue-mosaic" cards={mosaicCards} /> : null;
 
         switch (s.kind) {
@@ -72,6 +72,10 @@ export function HomeSections({ sections, allBrands = [] }: { sections: Normalize
           case 'brands':
             return <BrandRibbon key={s.renderKey} title={s.title} brands={homepageBrands(s.brands, allBrands)} seeAllHref="/brands" />;
           case 'products':
+            if (s.key === 'latest_products') {
+              const title = s.title ?? 'New Arrivals';
+              return <TabbedProducts key={s.renderKey} id="new-arrivals" eyebrow={EYEBROW[s.key]} title={title} tabs={[{ key: s.key, label: title, products: s.products ?? [], viewAllHref: s.seeAllHref }]} />;
+            }
             return <ProductRail key={s.renderKey} title={s.title ?? 'Featured'} eyebrow={EYEBROW[s.key]} products={s.products} viewAllHref={s.seeAllHref} />;
           // The admin-placed buy_again rail, rendered in its server-chosen position. Client-filled and
           // self-hiding (guests / empty history), so it stays absent unless the signed-in customer has
