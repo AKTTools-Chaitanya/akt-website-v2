@@ -80,8 +80,9 @@ it('the search box types the names, never as its value, and stops on focus or ty
   for (let i = 0; i < 200; i++) { wait(80); seen.add(moving()!); expect(box().value).toBe(''); }
   expect(seen).toContain('Search Eagle Blade');
   expect(seen).toContain('Search Doctor Tape');
-  wait(20000); // one round only
-  expect(moving()).toBe('Search tools, parts or brands…');
+  const again = new Set<string>(); // the names keep looping
+  for (let i = 0; i < 200; i++) { wait(80); again.add(moving()!); }
+  expect(again).toContain('Search Eagle Blade');
   fireEvent.focus(box());
   expect(moving()).toBeUndefined();
   fireEvent.change(box(), { target: { value: 'relife' } });
