@@ -20,6 +20,8 @@ import './globals.css';
 import '@/styles/cards.css';
 import '@/styles/snow.css';
 import { uiCards, uiSnow } from '@/lib/theme';
+import { NewYearStrip } from '@/components/NewYearStrip';
+import { NEW_YEAR_END, PAGE_MARKS } from '@/lib/new-year';
 import { SnowFall } from '@/components/SnowFall';
 
 // Clean, quiet, premium — the UI stays neutral so the red logo is the brand.
@@ -66,8 +68,9 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={sans.variable} data-ui={uiCards ? 'cards' : undefined} data-snow={uiSnow ? 'on' : undefined}>
+    <html lang="en" className={sans.variable} data-ui={uiCards ? 'cards' : undefined} data-snow={uiSnow ? 'on' : undefined} suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: PAGE_MARKS }} />
         <Analytics />
         <JsonLd data={[organizationSchema(), websiteSchema(), localBusinessSchema()]} />
       </head>
@@ -83,8 +86,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <MobileTitleProvider>
               <div className="flex min-h-screen flex-col">
                 <Header />
+                {Date.now() < NEW_YEAR_END && <NewYearStrip />}
                 <main className="flex-1 pb-4">{children}</main>
-                <Footer />
+                <Footer year={new Date().getFullYear()} />
                 <div className="h-14 sm:hidden" aria-hidden />
               </div>
               <BottomNav />

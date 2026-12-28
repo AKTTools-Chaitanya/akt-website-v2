@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { NormalizedSection } from '@/lib/home';
 import type { HomeBrand } from '@/lib/types';
 import { homepageBrands } from '@/lib/brands';
@@ -9,6 +10,7 @@ import { PromoBanner } from './PromoBanner';
 import { TabbedProducts, type ProductTab } from './TabbedProducts';
 import { CategoryMosaic, type MosaicCard } from './CategoryMosaic';
 import { BuyAgain } from './BuyAgain';
+import { AppCard } from './AppCard';
 import { AnnouncementStrip } from './AnnouncementStrip';
 
 /**
@@ -68,7 +70,12 @@ export function HomeSections({ sections, allBrands = [] }: { sections: Normalize
 
         switch (s.kind) {
           case 'categories':
-            return <CategoryShowcase key={s.renderKey} title={s.title} categories={s.categories} seeAllHref="/categories" />;
+            return (
+              <Fragment key={s.renderKey}>
+                <CategoryShowcase title={s.title} categories={s.categories} seeAllHref="/categories" />
+                {s.key === 'categories' && <AppCard />}
+              </Fragment>
+            );
           case 'brands':
             return <BrandRibbon key={s.renderKey} title={s.title} brands={homepageBrands(s.brands, allBrands)} seeAllHref="/brands" />;
           case 'products':

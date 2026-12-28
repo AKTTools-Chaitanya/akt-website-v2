@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useCart, type CartItem } from '@/lib/cart';
 import { track } from '@/lib/gtm';
 import { itemFromCartItem } from '@/lib/analytics';
@@ -18,17 +18,22 @@ export function ProductBuyBox({
   pack,
   available,
   priceUnavailable,
+  onQty,
 }: {
   item: Omit<CartItem, 'qty'>;
   pack: { min: number; jump: number; max: number | null };
   available: boolean;
   priceUnavailable: boolean;
+  /** Told the chosen quantity (the delivery check needs the weight). */
+  onQty?: (qty: number) => void;
 }) {
   const { add } = useCart();
   const [qty, setQty] = useState(pack.min);
   const [added, setAdded] = useState(false);
   const cap = pack.max ?? Number.POSITIVE_INFINITY;
   const canBuy = available && !priceUnavailable;
+
+  useEffect(() => onQty?.(qty), [qty, onQty]);
 
   const dec = () => setQty((q) => Math.max(pack.min, q - pack.jump));
   const inc = () => setQty((q) => Math.min(cap, q + pack.jump));
@@ -48,15 +53,15 @@ export function ProductBuyBox({
     .join(' · ');
 
   return (
-    <div className="mt-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="inline-flex h-12 items-center rounded-xl border border-surface-border" aria-label="Quantity">
+    <div>
+      <div className="flex flex-col gap-3.5">
+        <div className="flex h-12 items-center justify-between rounded-xl border border-[#D5CDC7]" role="group" aria-label="Quantity">
           <button
             type="button"
             onClick={dec}
             disabled={!canBuy || qty <= pack.min}
             aria-label="Decrease quantity"
-            className="flex h-full w-11 items-center justify-center text-lg leading-none text-ink transition hover:bg-surface-alt disabled:opacity-40"
+            className="flex h-full w-12 items-center justify-center text-lg leading-none text-ink transition hover:bg-surface-alt disabled:opacity-40"
           >
             −
           </button>
@@ -66,7 +71,7 @@ export function ProductBuyBox({
             onClick={inc}
             disabled={!canBuy || qty >= cap}
             aria-label="Increase quantity"
-            className="flex h-full w-11 items-center justify-center text-lg leading-none text-ink transition hover:bg-surface-alt disabled:opacity-40"
+            className="flex h-full w-12 items-center justify-center text-lg leading-none text-ink transition hover:bg-surface-alt disabled:opacity-40"
           >
             +
           </button>
@@ -76,7 +81,7 @@ export function ProductBuyBox({
           type="button"
           onClick={onAdd}
           disabled={!canBuy}
-          className="h-12 flex-1 rounded-xl bg-brand px-6 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="h-12 w-full rounded-xl bg-brand px-4 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {!available ? 'Out of stock' : priceUnavailable ? 'Price unavailable' : added ? 'Added to cart ✓' : addLabel(pack.min, pack.jump, qty)}
         </button>

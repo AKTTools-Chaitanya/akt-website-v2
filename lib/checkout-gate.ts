@@ -192,3 +192,7 @@ export function resolveEntrySelection(args: {
   const def = addresses.find((a) => a.is_default)?.id ?? addresses[0]?.id ?? null;
   return { addressId: def, shippingId: null, restored: false, openAddressSheet: def === null };
 }
+
+/** AKT-COURIERGONE: what the customer reads when the courier they chose is no longer offered. `id` = "standard:Name". */
+export const courierGoneMessage = (id: string) => `${courierName(id)} is not available right now. Please choose another delivery option.`;
+export const courierName = (id: string) => id.replace(/^(standard|fast):/, '');

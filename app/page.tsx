@@ -18,6 +18,8 @@ export const metadata: Metadata = buildMetadata({
   path: '/',
 });
 import { HomeSearch } from '@/components/HomeSearch';
+import { SearchNames } from '@/components/MovingSearchText';
+import { searchNames } from '@/lib/search-names';
 import { HomeSections } from '@/components/HomeSections';
 import { RecentlyViewed } from '@/components/RecentlyViewed';
 import { LearnGrow } from '@/components/LearnGrow';
@@ -54,6 +56,7 @@ export default async function Home() {
       <h1 className="sr-only">AKT Tools — mobile &amp; laptop repair tools and genuine spare parts</h1>
       {/* Home's in-content search (mobile) — mirrors the New App's HomeSearch block. The mobile header
           carries no search on Home (lib/chrome), so this is the single, prominent Home search control. */}
+      <SearchNames names={searchNames(view.sections)} />
       <HomeSearch />
       {uiSnow ? <WinterHero /> : <HeroBanner hero={view.hero} />}
       {/* "Order again" (the New App's buy_again section: the customer's paid history + View-all) is an

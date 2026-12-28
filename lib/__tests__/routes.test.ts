@@ -215,7 +215,68 @@ describe('POST /api/checkout/place', () => {
     expect(payload).not.toMatch(/sess/); // the payment_session_id is not in the cookie
   });
 
-  it('401 when not signed in', async () => {
+describe('AKT-COURIERGONE: the chosen courier is not in the fresh list', () => {
+    const D = { id: 'standard:Delhivery', courier: 'Delhivery', charge: 99, kind: 'standard', eta: '' };
+    const B = { id: 'standard:Borzo Shipping Service', courier: 'Borzo Shipping Service', charge: 160, kind: 'standard', eta: '' };
+    const F = { id: 'fast:Blue Dart', courier: 'Blue Dart', charge: 300, kind: 'fast', eta: '' };
+    const order = (id: string, extra = {}) => placePOST(postReq('/api/checkout/place', { ...base, shipping_method: id, ...extra }));
+    const nothingHappened = () => { expect(m.submitCheckout).not.toHaveBeenCalled(); expect(m.dropTransaction).not.toHaveBeenCalled(); };
+
+    it('present: the order goes out with that courier and its price', async () => {
+      m.courierCharges.mockResolvedValue([D, B]);
+      expect((await order(B.id)).status).toBe(200);
+      expect(m.submitCheckout.mock.calls[0][1].shippingRate).toBe('160-Borzo Shipping Service');
+    });
+    it.each([
+      ['Borzo', B.id, [D, F], 'Borzo Shipping Service is not available right now. Please choose another delivery option.'],
+      ['another courier', D.id, [B], 'Delhivery is not available right now. Please choose another delivery option.'],
+      ['a fast courier', F.id, [D], 'Blue Dart is not available right now. Please choose another delivery option.'],
+    ])('missing (%s): 409, no order, no wallet hold, no identity', async (_, id, list, message) => {
+      m.courierCharges.mockResolvedValue(list);
+      const res = await order(id, { use_wallet: true });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ ok: false, code: 'courier_unavailable', message });
+      nothingHappened();
+      expect(jar.size).toBe(0);
+    });
+    it('all missing: still no_delivery, no order (as before)', async () => {
+      m.courierCharges.mockResolvedValue([]);
+      const res = await order(B.id);
+      expect([res.status, (await res.json()).code]).toEqual([409, 'no_delivery']);
+      nothingHappened();
+    });
+    it('the courier check itself fails: still 502, no order (as before)', async () => {
+      m.courierCharges.mockRejectedValue(new CUE('down'));
+      const res = await order(B.id);
+      expect([res.status, (await res.json()).code]).toEqual([502, 'checkout_unavailable']);
+      nothingHappened();
+    });
+    it('resume of an unpaid order: same ref, same order and session; other couriers coming and going do not matter', async () => {
+      m.courierCharges.mockResolvedValue([D, B]);
+      const first = await (await order(B.id)).json();
+      m.courierCharges.mockResolvedValue([F, B]);
+      const again = await (await order(B.id)).json();
+      expect(again).toEqual(first);
+      expect(m.submitCheckout.mock.calls[1][1].clientOrderRef).toBe(m.submitCheckout.mock.calls[0][1].clientOrderRef);
+      expect(m.dropTransaction).not.toHaveBeenCalled();
+    });
+    it('unpaid order whose courier is gone: that order is left alone, and resumes when the courier is back', async () => {
+      m.courierCharges.mockResolvedValue([D, B]);
+      await order(B.id, { use_wallet: true });
+      const cookie = new Map(jar);
+      m.courierCharges.mockResolvedValue([D]);
+      expect((await order(B.id, { use_wallet: true })).status).toBe(409);
+      expect(m.submitCheckout).toHaveBeenCalledTimes(1);
+      expect(m.dropTransaction).not.toHaveBeenCalled();
+      expect(jar).toEqual(cookie);
+      m.courierCharges.mockResolvedValue([D, B]);
+      expect((await order(B.id, { use_wallet: true })).status).toBe(200);
+      expect(m.submitCheckout.mock.calls[1][1].clientOrderRef).toBe(m.submitCheckout.mock.calls[0][1].clientOrderRef);
+      expect(m.dropTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+    it('401 when not signed in', async () => {
     sessionRef.current = null;
     expect((await placePOST(postReq('/api/checkout/place', base))).status).toBe(401);
   });

@@ -91,7 +91,8 @@ function toCard(p: Product): Product {
   };
 }
 
-export async function getListPage(list: HomeList, tab: ListTab, page = 1): Promise<ListPage | null> {
+/** null: the server answered without this page. undefined: it did not answer, so asking again only makes the customer wait. */
+export async function getListPage(list: HomeList, tab: ListTab, page = 1): Promise<ListPage | null | undefined> {
   const r = await getCatalogueList({ type: list.type, group: tab.group, page, limit: LIST_PAGE_SIZE });
   return r && { products: r.products.map(toCard), total: r.total, totalPages: Math.ceil(r.total / LIST_PAGE_SIZE) };
 }

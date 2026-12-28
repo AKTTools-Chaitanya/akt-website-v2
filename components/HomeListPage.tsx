@@ -35,7 +35,7 @@ export async function HomeListPage(props: ListPageProps) {
   const { list, tab, page } = at;
 
   const full = await getListPage(list, tab, page.page);
-  if (!full && page.page > 1) {
+  if (full === null && page.page > 1) {
     const first = await getListPage(list, tab);
     if (first && page.page > first.totalPages) notFound();
   }

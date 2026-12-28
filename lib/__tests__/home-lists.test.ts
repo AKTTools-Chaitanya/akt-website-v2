@@ -77,3 +77,12 @@ it('every tab has its own page under its list', () => {
   const paths = Object.entries(LISTS).flatMap(([slug, l]) => l.tabs.map((t) => { expect(t.path.startsWith(`/collections/${slug}`)).toBe(true); return t.path; }));
   expect(new Set(paths).size).toBe(paths.length);
 });
+
+it('tells "no such page" (null) from "no answer" (undefined)', async () => {
+  const [list, tab] = [LISTS.deals!, LISTS.deals!.tabs[0]!];
+  serve(8000, () => ({ status: false, message: 'Records not found.' }));
+  expect(await getListPage(list, tab, 99)).toBeNull();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('timeout'); }));
+  expect(await getListPage(list, tab, 2)).toBeUndefined();
+});

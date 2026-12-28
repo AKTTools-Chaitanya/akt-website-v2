@@ -119,7 +119,7 @@ export const importer = {
  */
 export const bench = {
   dispatchCutoffHour: 16, // 4 PM IST — ships-today cut-off (AKT to confirm)
-  dispatchDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], // working days for same-day dispatch
+  dispatchDays: ['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], // owner, 28 Dec 2026: "we do shipping from Tuesday to Sunday"
   dispatchCity: 'Delhi',
   lowStockThreshold: 5, // show "N left" urgency at/below this qty
 };

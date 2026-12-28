@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { org } from '@/lib/config';
+import { storeHours } from '@/lib/legal';
 import { chromeFor } from '@/lib/chrome';
 
 const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] = [
@@ -40,7 +41,8 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
 ];
 
 /** Rich dark footer — brand, utility columns, contact, payment/shipping trust, and social. */
-export function Footer() {
+/** `year` comes from the server: a page saved in December and opened in January must not disagree with itself. */
+export function Footer({ year }: { year: number }) {
   const pathname = usePathname();
   // Focused flows (checkout + its steps, account task pages, login/OTP) are distraction-free: no
   // marketing footer. These are exactly the routes where the shared chrome hides the bottom nav, and
@@ -77,7 +79,7 @@ export function Footer() {
           <ul className="mt-4 space-y-2.5 text-[13px] text-white/60">
             <li><a href="tel:+919640057000" className="transition hover:text-white">+91 96400 57000</a></li>
             <li><a href={`mailto:${org.email}`} className="transition hover:text-white">{org.email}</a></li>
-            <li>Mon–Sat · 10 AM – 7 PM</li>
+            <li>Store hours: {storeHours}</li>
             <li>{org.address.locality}, India</li>
           </ul>
         </div>
@@ -86,7 +88,7 @@ export function Footer() {
       <div className="border-t border-white/10">
         <div className="container-x flex flex-col gap-4 py-6 text-[12px] text-white/45 sm:flex-row sm:items-center sm:justify-between">
           <span>
-            © {new Date().getFullYear()} Akinfo Tools Private Limited<sup>®</sup>. All rights reserved.
+            © {year} Akinfo Tools Private Limited<sup>®</sup>. All rights reserved.
           </span>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <span className="font-medium text-white/60">Secure payments</span>

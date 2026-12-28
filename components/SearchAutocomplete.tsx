@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback, type FormEvent, type Keyboard
 import { useRouter } from 'next/navigation';
 import { track } from '@/lib/gtm';
 import { getRecentSearches, pushRecentSearch, removeRecentSearch, clearRecentSearches } from '@/lib/recent-searches';
+import { MovingSearchText, SEARCH_HINT } from './MovingSearchText';
 import { POPULAR_SEARCHES } from '@/lib/popular-searches';
 
 interface Suggestion {
@@ -43,6 +44,14 @@ export function SearchAutocomplete({
   const [recents, setRecents] = useState<string[]>([]);
   const refreshRecents = useCallback(() => setRecents(getRecentSearches()), []);
   useEffect(() => { refreshRecents(); }, [refreshRecents]);
+  // The empty, untouched box shows the moving text instead of the placeholder (false until we can see the box).
+  const [idle, setIdle] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = inputRef.current;
+    setIdle(!!el && document.activeElement !== el && !el.value);
+  }, []);
+  const moving = idle && !q;
   const boxRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -154,7 +163,7 @@ export function SearchAutocomplete({
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={onKeyDown}
                 onFocus={() => { refreshRecents(); if (items.length > 0) setOpen(true); }}
-                placeholder="Search tools, parts or brands…"
+                placeholder={SEARCH_HINT}
                 aria-label="Search products"
                 role="combobox"
                 aria-expanded={open}
@@ -265,23 +274,28 @@ export function SearchAutocomplete({
             <circle cx="11" cy="11" r="7" />
             <path d="m21 21-4.3-4.3" />
           </svg>
-          <input
-            name="q"
-            type="search"
-            autoComplete="off"
-            autoFocus={autoFocus}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={onKeyDown}
-            onFocus={() => items.length > 0 && setOpen(true)}
-            placeholder="Search tools, parts or brands…"
-            aria-label="Search products"
-            role="combobox"
-            aria-expanded={open}
-            aria-autocomplete="list"
-            aria-controls="search-suggestions"
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-soft"
-          />
+          <div className="relative min-w-0 flex-1">
+            <input
+              ref={inputRef}
+              name="q"
+              type="search"
+              autoComplete="off"
+              autoFocus={autoFocus}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={onKeyDown}
+              onFocus={() => { setIdle(false); if (items.length > 0) setOpen(true); }}
+              onBlur={() => setIdle(true)}
+              placeholder={SEARCH_HINT}
+              aria-label="Search products"
+              role="combobox"
+              aria-expanded={open}
+              aria-autocomplete="list"
+              aria-controls="search-suggestions"
+              className={`block w-full bg-transparent text-[15px] text-ink outline-none ${moving ? 'placeholder:text-transparent' : 'placeholder:text-ink-soft'}`}
+            />
+            {moving && <span className="pointer-events-none absolute inset-0 flex items-center text-[15px] text-ink-soft"><MovingSearchText /></span>}
+          </div>
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-ink-soft" aria-hidden>
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
           </span>

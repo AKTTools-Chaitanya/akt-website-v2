@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { buildMetadata } from '@/lib/seo';
 import { LegalLayout, H2, P } from '@/components/LegalLayout';
-import { legal } from '@/lib/legal';
+import { legal, storeHours } from '@/lib/legal';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Contact Us',
@@ -31,7 +31,7 @@ export default function ContactPage() {
           </div>
           <div className="flex gap-2">
             <dt className="w-28 shrink-0 font-semibold text-ink">Hours</dt>
-            <dd>Monday&ndash;Saturday, 10:00 AM &ndash; 7:00 PM (IST)</dd>
+            <dd>{storeHours}. Closed on Monday.</dd>
           </div>
         </dl>
       </section>
@@ -45,6 +45,7 @@ export default function ContactPage() {
             <span key={l}>{l}<br /></span>
           ))}
         </address>
+        <P><span className="font-semibold text-ink">Store hours:</span> {storeHours}. Closed on Monday.</P>
       </section>
 
       <section>

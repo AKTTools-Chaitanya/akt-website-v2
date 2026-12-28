@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
-import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, resolveEntrySelection, type OutstandingSelection } from '@/lib/checkout-gate';
+import { checkoutGateView, shouldAutoOpenLogin, checkoutDisplayPricing, courierGoneMessage, courierName, resolveEntrySelection, type OutstandingSelection } from '@/lib/checkout-gate';
 import { installReturnToCheckoutGuard, closeCashfreeModal } from '@/lib/checkout-nav';
 import { shouldApplySummary } from '@/lib/summary-apply';
 import { markPaymentInFlight, clearPaymentInFlight, paymentInFlightRecently } from '@/lib/checkout-resume-marker';
@@ -95,6 +95,10 @@ export default function CheckoutPage() {
   // AKT-CKDELIVCTA parity: the delivery options live in a sheet, opened BOTH from the delivery row
   // and from the "Select delivery option" pay button. One piece of state so the two can't disagree.
   const [deliverySheetOpen, setDeliverySheetOpen] = useState(false);
+  // AKT-COURIERGONE: the courier Place order was refused for, and "open the delivery choice as soon as the
+  // fresh list is in" (never on the old list, which still shows the missing courier).
+  const [goneCourier, setGoneCourier] = useState<string | null>(null);
+  const reopenDeliveryRef = useRef(false);
   // Billing address (New App BillingCard). `null` = same as delivery (invoice only; sends nothing).
   // A chosen SAVED-address id different from delivery is sent to the invoice, never the courier.
   const [billingAddressId, setBillingAddressId] = useState<number | null>(null);
@@ -374,6 +378,11 @@ export default function CheckoutPage() {
       })) return;
       if (j.ok) {
         setSummary(j.data);
+        if (reopenDeliveryRef.current) {
+          reopenDeliveryRef.current = false;
+          const fresh = (j.data as CheckoutSummary).shipping_options;
+          if (fresh.length > 0 && !fresh.some((o) => o.id === shippingMethod)) setDeliverySheetOpen(true);
+        }
         // New App parity (DeliveryOptions): NOTHING is pre-selected. The customer must choose a
         // courier explicitly — the summary still prices a server default for the running total, but
         // the radio stays unchosen and Pay is gated until they pick, so the charge is never one they
@@ -391,6 +400,8 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (skipShipResetRef.current) { skipShipResetRef.current = false; return; }
     setShippingMethod(null);
+    setGoneCourier(null);
+    reopenDeliveryRef.current = false;
   }, [addressId]);
 
   /* --------------------------------------------------------------------------------- coupons */
@@ -854,6 +865,10 @@ export default function CheckoutPage() {
       if (!r.ok || !j.ok || !j.data) {
         setPlacing(false);
         if (j?.code === 'cart_changed') { setPlaceErr('Your cart changed — totals refreshed. Please review.'); loadSummary(); }
+        else if (j?.code === 'courier_unavailable' && shippingMethod) {
+          // Clearing the choice re-reads the summary (fresh couriers); the sheet opens when that is in.
+          setGoneCourier(shippingMethod); reopenDeliveryRef.current = true; setShippingMethod(null);
+        }
         else if (j?.code === 'reconcile_required') setPlaceErr(j.message || 'A previous payment is still being reviewed. Please wait a little before trying again — your earlier order is safe.');
         else setPlaceErr(j?.message || 'Could not place the order.');
         return;
@@ -934,7 +949,24 @@ export default function CheckoutPage() {
   // so the row reads "unchosen" until they pick, and Pay is gated below on `deliveryChosen`.
   // A courier must be chosen when the address has options. No options (unserviceable) is handled by
   // the summary's own `no_delivery` reason, so it does not block here.
-  const deliveryChosen = deliveryOptions.length === 0 || !!shippingMethod;
+  // AKT-COURIERGONE: a chosen courier that is not in the server's list counts as not chosen. The summary then
+  // prices its default courier, and that charge must not be shown as if the customer had picked it.
+  const chosenShip = deliveryOptions.find((o) => o.id === shippingMethod) ?? null;
+  const deliveryChosen = deliveryOptions.length === 0 || !!chosenShip;
+  const courierGone = !deliveryChosen && !!shippingMethod;
+  const goneId = deliveryChosen ? null : (goneCourier ?? shippingMethod);
+  // Never "not available" above a list that offers it (it came back, or moved between standard and fast).
+  const courierNotice = !goneId ? null
+    : deliveryOptions.some((o) => o.name === courierName(goneId)) ? 'Please choose your delivery option again.'
+    : courierGoneMessage(goneId);
+  // The choice is kept while its courier is missing, so ask once more before offering the others: if the
+  // courier is back it is simply chosen again, and an unpaid order placed with it resumes as before.
+  const openDelivery = async () => {
+    if (!courierGone) { reopenDeliveryRef.current = false; setDeliverySheetOpen(true); return; }
+    reopenDeliveryRef.current = true;
+    try { await loadSummary(); } catch { /* offline: the last list is still there to choose from */ }
+    if (reopenDeliveryRef.current) { reopenDeliveryRef.current = false; setDeliverySheetOpen(true); }
+  };
   const billingSame = !billingAddressId || billingAddressId === addressId;
   const billingAddr = billingSame ? null : (addresses.find((a) => a.id === billingAddressId) ?? null);
   const selectedAgent = agentId ? (agents.find((a) => a.id === agentId) ?? null) : null;
@@ -999,8 +1031,7 @@ export default function CheckoutPage() {
   // no money, places no order and cannot fail, so the control never refuses the tap. Gated on there
   // being options to open (needsDelivery already implies deliveryOptions.length > 0). Once a courier is
   // chosen the button is the Place-order button again; `placeOrder` and its idempotency key are untouched.
-  const chosenShip = deliveryOptions.find((o) => o.id === shippingMethod) ?? null;
-  const payAction = needsDelivery ? () => setDeliverySheetOpen(true) : placeOrder;
+  const payAction = needsDelivery ? openDelivery : placeOrder;
   const payDisabled = placing ? true : needsDelivery ? false : !canPay;
 
   // The wallet toggle + secure note that sit above the Pay button in both the mobile fixed bar and
@@ -1086,7 +1117,7 @@ export default function CheckoutPage() {
                   cube icon, "Delivery option" (black), the status, and "Choose ›" (the only red). The
                   pay button does the asking, so the label is never reddened. */}
               {deliveryOptions.length > 0 ? (
-                <button type="button" onClick={() => setDeliverySheetOpen(true)} className="flex w-full items-center gap-3 text-left" aria-label={chosenShip ? `Change delivery option, currently ${chosenShip.name}` : `Select a delivery option, ${deliveryOptions.length} available`}>
+                <button type="button" onClick={() => void openDelivery()} className="flex w-full items-center gap-3 text-left" aria-label={chosenShip ? `Change delivery option, currently ${chosenShip.name}` : `Select a delivery option, ${deliveryOptions.length} available`}>
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/[0.08] text-brand"><CubeIcon /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] font-semibold text-ink">Delivery option</span>
@@ -1110,6 +1141,7 @@ export default function CheckoutPage() {
                   </div>
                 </div>
               )}
+              {courierNotice && <p className="mt-2 text-[12px] text-danger">{courierNotice}</p>}
             </div>
   );
   // The invoice identity — GST invoice and Agent Name.
@@ -1487,7 +1519,7 @@ export default function CheckoutPage() {
             "Select delivery option" button. Once a courier is chosen it becomes the amount + Pay row. */}
         {needsDelivery && !placeErr ? (
           <>
-            <p className="mb-2.5 text-[12px] text-ink-muted">Delivery charge is added once you choose a courier</p>
+            <p className={`mb-2.5 text-[12px] ${courierNotice ? 'text-danger' : 'text-ink-muted'}`}>{courierNotice ?? 'Delivery charge is added once you choose a courier'}</p>
             <button type="button" onClick={payAction} disabled={payDisabled} className="flex h-12 w-full items-center justify-center rounded-xl bg-brand px-6 text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-40">
               {payPrimary}
             </button>
@@ -1535,7 +1567,8 @@ export default function CheckoutPage() {
         onClose={() => setDeliverySheetOpen(false)}
         options={deliveryOptions}
         selectedId={shippingMethod}
-        onChoose={(id) => setShippingMethod(id)}
+        onChoose={(id) => { setShippingMethod(id); setGoneCourier(null); }}
+        notice={courierNotice}
         busy={repricing}
       />
       {/* Delivery + billing address picker — one sheet, opened by either block's "Change", rendered

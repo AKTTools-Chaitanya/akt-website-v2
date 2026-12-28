@@ -139,8 +139,9 @@ export async function getProductsByIds(ids: number[]): Promise<Product[]> {
 
 /** One page of a full list (Hot Selling, Back in Stock, New Arrivals, Deals): the same call the New App makes.
  *  The answer must name the list. A server with the lists switched off answers with the whole catalogue
- *  instead, which must never be shown as "Hot Selling". Null = no list. */
-export async function getCatalogueList(q: { type: string; group?: string; page: number; limit: number }): Promise<{ products: Product[]; total: number } | null> {
+ *  instead, which must never be shown as "Hot Selling". Null = it answered without this list or page;
+ *  undefined = it did not answer in time. */
+export async function getCatalogueList(q: { type: string; group?: string; page: number; limit: number }): Promise<{ products: Product[]; total: number } | null | undefined> {
   try {
     const r = await apiPost<{ products?: Product[] }>('api-products', { ...q, fields: 'index' }, { revalidate: 300, timeoutMs: 5000 });
     const { list, pagination } = r as { list?: string; pagination?: { total_records?: number | string } };
@@ -149,7 +150,7 @@ export async function getCatalogueList(q: { type: string; group?: string; page: 
     return { products: r.data.products, total };
   } catch (err) {
     console.error(`[api] list ${q.type}/${q.group ?? ''} failed:`, err instanceof Error ? err.message : err);
-    return null;
+    return undefined;
   }
 }
 

@@ -19,7 +19,7 @@ const products = [{ pro_id: 1, pro_name: 'Iron' } as Product];
 const hrefs = (name: RegExp) => screen.queryAllByRole('link', { name }).map((a) => a.getAttribute('href'));
 
 it('every brands link opens /brands', () => {
-  render(<><HomeSections sections={[section('brands', { kind: 'brands', brands: [{ brand_id: 1, brand_name: 'Sunshine', slug: 'sunshine' }], seeAllHref: '/search?q=Popular%20Brands' })]} /><Footer /><HomeIntro /></>);
+  render(<><HomeSections sections={[section('brands', { kind: 'brands', brands: [{ brand_id: 1, brand_name: 'Sunshine', slug: 'sunshine' }], seeAllHref: '/search?q=Popular%20Brands' })]} /><Footer year={2026} /><HomeIntro /></>);
   expect(hrefs(/^See all/)).toEqual(['/brands']);
   expect(hrefs(/^Brands$/)).toEqual(['/brands']);
   expect(hrefs(/^All brands$/)).toEqual(['/brands']);

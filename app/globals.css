@@ -98,6 +98,14 @@ h1, h2, h3 {
 .qa-add-label { display: none; }
 @container qa-card (min-width: 150px) { .qa-add-label { display: inline; } }
 
+/* Set on <html> before the first paint (lib/new-year PAGE_MARKS) */
+html[data-ny-off] .new-year-strip,
+html[data-ios] .app-card { display: none; }
+
+/* The next product name in the empty search box (MovingSearchText) */
+@keyframes search-name-in { from { opacity: 0; } }
+.search-name-in { animation: search-name-in 220ms ease-out; }
+
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

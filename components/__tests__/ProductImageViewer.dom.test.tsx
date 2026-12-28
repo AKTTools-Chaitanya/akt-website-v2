@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { ProductImageViewer } from '../ProductImageViewer';
 import { ProductGallery } from '../ProductGallery';
 
@@ -153,6 +153,8 @@ describe('ProductImageViewer — zoom', () => {
 });
 
 describe('ProductGallery — opens the viewer', () => {
+  beforeEach(() => { HTMLElement.prototype.scrollTo = (() => {}) as never; }); // jsdom has none
+
   it('opens on the active photo from the main image', () => {
     render(<ProductGallery images={[IMG(1), IMG(2), IMG(3)]} name="VIVO" />);
     expect(screen.queryByTestId('product-image-viewer')).toBeNull();
@@ -161,16 +163,17 @@ describe('ProductGallery — opens the viewer', () => {
     expect(screen.getByTestId('product-image-viewer-counter')).toHaveTextContent('1 / 3');
   });
 
-  it('opens on the chosen photo from a thumbnail', () => {
+  it('a small photo only selects; the big photo then opens on it', () => {
     render(<ProductGallery images={[IMG(1), IMG(2), IMG(3)]} name="VIVO" />);
     fireEvent.click(screen.getByTestId('product-gallery-thumb-1'));
+    expect(screen.queryByTestId('product-image-viewer')).toBeNull();
+    fireEvent.click(screen.getByTestId('product-gallery-open'));
     expect(screen.getByTestId('product-image-viewer-counter')).toHaveTextContent('2 / 3');
   });
 
   it('offers no zoom target when the product has no photo', () => {
     render(<ProductGallery images={[]} name="VIVO" />);
-    expect(screen.getByTestId('product-gallery-open')).toBeDisabled();
-    expect(within(screen.getByTestId('product-gallery-open')).getByText('No photo')).toBeInTheDocument();
-    expect(screen.queryByTestId('product-image-viewer')).toBeNull();
+    expect(screen.queryByTestId('product-gallery-open')).toBeNull();
+    expect(screen.getByText('No photo')).toBeInTheDocument();
   });
 });

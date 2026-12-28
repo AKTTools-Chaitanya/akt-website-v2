@@ -32,6 +32,8 @@ const config: Config = {
           strong: '#ECE7E2', // color.surfaceStrong
           border: '#EDE7E2', // color.border — hairline around plates
         },
+        // Cool plate of the New Year strip and the app card.
+        frost: { DEFAULT: '#F3F8FC', border: '#D9E6F0', ink: '#4E5B66' },
         danger: '#E3170D', // color.danger
         // The New App DOES use green for success/stock (color.success / successBg).
         success: {
@@ -68,6 +70,7 @@ const config: Config = {
         // dropped them, so elevation + hover-lift rendered flat — G3.1 D-01b). Defined here with the
         // same warm ink tint as `pinned`, kept subtle so cards stay hairline-led, not shadow-heavy.
         card: '0 1px 3px rgba(42,26,20,0.06), 0 1px 2px rgba(42,26,20,0.04)',
+        frost: '0 0 0 1px #D9E6F0, 0 3px 8px rgba(38,70,100,0.10)',
         hover: '0 6px 18px rgba(42,26,20,0.10)',
       },
       maxWidth: {

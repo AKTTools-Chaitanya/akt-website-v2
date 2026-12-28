@@ -39,7 +39,7 @@ export function FeatureList({ items }: { items: string[] }) {
 }
 
 /** "Working distance: 100 mm" → the label in bold. Same words, only emphasis. */
-function LeadBold({ text }: { text: string }) {
+export function LeadBold({ text }: { text: string }) {
   const at = text.indexOf(':');
   if (at <= 3 || at >= 45) return <>{text}</>;
   return <><strong className="font-bold text-ink">{text.slice(0, at + 1)}</strong>{text.slice(at + 1)}</>;
@@ -70,23 +70,6 @@ export function BlockList({ blocks }: { blocks: PdpBlock[] }) {
         return <SpecTable key={i} specs={b.rows} />;
       })}
     </div>
-  );
-}
-
-/** A plain label/value attribute table (Additional Information). Rows are pre-filtered — never empty. */
-export function AttrTable({ rows }: { rows: PdpSpec[] }) {
-  if (!rows.length) return null;
-  return (
-    <table className="w-full border-collapse text-sm">
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={`${r.label}-${i}`} className="border-b border-surface-border last:border-0">
-            <th scope="row" className="w-2/5 py-2.5 pr-4 text-left align-top font-medium text-ink-soft">{r.label}</th>
-            <td className="py-2.5 align-top text-ink">{r.value}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }
 
