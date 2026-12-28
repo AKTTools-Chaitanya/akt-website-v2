@@ -160,7 +160,8 @@ async function loadSlugMaps(): Promise<SlugMaps> {
 
 // ---- Intent → website URL (navigation adaptation only) ------------------------------------------
 
-function intentHref(intent: Intent | null | undefined, maps: SlugMaps, fallbackLabel?: string): string | undefined {
+/** Only a real page. A target that cannot be resolved gives no link, never a search for the item's own text. */
+function intentHref(intent: Intent | null | undefined, maps: SlugMaps): string | undefined {
   if (!intent || !intent.type) return undefined;
   const id = intent.id != null ? String(intent.id) : undefined;
   switch (intent.type) {
@@ -171,24 +172,23 @@ function intentHref(intent: Intent | null | undefined, maps: SlugMaps, fallbackL
     case 'deals':
     case 'discount':
       return '/collections/deals';
-    case 'hot_selling': // every group (tools, spare parts, stencil) is on this one page
-      return '/collections/best-sellers';
-    case 'back_in_stock': // no list page exists for it
+    case 'hot_selling':
+    case 'back_in_stock': // lib/home-lists adds the link when the full list is available
       return undefined;
     case 'category': {
       const slug = id ? maps.cat.get(id) : undefined;
-      return slug ? categoryUrl(slug) : fallbackLabel ? searchUrl(fallbackLabel) : undefined;
+      return slug ? categoryUrl(slug) : undefined;
     }
     case 'subcategory': {
       const slug = id ? maps.subcat.get(id) ?? maps.subsub.get(id) : undefined;
-      return slug ? categoryUrl(slug) : fallbackLabel ? searchUrl(fallbackLabel) : undefined;
+      return slug ? categoryUrl(slug) : undefined;
     }
     case 'brand':
-      return intent.slug ? brandUrl(intent.slug) : fallbackLabel ? searchUrl(fallbackLabel) : undefined;
+      return intent.slug ? brandUrl(intent.slug) : undefined;
     case 'url':
       return typeof intent.url === 'string' && intent.url.startsWith('/') ? intent.url : undefined;
     default:
-      return fallbackLabel ? searchUrl(fallbackLabel) : undefined;
+      return undefined;
   }
 }
 
@@ -260,7 +260,7 @@ function toBanner(it: RawItem, maps: SlugMaps): BannerView {
     title: str(it.title) || undefined,
     subtitle: str(it.subtitle) || undefined,
     ctaLabel: str(it.cta_label) || undefined,
-    href: intentHref(target, maps, str(it.title)),
+    href: intentHref(target, maps),
   };
 }
 
@@ -326,8 +326,6 @@ export async function getHomeView(): Promise<HomeView> {
 
     const items = (s.items ?? []) as RawItem[];
     const kind = classify(s.key, items);
-    // No title here: searching for a section's own name ("Hot Selling - Tools") finds unrelated products.
-    // Without a true list page the section simply has no "See all".
     const seeAllHref = intentHref(s.see_all as Intent | null, maps);
     const base = {
       renderKey: `${s.key}:${index}`,
@@ -370,7 +368,7 @@ export async function getHomeView(): Promise<HomeView> {
           announcement: {
             text,
             ctaLabel: str(a?.cta_label).trim() || undefined,
-            href: intentHref((a?.target ?? null) as Intent | null, maps, text),
+            href: intentHref((a?.target ?? null) as Intent | null, maps),
           },
         });
       }

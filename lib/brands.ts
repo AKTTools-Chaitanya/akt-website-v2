@@ -4,12 +4,10 @@ import type { HomeBrand } from './types';
 const NOT_SHOWN = new Set(['other', 'combo offer', 'refurbished', 'black stencil']);
 const key = (s: unknown) => String(s ?? '').trim().toLowerCase();
 
-/** Homepage brands: the admin's chosen ones first, then every other brand once. An empty `all` (the call failed) leaves the chosen ones. */
+/** Homepage brands: the admin's chosen ones first, then every other brand once. Works from the chosen ones alone when `all` is empty (the call failed). */
 export function homepageBrands(chosen: HomeBrand[] | undefined, all: HomeBrand[]): HomeBrand[] {
-  const first = chosen ?? [];
-  if (!all.length) return first;
   const seen = new Set<string>();
-  return [...first, ...all].filter((b) => {
+  return [...(chosen ?? []), ...all].filter((b) => {
     const name = key(b.brand_name);
     if (!b.slug || !name || NOT_SHOWN.has(name)) return false;
     const ids = [`id:${key(b.brand_id)}`, `slug:${key(b.slug)}`];

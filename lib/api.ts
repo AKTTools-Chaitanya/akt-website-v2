@@ -37,7 +37,7 @@ const READ_ONLY_ENDPOINTS = new Set<string>([
 async function apiPost<T>(
   path: string,
   body: Record<string, unknown>,
-  opts: { token?: string; revalidate?: number } = {}
+  opts: { token?: string; revalidate?: number; timeoutMs?: number } = {}
 ): Promise<ApiEnvelope<T>> {
   if (config.readOnly && !READ_ONLY_ENDPOINTS.has(path)) {
     throw new Error(
@@ -61,6 +61,7 @@ async function apiPost<T>(
     body: form.toString(),
     // ISR-style caching for public content; auth calls pass revalidate: 0.
     next: { revalidate: opts.revalidate ?? 60 },
+    ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
   });
 
   if (!res.ok) {
@@ -134,6 +135,22 @@ export async function getProductsByIds(ids: number[]): Promise<Product[]> {
   // Re-impose the requested order (device's most-recent-first), don't trust the response order.
   const byId = new Map(rows.map((p) => [Number(p.pro_id ?? (p as any).id), p]));
   return clean.map((id) => byId.get(id)).filter((p): p is Product => !!p);
+}
+
+/** One page of a full list (Hot Selling, Back in Stock, New Arrivals, Deals): the same call the New App makes.
+ *  The answer must name the list. A server with the lists switched off answers with the whole catalogue
+ *  instead, which must never be shown as "Hot Selling". Null = no list. */
+export async function getCatalogueList(q: { type: string; group?: string; page: number; limit: number }): Promise<{ products: Product[]; total: number } | null> {
+  try {
+    const r = await apiPost<{ products?: Product[] }>('api-products', { ...q, fields: 'index' }, { revalidate: 300, timeoutMs: 5000 });
+    const { list, pagination } = r as { list?: string; pagination?: { total_records?: number | string } };
+    const total = Number(pagination?.total_records);
+    if (!r.status || list !== q.type || !r.data?.products?.length || !total) return null;
+    return { products: r.data.products, total };
+  } catch (err) {
+    console.error(`[api] list ${q.type}/${q.group ?? ''} failed:`, err instanceof Error ? err.message : err);
+    return null;
+  }
 }
 
 /* Auth (OTP) lives in `lib/auth-api.ts` — the single central server-side auth client that knows the

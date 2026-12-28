@@ -35,11 +35,11 @@ export function Pagination({
   );
 
   return (
-    <nav className="mt-8 flex items-center justify-center gap-2" aria-label="Pagination">
+    <nav className="mt-8 flex flex-wrap items-center justify-center gap-2" aria-label="Pagination">
       {cur > 1 && (
         <Link
           href={catalogHref(basePath, params, { page: cur - 1 })}
-          className="flex h-9 items-center rounded-lg border border-surface-border bg-surface px-3 text-sm text-ink-soft hover:shadow-hover"
+          className="flex h-9 items-center whitespace-nowrap rounded-lg border border-surface-border bg-surface px-3 text-sm text-ink-soft hover:shadow-hover"
         >
           ← Prev
         </Link>
@@ -56,7 +56,7 @@ export function Pagination({
       {cur < totalPages && (
         <Link
           href={catalogHref(basePath, params, { page: cur + 1 })}
-          className="flex h-9 items-center rounded-lg border border-surface-border bg-surface px-3 text-sm text-ink-soft hover:shadow-hover"
+          className="flex h-9 items-center whitespace-nowrap rounded-lg border border-surface-border bg-surface px-3 text-sm text-ink-soft hover:shadow-hover"
         >
           Next →
         </Link>

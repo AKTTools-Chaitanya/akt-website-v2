@@ -31,9 +31,10 @@ export function RowArrows({ of, edge, move }: { of: string } & Pick<ReturnType<t
   );
 }
 
+/** aria-disabled, not disabled: a disabled button would drop a keyboard user's place at the end of the row. */
 function Arrow({ label, path, disabled, onClick }: { label: string; path: string; disabled: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-label={label} disabled={disabled} onClick={onClick} className="flex h-8 w-8 items-center justify-center rounded-full border border-surface-border bg-surface text-ink transition hover:border-ink disabled:opacity-35 disabled:hover:border-surface-border">
+    <button type="button" aria-label={label} aria-disabled={disabled} onClick={disabled ? undefined : onClick} className="flex h-8 w-8 items-center justify-center rounded-full border border-surface-border bg-surface text-ink transition hover:border-ink aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:border-surface-border">
       <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={path} /></svg>
     </button>
   );

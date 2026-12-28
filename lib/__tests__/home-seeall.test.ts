@@ -57,13 +57,26 @@ describe('getHomeView see-all hrefs (ED-1)', () => {
     ]);
     const hrefs = (await getHomeView()).sections.map((s) => [s.key, s.seeAllHref]);
     expect(hrefs).toEqual([
-      ['hot_selling_tools', '/collections/best-sellers'],
-      ['hot_selling_spare', '/collections/best-sellers'],
-      ['hot_selling_stencil', '/collections/best-sellers'],
+      ['hot_selling_tools', undefined],
+      ['hot_selling_spare', undefined],
+      ['hot_selling_stencil', undefined],
       ['back_in_stock_tools', undefined],
       ['back_in_stock_spare', undefined],
       ['products_by_category', undefined],
       ['something_new', undefined],
     ]);
+  });
+
+  it('a banner or notice with an unknown or missing target has no link', async () => {
+    const targets = [{ type: 'category', id: 999 }, { type: 'subcategory', id: 999 }, { type: 'brand' }, { type: 'not_known_yet' }];
+    for (const target of targets) {
+      stubHome([
+        { key: 'hero', items: [{ id: 1, title: 'Winter sale', image: 'a.jpg', target }] },
+        { key: 'announcement', items: [{ text: 'Closed on Sunday', target }] },
+      ]);
+      const view = await getHomeView();
+      expect(view.hero).toMatchObject({ title: 'Winter sale', href: undefined });
+      expect(view.sections[0]!.announcement).toMatchObject({ text: 'Closed on Sunday', href: undefined });
+    }
   });
 });

@@ -14,7 +14,10 @@ describe('homepageBrands', () => {
     const all = [b(29, 'IFIXES'), { ...b(3, 'Sunshine'), brand_id: '3' }, b(22, 'Combo Offer'), b(12, 'Refurbished'), b(14, 'Other'), b(20, 'Black Stencil'), b(5, 'Mechanic'), b(21, 'Mechanic Stencil')];
     expect(names(homepageBrands(chosen, all))).toEqual(['Sunshine', 'Mechanic', 'IFIXES', 'Mechanic Stencil']);
   });
-  it('shows the chosen ones when the full list failed', () => expect(homepageBrands(chosen, [])).toBe(chosen));
+  it('shows the chosen ones when the full list failed, still without the hidden ones', () => {
+    const hidden = { brand_id: 99, brand_name: 'Black Stencil', slug: 'black-stencil' };
+    expect(homepageBrands([...chosen, hidden], [])).toEqual(chosen);
+  });
 });
 
 describe('BrandRibbon arrows', () => {
@@ -25,11 +28,11 @@ describe('BrandRibbon arrows', () => {
     Object.defineProperties(row, { clientWidth: { value: 500 }, scrollWidth: { value: 1500 } });
     row.scrollBy = vi.fn() as unknown as typeof row.scrollBy;
     fireEvent.scroll(row);
-    expect(screen.getByRole('button', { name: 'Previous brands' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Previous brands' })).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'More brands' }));
     expect(row.scrollBy).toHaveBeenCalledWith({ left: 400, behavior: 'smooth' });
     row.scrollLeft = 1000;
     fireEvent.scroll(row);
-    expect(screen.getByRole('button', { name: 'More brands' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'More brands' })).toHaveAttribute('aria-disabled', 'true');
   });
 });
