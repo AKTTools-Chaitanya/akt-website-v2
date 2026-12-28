@@ -15,7 +15,7 @@ export const faqs: Faq[] = [
   { question: 'Is Cash on Delivery (COD) available?', answer: 'No. Orders on the website are paid online.' },
   { question: 'Is there a minimum order value?', answer: 'Yes, ₹699. Your cart shows how much more to add if you are below it.' },
   { question: 'Do prices include GST?', answer: 'Yes. Prices include all taxes, and a GST invoice is available for your order.' },
-  { question: 'When will my order be shipped?', answer: `We ship the same day or the next working day from ${bench.dispatchCity}. Working days are Monday to Saturday.` },
+  { question: 'When will my order be shipped?', answer: `We ship the same day or the next working day from ${bench.dispatchCity}. Working days are Tuesday to Sunday.` },
   { question: 'How much is delivery?', answer: 'It depends on your address and what you order. You see the exact charge at checkout before you pay. We deliver across India.', links: [{ href: '/shipping-payment-policy', label: 'Shipping & Payment' }] },
   { question: 'How do I track my order?', answer: 'Sign in and open My Orders. Tracking appears there once your order has been shipped.', links: [{ href: '/account/orders', label: 'My Orders' }] },
   { question: 'How do I cancel an order?', answer: 'Contact us with your order number while the order is still pending or on review. If we miss your call, sign in, open Help & Support and send a request under Other Support.', links: [contact, support] },

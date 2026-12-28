@@ -7,7 +7,9 @@ vi.mock('../catalog', () => ({
 
 import { GET } from '../../app/llms.txt/route';
 import { getBrands, getCategoryNav } from '../catalog';
+import { bench } from '../config';
 import { faqs } from '../faq';
+import { storeHours } from '../legal';
 
 describe('/llms.txt', () => {
   it('lists live categories, brands and every FAQ answer with absolute links', async () => {
@@ -39,4 +41,10 @@ it('FAQ states the current returns rule and none of the old site claims', () => 
   expect(all).toContain('5 to 10 working days after it reaches our warehouse');
   expect(all).toContain('If we cancel your order, you get the full amount back');
   expect(all).not.toMatch(/covid|instamojo|paytm|5 to 7 working days/i);
+});
+
+it('shipping days and store hours are the ones the owner confirmed on 28 Dec 2026', () => {
+  expect(JSON.stringify(faqs)).toContain('Working days are Tuesday to Sunday.');
+  expect(bench.dispatchDays).toEqual(['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+  expect(storeHours).toBe('Tuesday to Sunday, 10 AM to 8 PM');
 });

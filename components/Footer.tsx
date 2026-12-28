@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { org } from '@/lib/config';
+import { storeHours } from '@/lib/legal';
 import { chromeFor } from '@/lib/chrome';
 
 const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] = [
@@ -77,7 +78,7 @@ export function Footer() {
           <ul className="mt-4 space-y-2.5 text-[13px] text-white/60">
             <li><a href="tel:+919640057000" className="transition hover:text-white">+91 96400 57000</a></li>
             <li><a href={`mailto:${org.email}`} className="transition hover:text-white">{org.email}</a></li>
-            <li>Mon–Sat · 10 AM – 7 PM</li>
+            <li>Store hours: {storeHours}</li>
             <li>{org.address.locality}, India</li>
           </ul>
         </div>

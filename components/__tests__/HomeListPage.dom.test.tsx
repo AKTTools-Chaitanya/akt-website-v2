@@ -49,3 +49,10 @@ it('unknown lists, tabs and pages past the end are "not found"', async () => {
   await expect(HomeListPage(at('hot-selling', 'tools'))).rejects.toThrow('404');
   await expect(HomeListPage(at('hot-selling', undefined, '4'))).rejects.toThrow('404');
 });
+
+it('when the list server does not answer, a later page asks once and does not wait a second time', async () => {
+  getListPage.mockReset().mockResolvedValue(undefined);
+  await show('hot-selling', undefined, '2');
+  expect(getListPage).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('This list is being refreshed. Please try again shortly.')).toBeInTheDocument();
+});

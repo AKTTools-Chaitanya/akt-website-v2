@@ -29,6 +29,10 @@ export const legal = {
   },
 };
 
+/** The store in Karol Bagh, confirmed by the owner on 28 Dec 2026. Shown on /contact-us and in the footer. Phone, WhatsApp and
+ *  email hours are a separate matter (lib/faq.ts) and are not confirmed yet. */
+export const storeHours = 'Tuesday to Sunday, 10 AM to 8 PM';
+
 /** Confirmed by the owner and warehouse on 26 Dec 2026: problems only, reported within 24 hours of delivery, sent back within
  *  3 days of reporting, customer pays transport, no change-of-mind returns. Refunds take the same time to the wallet and to the bank, counted
  *  from the item reaching the warehouse and being checked. Shown on /return-policy and /faq. */
