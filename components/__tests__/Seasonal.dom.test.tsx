@@ -54,6 +54,15 @@ it('a page left open loses the strip at the end of 1 January, India time', () =>
   wait(1_100); expect(strip()).toBeNull();
 });
 
+it('the strip still goes when the clock is a little behind the timer at midnight', () => {
+  vi.setSystemTime(Date.parse('2027-01-01T23:59:30+05:30'));
+  render(<NewYearStrip />);
+  wait(29_000);
+  vi.setSystemTime(Date.now() - 20);
+  wait(1_000); expect(strip()).toBeInTheDocument(); // 23:59:59.980
+  wait(1_100); expect(strip()).toBeNull();
+});
+
 it('a cached page opened after the holiday hides the strip before the first paint', () => {
   const marks = (now: string) => { vi.setSystemTime(Date.parse(now)); document.documentElement.removeAttribute('data-ny-over'); new Function(PAGE_MARKS)(); return document.documentElement.hasAttribute('data-ny-over'); };
   expect(marks('2027-01-01T23:59:59+05:30')).toBe(false);

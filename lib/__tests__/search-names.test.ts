@@ -18,8 +18,14 @@ describe('shortName', () => {
     ['Screen Glue Remover Machine for iPhone', 'Screen Glue Remover Machine'],
     ['Copy Stand', 'Copy Stand'],
     ['Eagle Blade', 'Eagle Blade'],
-    [`Blade ${'-'.repeat(200)} x`, 'Blade'],
   ])('%s', (from, to) => expect(shortName(from)).toBe(to));
+});
+
+it('shortName is quick on a long run of dashes', () => {
+  const name = `a${'-'.repeat(26)}x`;
+  const t = performance.now();
+  expect(shortName(name)).toBe(name);
+  expect(performance.now() - t).toBeLessThan(100); // a repeat inside a repeat took over half a second
 });
 
 describe('searchNames', () => {

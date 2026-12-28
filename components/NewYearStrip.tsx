@@ -15,9 +15,15 @@ export function NewYearStrip() {
 
   // A page left open over midnight, or a phone waking up later. (PAGE_MARKS covers a fresh load.)
   useEffect(() => {
-    const check = () => setOver(Date.now() >= NEW_YEAR_END);
+    let t: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const left = NEW_YEAR_END - Date.now();
+      setOver(left <= 0);
+      clearTimeout(t);
+      // The clock can be a little behind the timer, so look again until the holiday is really over.
+      if (left > 0) t = setTimeout(check, Math.min(Math.max(1000, left), 2 ** 31 - 1));
+    };
     check();
-    const t = setTimeout(check, Math.min(Math.max(0, NEW_YEAR_END - Date.now()), 2 ** 31 - 1));
     document.addEventListener('visibilitychange', check);
     window.addEventListener('pageshow', check);
     return () => {
