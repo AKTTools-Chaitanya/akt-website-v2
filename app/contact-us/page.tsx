@@ -29,6 +29,10 @@ export default function ContactPage() {
             <dt className="w-28 shrink-0 font-semibold text-ink">Email</dt>
             <dd><a href={`mailto:${legal.supportEmail}`} className="text-ink underline hover:text-brand">{legal.supportEmail}</a></dd>
           </div>
+          <div className="flex gap-2">
+            <dt className="w-28 shrink-0 font-semibold text-ink">Hours</dt>
+            <dd>{storeHours}. Closed on Monday.</dd>
+          </div>
         </dl>
       </section>
 

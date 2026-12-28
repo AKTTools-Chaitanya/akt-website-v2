@@ -29,8 +29,8 @@ export const legal = {
   },
 };
 
-/** The store in Karol Bagh, confirmed by the owner on 28 Dec 2026. Shown on /contact-us and in the footer. Phone, WhatsApp and
- *  email hours are a separate matter (lib/faq.ts) and are not confirmed yet. */
+/** The store in Karol Bagh, and also phone, WhatsApp and email ("same as store"), confirmed by the owner on 28 Dec 2026.
+ *  The one place for these hours: /contact-us, the footer, /faq and /llms.txt read it. */
 export const storeHours = 'Tuesday to Sunday, 10 AM to 8 PM';
 
 /** Confirmed by the owner and warehouse on 26 Dec 2026: problems only, reported within 24 hours of delivery, sent back within

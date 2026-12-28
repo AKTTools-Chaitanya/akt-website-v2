@@ -16,7 +16,7 @@ export function shortName(name: string): string {
     s = cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : s.slice(0, MAX);
   }
   if (s.lastIndexOf('(') > s.lastIndexOf(')')) s = s.slice(0, s.lastIndexOf('('));
-  return s.replace(/(\s+(for|with|and|of|in|to|by|the)|[\s,;:/&+(-]+)+$/i, '');
+  return s.replace(/(\s(for|with|and|of|in|to|by|the)|[\s,;:/&+(-])+$/i, '');
 }
 
 /** The words that tell two products apart; sizes and model numbers only count when little else is left. */

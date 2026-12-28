@@ -47,4 +47,6 @@ it('shipping days and store hours are the ones the owner confirmed on 28 Dec 202
   expect(JSON.stringify(faqs)).toContain('Working days are Tuesday to Sunday.');
   expect(bench.dispatchDays).toEqual(['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
   expect(storeHours).toBe('Tuesday to Sunday, 10 AM to 8 PM');
+  expect(faqs.find((f) => f.question === 'How can I contact you?')!.answer).toContain(`${storeHours}.`);
+  expect(JSON.stringify(faqs)).not.toMatch(/Saturday|7 PM/);
 });

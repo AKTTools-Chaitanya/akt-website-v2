@@ -25,7 +25,7 @@ function fit(name: string, box: HTMLElement): string {
 }
 
 /**
- * The words shown in an EMPTY search box: the normal hint, then the Hot Selling names typed one by one.
+ * The words shown in an EMPTY search box: the normal hint, then the Hot Selling names typed one by one, once.
  * Only a picture of text: it is never the box's value, and screen readers skip it (the box has its own label).
  */
 export function MovingSearchText() {
@@ -52,8 +52,12 @@ export function MovingSearchText() {
       if (s.hold > 0) return void s.hold--;
       if (s.back && s.n > 0) s.n = Math.max(0, s.n - 2);
       else if (s.back) {
+        // One round, then the normal hint: text that never stops needs a pause button, and that goes with the New Year strip.
+        if (++s.at >= names.length) {
+          clearInterval(t);
+          return setTyped(null);
+        }
         s.back = false;
-        s.at = (s.at + 1) % names.length;
         s.name = fit(names[s.at]!, el);
       } else if (s.n < s.name.length) s.n++;
       else {

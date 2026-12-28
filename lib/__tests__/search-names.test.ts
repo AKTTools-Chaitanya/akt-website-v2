@@ -18,6 +18,7 @@ describe('shortName', () => {
     ['Screen Glue Remover Machine for iPhone', 'Screen Glue Remover Machine'],
     ['Copy Stand', 'Copy Stand'],
     ['Eagle Blade', 'Eagle Blade'],
+    [`Blade ${'-'.repeat(200)} x`, 'Blade'],
   ])('%s', (from, to) => expect(shortName(from)).toBe(to));
 });
 
