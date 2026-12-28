@@ -31,7 +31,7 @@ describe('POST /api/delivery/check', () => {
     backend(place, courier([{ courier_name: 'B', shippingrate: 90, etd: '2' }, { courier_name: 'A', shippingrate: 60, etd: '5' }]));
     const p = pin();
     expect(await post({ pincode: p, weight: 0, phone: '999' })).toMatchObject({ status: 200, ok: true, result: 'yes', city: 'Mumbai', days: '5 days', borzo: null });
-    expect(calls[1]!.body).toBe(`total_weight=0.5&delivery_postcode=${p}&address=Mumbai%2C+MAHARASHTRA`);
+    expect(calls[1]!.body).toBe(`total_weight=0.5&delivery_postcode=${p}&address=Mumbai%2C+MAHARASHTRA&phone=9640057000`); // the shop's number
     await post({ pincode: p, weight: 0.3 });
     expect(calls).toHaveLength(2);
   });

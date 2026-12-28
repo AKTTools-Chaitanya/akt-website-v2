@@ -1,5 +1,6 @@
 import { bench, config } from './config';
 import { resolvePincode } from './addresses-api';
+import { legal } from './legal';
 
 /**
  * "Do you deliver to my area?" on the product page. Asks the same courier endpoint as checkout, with only the
@@ -44,12 +45,15 @@ export function borzoPromise(zone: BorzoZone, now: number): 'today' | 'tomorrow'
 /** The exact name the backend uses, and the name customers see at checkout. */
 const BORZO = 'Borzo Shipping Service';
 
+/** Borzo gives no price without a phone number: ask with the shop's own public one, never the customer's. */
+const SHOP_PHONE = legal.phone.replace(/\D/g, '').slice(-10);
+
 async function askCouriers(pincode: string, kg: number, place: { city: string; state: string }): Promise<{ days: string; borzo: BorzoZone | null } | null> {
   const res = await fetch(`${config.apiBase}/api-show-courier-charges`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     // The endpoint refuses an empty address, so it gets the pin code's own city and state.
-    body: new URLSearchParams({ total_weight: String(kg), delivery_postcode: pincode, address: [place.city, place.state].filter(Boolean).join(', ') || 'India' }).toString(),
+    body: new URLSearchParams({ total_weight: String(kg), delivery_postcode: pincode, address: [place.city, place.state].filter(Boolean).join(', ') || 'India', phone: SHOP_PHONE }).toString(),
     cache: 'no-store',
     signal: AbortSignal.timeout(10_000),
   });
