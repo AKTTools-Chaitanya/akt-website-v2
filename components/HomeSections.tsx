@@ -49,7 +49,7 @@ export function HomeSections({ sections, allBrands = [] }: { sections: Normalize
     key: k,
     label: HOT_LABEL[k]!,
     products: hotBySrc.get(k)?.products ?? [],
-    viewAllHref: '/collections/best-sellers',
+    viewAllHref: hotBySrc.get(k)?.seeAllHref ?? '/collections/best-sellers',
   }));
   const bisTabs: ProductTab[] = bis.map((s) => ({ key: s.key, label: BIS_LABEL[s.key] ?? s.title ?? 'Tools', products: s.products ?? [], viewAllHref: s.seeAllHref }));
   const mosaicCards: MosaicCard[] = mosaic.map((s) => ({

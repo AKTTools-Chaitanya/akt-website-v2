@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { getHomeView } from '@/lib/home';
 import { collectionProducts, getCollection } from '@/lib/collections';
 import { ProductGrid } from '@/components/ProductGrid';
-import { buildMetadata } from '@/lib/seo';
+import { JsonLd } from '@/components/JsonLd';
+import { productUrl } from '@/lib/config';
+import { breadcrumbSchema, buildMetadata, itemListSchema } from '@/lib/seo';
 
 /**
  * Curated collection landing pages (ED-1 fix). These reuse the EXISTING shared `api-app-home`
@@ -30,6 +32,14 @@ export default async function CollectionPage({ params }: { params: { slug: strin
 
   return (
     <div className="container-x py-6">
+      {products.length > 0 && (
+        <JsonLd
+          data={[
+            breadcrumbSchema([{ name: 'Home', url: '/' }, { name: c.title, url: `/collections/${params.slug}` }]),
+            itemListSchema(products.map((p) => ({ name: p.pro_name, url: productUrl(p.pro_url) })), { name: c.title }),
+          ]}
+        />
+      )}
       <nav className="mb-3 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted" aria-label="Breadcrumb">
         <Link href="/" className="hover:text-brand">Home</Link>
         <span>/</span>
@@ -41,7 +51,7 @@ export default async function CollectionPage({ params }: { params: { slug: strin
 
       <div className="mt-6">
         {products.length > 0 ? (
-          <ProductGrid products={products} />
+          <ProductGrid products={products} listName={c.title} />
         ) : (
           <div className="rounded-card border border-surface-border bg-surface px-6 py-12 text-center">
             <p className="text-sm text-ink-soft">This collection is being refreshed.</p>

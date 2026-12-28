@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { buildMetadata } from '@/lib/seo';
 import { getHomeView } from '@/lib/home';
+import { withFullLists } from '@/lib/home-lists';
 import { getBrands } from '@/lib/catalog';
 import { HeroBanner } from '@/components/HeroBanner';
 import { WinterHero } from '@/components/WinterHero';
@@ -38,7 +39,10 @@ export const revalidate = 120;
 
 export default async function Home() {
   // Both degrade instead of failing: no sections, or only the brands the home API sent.
-  const [view, brands] = await Promise.all([getHomeView(), getBrands().catch(() => [])]);
+  const [view, brands] = await Promise.all([
+    getHomeView().then(async (v) => ({ ...v, sections: await withFullLists(v.sections) })),
+    getBrands().catch(() => []),
+  ]);
 
   // Banner → one-row Shop by Category → Shop by Brand → product shelves (HomeSections) → newsletter,
   // then ALL descriptive / SEO link text at the very bottom (SeoLinks) — never between the sections.

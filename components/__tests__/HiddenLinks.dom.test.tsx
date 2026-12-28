@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock('next/image', () => ({ default: (p: { alt: string; src: string }) => <img alt={p.alt} src={p.src} /> }));
 const CATS = [['5', 'Tools', 'tools'], ['14', 'Coming Soon', 'comming-soon'], ['8', 'Stencils', 'stencils-ic']];
 const BRANDS = [['4', 'Relife', 'relife'], ['20', 'Black Stencil', 'black-stencil'], ['21', 'Mechanic Stencil', 'mechanic-stencil']];

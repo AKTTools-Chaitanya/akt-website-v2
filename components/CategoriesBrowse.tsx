@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 export type Tile = { id: string; name: string; slug: string; image: string; href: string };
 
@@ -13,10 +14,13 @@ export type Tile = { id: string; name: string; slug: string; image: string; href
  */
 export function CategoriesBrowse({ categories, brands }: { categories: Tile[]; brands: Tile[] }) {
   const [tab, setTab] = useState<'categories' | 'brands'>('categories');
-  // Old saved links to /categories#brands open the Brands tab.
+  const router = useRouter();
+  // Old saved links to /categories#brands: the Brands tab on phones, the Brands page on desktop (no tabs there).
   useEffect(() => {
-    if (window.location.hash === '#brands') setTab('brands');
-  }, []);
+    if (window.location.hash !== '#brands') return;
+    if (window.matchMedia?.('(min-width: 1024px)').matches) router.replace('/brands');
+    else setTab('brands');
+  }, [router]);
   const mobileItems = tab === 'categories' ? categories : brands;
 
   return (

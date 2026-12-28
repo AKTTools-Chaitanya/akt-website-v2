@@ -36,7 +36,7 @@ export function HotSellingRail({ tabs }: { tabs: ProductTab[] }) {
         <div className="scrollbar-hide mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1">
           {cur.products.slice(0, 10).map((p) => (
             <div key={String(p.pro_id)} className="w-[44%] shrink-0 snap-start sm:w-[210px]">
-              <ProductCard p={p} />
+              <ProductCard p={p} listName="Hot Selling" />
             </div>
           ))}
         </div>
@@ -50,7 +50,7 @@ export function HotSellingRail({ tabs }: { tabs: ProductTab[] }) {
 /**
  * Back in Stock — the New App's BackInStockSection: eyebrow "Restocked" + "Back in Stock" +
  * subtitle, a segmented control (Tools / Spare Parts) when both are present, and one sliding row holding every
- * product the home API sent. Desktop gets arrows, phones swipe.
+ * product given (up to 20). Desktop gets arrows, phones swipe.
  */
 export function BackInStockTabs({ tabs }: { tabs: ProductTab[] }) {
   const [active, setActive] = useState(0);

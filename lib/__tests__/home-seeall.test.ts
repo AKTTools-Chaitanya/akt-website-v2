@@ -66,4 +66,17 @@ describe('getHomeView see-all hrefs (ED-1)', () => {
       ['something_new', undefined],
     ]);
   });
+
+  it('a banner or notice with an unknown or missing target has no link', async () => {
+    const targets = [{ type: 'category', id: 999 }, { type: 'subcategory', id: 999 }, { type: 'brand' }, { type: 'not_known_yet' }];
+    for (const target of targets) {
+      stubHome([
+        { key: 'hero', items: [{ id: 1, title: 'Winter sale', image: 'a.jpg', target }] },
+        { key: 'announcement', items: [{ text: 'Closed on Sunday', target }] },
+      ]);
+      const view = await getHomeView();
+      expect(view.hero).toMatchObject({ title: 'Winter sale', href: undefined });
+      expect(view.sections[0]!.announcement).toMatchObject({ text: 'Closed on Sunday', href: undefined });
+    }
+  });
 });

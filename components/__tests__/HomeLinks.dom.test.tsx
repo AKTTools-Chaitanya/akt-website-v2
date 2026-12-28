@@ -4,7 +4,8 @@ import type { NormalizedSection } from '@/lib/home';
 import type { Product } from '@/lib/types';
 
 vi.mock('next/image', () => ({ default: (p: { alt: string; src: string }) => <img alt={p.alt} src={p.src} /> }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
+const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ replace }) }));
 vi.mock('../ProductCard', () => ({ ProductCard: ({ p }: { p: Product }) => <div>{p.pro_name}</div> }));
 vi.mock('../BuyAgain', () => ({ BuyAgain: () => null }));
 
@@ -25,12 +26,19 @@ it('every brands link opens /brands', () => {
   expect(hrefs(/^Repair guide$/)).toEqual(['https://akinfotools.com/blog']);
 });
 
-it('every Hot Selling tab opens Best Sellers', () => {
+it('every Hot Selling tab opens Best Sellers when its full list is unavailable', () => {
   render(<HomeSections sections={[section('hot_selling_tools', { products }), section('hot_selling_spare', { products })]} />);
   for (const tab of ['Tools', 'Spare Parts', 'Stencil & IC']) {
     fireEvent.click(screen.getByText(tab));
     expect(hrefs(/^See all/)).toEqual(['/collections/best-sellers']);
   }
+});
+
+it('See all follows the tab when the full lists are available', () => {
+  render(<HomeSections sections={[section('hot_selling_tools', { products, seeAllHref: '/collections/hot-selling' }), section('hot_selling_spare', { products, seeAllHref: '/collections/hot-selling/spare-parts' })]} />);
+  expect(hrefs(/^See all/)).toEqual(['/collections/hot-selling']);
+  fireEvent.click(screen.getByText('Spare Parts'));
+  expect(hrefs(/^See all/)).toEqual(['/collections/hot-selling/spare-parts']);
 });
 
 it('Back in Stock shows no See all without a list page', () => {
@@ -43,5 +51,11 @@ it('an old /categories#brands link opens the Brands tab', () => {
   window.location.hash = '#brands';
   render(<CategoriesBrowse categories={[]} brands={[]} />);
   expect(screen.getByRole('tab', { name: 'brands' })).toHaveAttribute('aria-selected', 'true');
+  expect(replace).not.toHaveBeenCalled();
+
+  vi.stubGlobal('matchMedia', () => ({ matches: true })); // desktop has no tabs
+  render(<CategoriesBrowse categories={[]} brands={[]} />);
+  expect(replace).toHaveBeenCalledWith('/brands');
+  vi.unstubAllGlobals();
   window.location.hash = '';
 });
