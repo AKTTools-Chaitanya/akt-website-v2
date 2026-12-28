@@ -70,6 +70,9 @@ const RULES: Rule[] = [
   { test: under('/shipping-payment-policy'), chrome: TAB_PLAIN },
 ];
 
+/** Cart, checkout and payment: nothing seasonal or moving beside them. */
+export const isBuyingPage = (pathname: string | null | undefined) => under('/cart')(pathname || '/') || under('/checkout')(pathname || '/');
+
 /** Default for any unmatched route: ordinary browsing (bottom bar on, no header search/cart). */
 const DEFAULT: Chrome = TAB_PLAIN;
 

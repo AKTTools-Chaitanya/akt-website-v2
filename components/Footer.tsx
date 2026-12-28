@@ -41,7 +41,8 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
 ];
 
 /** Rich dark footer — brand, utility columns, contact, payment/shipping trust, and social. */
-export function Footer() {
+/** `year` comes from the server: a page saved in December and opened in January must not disagree with itself. */
+export function Footer({ year }: { year: number }) {
   const pathname = usePathname();
   // Focused flows (checkout + its steps, account task pages, login/OTP) are distraction-free: no
   // marketing footer. These are exactly the routes where the shared chrome hides the bottom nav, and
@@ -87,7 +88,7 @@ export function Footer() {
       <div className="border-t border-white/10">
         <div className="container-x flex flex-col gap-4 py-6 text-[12px] text-white/45 sm:flex-row sm:items-center sm:justify-between">
           <span>
-            © {new Date().getFullYear()} Akinfo Tools Private Limited<sup>®</sup>. All rights reserved.
+            © {year} Akinfo Tools Private Limited<sup>®</sup>. All rights reserved.
           </span>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <span className="font-medium text-white/60">Secure payments</span>

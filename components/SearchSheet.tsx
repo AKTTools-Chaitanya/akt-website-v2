@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Sheet } from '@/components/ui/Sheet';
+import { MovingSearchText, SEARCH_HINT } from '@/components/MovingSearchText';
 import { SearchAutocomplete } from '@/components/SearchAutocomplete';
 
 /**
@@ -46,7 +47,7 @@ export function SearchSheet({ variant }: { variant: 'pill' | 'icon' }) {
           className="flex h-12 w-full items-center gap-3 rounded-2xl bg-surface-alt px-4 text-left text-[15px] text-ink-muted shadow-card transition active:bg-surface-strong"
         >
           {glyph('h-5 w-5 shrink-0 text-brand')}
-          <span className="truncate">Search tools, parts or brands…</span>
+          {open ? <span className="truncate">{SEARCH_HINT}</span> : <MovingSearchText />}
         </button>
       ) : (
         <button
