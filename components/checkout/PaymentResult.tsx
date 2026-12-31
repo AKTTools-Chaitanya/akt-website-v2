@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { PurchaseTracker } from '@/components/PurchaseTracker';
+import { WhatsAppPaidRow } from '@/components/WhatsAppChannel';
 import type { AnalyticsItem, EcommerceExtras } from '@/lib/gtm';
 
 /**
@@ -144,6 +145,7 @@ export function PaidScreen({ ctx, confirmedPaid }: { ctx: PaymentCtx; confirmedP
         <Link href={`${orderHref}/invoice`} className="mt-3 py-1.5 text-sm font-semibold text-brand active:opacity-70">Download invoice</Link>
         <Link href="/" className="mt-1 py-1.5 text-sm font-semibold text-brand active:opacity-70">Continue shopping</Link>
       </div>
+      <WhatsAppPaidRow />
     </Shell>
   );
 }

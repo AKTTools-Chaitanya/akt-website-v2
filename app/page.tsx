@@ -25,13 +25,13 @@ import { RecentlyViewed } from '@/components/RecentlyViewed';
 import { LearnGrow } from '@/components/LearnGrow';
 import { WhyShop } from '@/components/WhyShop';
 import { AkInfoCta } from '@/components/AkInfoCta';
-import { Newsletter } from '@/components/Newsletter';
+import { WhatsAppCard, WhatsAppLine } from '@/components/WhatsAppChannel';
 import { SeoLinks } from '@/components/SeoLinks';
 
 /**
  * Homepage — driven by the SHARED New App homepage API (api-app-home?v=1). Content sections and
  * their order come entirely from that one configuration (no second homepage config/API); the
- * website supplies only presentation: the approved search-first hero and the trust/newsletter
+ * website supplies only presentation: the approved search-first hero and the trust/WhatsApp
  * chrome, which are website-specific SEO/UX, not commerce data.
  *
  * ISR-cached and unauthenticated → personalised sections (buy_again / recently_viewed) are never
@@ -46,7 +46,7 @@ export default async function Home() {
     getBrands().catch(() => []),
   ]);
 
-  // Banner → one-row Shop by Category → Shop by Brand → product shelves (HomeSections) → newsletter,
+  // Banner → one-row Shop by Category → Shop by Brand → product shelves (HomeSections) → WhatsApp card,
   // then ALL descriptive / SEO link text at the very bottom (SeoLinks) — never between the sections.
   return (
     <>
@@ -54,6 +54,7 @@ export default async function Home() {
           SEO/a11y gap on the site's highest-traffic page. A visually-hidden h1 gives the document its
           single top-level heading (brand + value) without altering the hero's visual design. */}
       <h1 className="sr-only">AKT Tools — mobile &amp; laptop repair tools and genuine spare parts</h1>
+      <WhatsAppLine />
       {/* Home's in-content search (mobile) — mirrors the New App's HomeSearch block. The mobile header
           carries no search on Home (lib/chrome), so this is the single, prominent Home search control. */}
       <SearchNames names={searchNames(view.sections)} />
@@ -68,10 +69,10 @@ export default async function Home() {
       <LearnGrow />
       {/* The New App's closing pair (home/blocks.tsx): the "Our promise" trust row, then the AK Info
           training-institute card — so the website's Home closes on the same reassurance + brand the
-          app does, instead of ending on newsletter/SEO chrome. */}
+          app does, instead of ending on SEO chrome. */}
       <WhyShop />
       <AkInfoCta />
-      <Newsletter />
+      <WhatsAppCard />
       {/* All descriptive / SEO link text stays at the very bottom. */}
       <SeoLinks />
     </>

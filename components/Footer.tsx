@@ -6,6 +6,8 @@ import { usePathname } from 'next/navigation';
 import { org } from '@/lib/config';
 import { storeHours } from '@/lib/legal';
 import { chromeFor } from '@/lib/chrome';
+import { channel } from '@/lib/whatsapp';
+import { ChannelLink, WhatsAppIcon } from './WhatsAppChannel';
 
 const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] = [
   {
@@ -33,7 +35,7 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
     links: [
       { label: 'My account', href: '/account' },
       { label: 'Bulk orders', href: '/contact-us' },
-      { label: 'Repair guide', href: 'https://akinfotools.com/blog' },
+      { label: 'Repair guide', href: '/blog' },
       { label: 'Privacy policy', href: '/privacy-policy' },
       { label: 'Contact us', href: '/contact-us' },
     ],
@@ -59,6 +61,15 @@ export function Footer({ year }: { year: number }) {
           <p className="mt-4 max-w-xs text-[13px] leading-relaxed text-white/55">
             India&rsquo;s most trusted store for mobile &amp; laptop repair tools and genuine spare parts.
           </p>
+          {channel.url && (
+            <>
+              <h3 className="mt-[22px] text-[12px] font-bold uppercase tracking-[0.1em] text-white">Follow us</h3>
+              <ChannelLink place="footer" className="mt-2.5 inline-flex min-h-8 items-center gap-[7px] text-[13px] text-white/70 transition hover:text-white">
+                <WhatsAppIcon className="h-4 w-4" />
+                {channel.name}
+              </ChannelLink>
+            </>
+          )}
         </div>
 
         {COLUMNS.map((col) => (

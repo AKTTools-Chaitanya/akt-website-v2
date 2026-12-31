@@ -19,9 +19,8 @@ html[data-ui] main :is([class~="rounded-2xl"],[class~="rounded-card"])[class~="b
   html[data-ui] main a:is([class~="rounded-2xl"],[class~="rounded-card"])[class~="border-surface-border"]:is([class~="bg-surface"],[class~="bg-white"]):not(.absolute,.fixed,.sticky):hover, html[data-ui] main a.group:hover > div:is([class~="rounded-2xl"],[class~="rounded-[16px]"]) { transform: translateY(-3px); box-shadow: var(--w-lift); }
 }
 
-/* 2. Header: the search field without the decorative microphone and camera, a roomier cart button */
-html[data-ui] header form[role="search"] input ~ span[aria-hidden] { display: none; }
-html[data-ui] header form[role="search"] > div { min-height: 56px; } /* the height those two gave the header */
+/* 2. Header: a roomier search field and cart button */
+html[data-ui] header form[role="search"] > div { min-height: 56px; }
 html[data-ui] header button[aria-label="Open cart"].bg-ink { height: 44px; padding-inline: 14px; border-radius: 10px; }
 
 /* 3. Homepage rails: room for the card shadow, and whole cards across a desktop */

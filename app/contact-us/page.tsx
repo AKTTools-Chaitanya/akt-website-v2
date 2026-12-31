@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { buildMetadata } from '@/lib/seo';
 import { LegalLayout, H2, P } from '@/components/LegalLayout';
 import { legal, storeHours } from '@/lib/legal';
+import { channel } from '@/lib/whatsapp';
+import { WhatsAppContactBox } from '@/components/WhatsAppChannel';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Contact Us',
@@ -35,6 +37,13 @@ export default function ContactPage() {
           </div>
         </dl>
       </section>
+
+      {channel.url && (
+        <section>
+          <H2>{channel.contact.heading}</H2>
+          <WhatsAppContactBox />
+        </section>
+      )}
 
       <section>
         <H2>Store &amp; office</H2>

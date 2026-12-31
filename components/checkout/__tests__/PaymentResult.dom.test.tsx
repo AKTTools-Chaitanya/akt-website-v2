@@ -7,6 +7,7 @@ import {
   VerifyingScreen,
   TerminalScreen,
   SessionMissingScreen,
+  PaymentBusyScreen,
   type PaymentCtx,
 } from '../PaymentResult';
 
@@ -30,6 +31,25 @@ describe('PaymentResult — backend-authoritative outcome honesty (G2.2)', () =>
     expect(screen.getByRole('heading', { name: /order placed successfully/i })).toBeInTheDocument();
     expect(screen.getByText('₹1,087')).toBeInTheDocument();
     expect(screen.getByTestId('purchase-tracker')).toHaveAttribute('data-order', 'web1-ABC');
+  });
+
+  it('the WhatsApp Channel row is on the PAID screen only, after every order button', () => {
+    const go = () => {};
+    const { unmount } = render(<PaidScreen ctx={ctx} />);
+    expect(screen.getAllByRole('link').at(-1)).toHaveAccessibleName(/whatsapp channel/i);
+    unmount();
+    for (const el of [
+      <ProcessingScreen key="1" ctx={ctx} onRecheck={go} rechecking={false} onContinue={go} onReturn={go} />,
+      <TerminalScreen key="2" ctx={ctx} expired />,
+      <TerminalScreen key="3" ctx={ctx} expired={false} />,
+      <SessionMissingScreen key="4" ctx={ctx} onRecheck={go} rechecking={false} onReturn={go} />,
+      <VerifyingScreen key="5" seconds={5} nonce={1} />,
+      <PaymentBusyScreen key="6" label="Opening" />,
+    ]) {
+      const r = render(el);
+      expect(r.container.innerHTML).not.toMatch(/whatsapp/i);
+      r.unmount();
+    }
   });
 
   it('ACTIVE/processing NEVER says paid/successful and does NOT mount PurchaseTracker (no purchase fires while unresolved)', () => {

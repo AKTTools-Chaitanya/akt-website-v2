@@ -27,6 +27,7 @@ const TITLES: Record<string, string> = {
   '/checkout': 'Checkout',
   '/contact-us': 'Support',
   '/categories': 'All Categories',
+  '/blog': 'Repair guide',
   '/brands': 'Shop by Brand',
   '/privacy-policy': 'Privacy policy',
   '/return-policy': 'Return policy',
@@ -40,8 +41,8 @@ export function MobileTopBar() {
   const entry = useMobileTitleEntry();
   const isHome = pathname === '/';
   const title = (entry && entry.path === pathname ? entry.title : TITLES[pathname]) ?? 'AKTTOOLS';
-  // The product page has its own h1 with the product name; this bar must not be a second one.
-  const TitleTag = uiCards && pathname.startsWith('/product/details/') ? 'p' : 'h1';
+  // The product page and the repair guide have their own h1; this bar must not be a second one.
+  const TitleTag = uiCards && (pathname === '/blog' || pathname.startsWith('/product/details/')) ? 'p' : 'h1';
   const chrome = chromeFor(pathname); // central per-route config (search icon + cart visibility)
 
   // Browse / search screens (a full-width search field sits right below) carry their back arrow and

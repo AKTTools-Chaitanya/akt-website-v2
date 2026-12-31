@@ -23,7 +23,7 @@ it('every brands link opens /brands', () => {
   expect(hrefs(/^See all/)).toEqual(['/brands']);
   expect(hrefs(/^Brands$/)).toEqual(['/brands']);
   expect(hrefs(/^All brands$/)).toEqual(['/brands']);
-  expect(hrefs(/^Repair guide$/)).toEqual(['https://akinfotools.com/blog']);
+  expect(hrefs(/^Repair guide$/)).toEqual(['/blog']);
 });
 
 it('no Hot Selling tab opens Best Sellers, even when its full list is unavailable', () => {

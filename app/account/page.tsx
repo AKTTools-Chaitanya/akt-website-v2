@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart';
 import { useAuthModal } from '@/lib/auth-modal';
 import { useRevalidateOnRestore } from '@/lib/useRevalidateOnRestore';
+import { channel } from '@/lib/whatsapp';
+import { ChannelLink, WhatsAppIcon } from '@/components/WhatsAppChannel';
 
 interface SessionUser { id: number; name: string; email: string; phone: string }
 
@@ -33,6 +35,17 @@ const LIVE_LINKS = [
   { href: '/account/wishlist', label: 'My wishlist', sub: 'Products you saved for later', d: HUB_D.heart },
   { href: '/account/support', label: 'Help & Support', sub: 'Order status, tracking and support requests', d: HUB_D.help },
 ];
+
+/** The WhatsApp Channel row: the same look as the rows above it, but it opens WhatsApp. */
+const channelWords = (
+  <>
+    <span className="min-w-0 flex-1">
+      <span className="block text-sm font-semibold text-ink">{channel.name}</span>{' '}
+      <span className="block text-xs text-ink-muted">{channel.posts}</span>
+    </span>
+    <svg aria-hidden className="h-3.5 w-3.5 flex-none text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
+  </>
+);
 
 /**
  * Account home. Identity is read from the SERVER (/api/auth/session → api-get-profile); the browser
@@ -153,6 +166,10 @@ export default function AccountPage() {
                 <span aria-hidden className="text-ink-muted transition group-hover:translate-x-0.5">›</span>
               </Link>
             ))}
+            <ChannelLink place="account" className="group flex items-center gap-3.5 rounded-2xl border border-surface-border bg-surface p-5 transition hover:border-ink/20 hover:shadow-card">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-alt"><WhatsAppIcon className="h-[21px] w-[21px]" /></span>
+              {channelWords}
+            </ChannelLink>
           </div>
 
           {/* Mobile: the full app-style menu + Log out / Delete (no sidebar on phones). */}
@@ -170,6 +187,10 @@ export default function AccountPage() {
                   <span aria-hidden className="text-ink-muted">›</span>
                 </Link>
               ))}
+              <ChannelLink place="account" className="flex items-center gap-3 rounded-xl border border-surface-border bg-surface px-4 py-3.5 active:bg-surface-strong/40">
+                <WhatsAppIcon className="h-[21px] w-[21px]" />
+                {channelWords}
+              </ChannelLink>
             </nav>
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" onClick={logout} disabled={busy} className="rounded-lg border border-surface-border px-6 py-3 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-60">
