@@ -50,7 +50,13 @@ export async function resolveSession(): Promise<SessionState> {
   if (!token) return { state: 'guest' };
   const s = sessionStateFrom(token, await getProfile(token));
   if (s.state === 'expired') {
-    clearAuthToken(); // the token was rotated by another login or blanked by logout — drop it
+    // A page that is being drawn (the invoice) may not write cookies: Next throws. Then the dead cookie simply stays
+    // until the next API call clears it here, instead of the page crashing.
+    try {
+      clearAuthToken(); // the token was rotated by another login or blanked by logout — drop it
+    } catch {
+      return s;
+    }
     // F7: the auth session is dead, so drop the uid-bound checkout identity too (otherwise a stale
     // identity cookie would linger until its 2h expiry). clearIdentity deletes ONLY
     // akt_checkout_identity; the guest akt_device cart cookie is untouched. Never reached for a guest

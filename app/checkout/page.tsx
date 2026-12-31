@@ -1121,7 +1121,7 @@ export default function CheckoutPage() {
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/[0.08] text-brand"><CubeIcon /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] font-semibold text-ink">Delivery option</span>
-                    <span className="block text-[12px] text-ink-muted">{chosenShip ? `${chosenShip.name}${chosenShip.eta ? ` · ${chosenShip.eta}` : ''}` : 'Not selected'}</span>
+                    <span className="block text-[12px] text-ink-muted">{chosenShip ? <>{chosenShip.name}{chosenShip.eta && <> · <span className="whitespace-nowrap">{chosenShip.eta}</span></>}</> : 'Not selected'}</span>
                   </span>
                   {chosenShip ? (
                     <span className="shrink-0 text-right text-[12px]">

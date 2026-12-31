@@ -59,3 +59,8 @@ it('an old /categories#brands link opens the Brands tab', () => {
   vi.unstubAllGlobals();
   window.location.hash = '';
 });
+
+it('the footer year follows the calendar when the page was saved last year', () => {
+  render(<Footer year={2020} />);
+  expect(screen.getByText(new RegExp(`© ${new Date().getFullYear()} Akinfo`))).toBeInTheDocument();
+});

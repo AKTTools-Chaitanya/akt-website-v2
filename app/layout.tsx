@@ -31,7 +31,7 @@ const sans = Lato({ subsets: ['latin'], weight: ['400', '700', '900'], variable:
 
 const title = 'Akinfo Tools — Mobile & Laptop Repair Tools';
 const description =
-  'AKTTOOLS (Akinfo Tools) — genuine tools and spare parts for mobile, laptop and board-level repair. 24+ brands, GST invoice, same-day dispatch across India.';
+  'AKTTOOLS (Akinfo Tools) — genuine tools and spare parts for mobile, laptop and board-level repair. 24+ brands, GST invoice, ships across India the same or next working day.';
 
 /**
  * We keep the browser's default keyboard behaviour (`interactive-widget=resizes-visual`): the on-screen

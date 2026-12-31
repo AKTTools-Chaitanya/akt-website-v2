@@ -47,6 +47,15 @@ describe('DeliverySheet (New App parity: nothing pre-selected)', () => {
     expect(screen.getByRole('radio', { name: /Delhivery/ })).toHaveAttribute('aria-checked', 'false');
   });
 
+  it('the holiday note shows once, and not when only Borzo is offered', () => {
+    const time = '3 to 8 working days';
+    const { rerender } = render(<DeliverySheet open options={[{ ...OPTS[0]!, eta: '' }, { ...OPTS[1]!, eta: time }, { ...OPTS[2]!, eta: time }]} selectedId={null} onClose={() => {}} onChoose={() => {}} />);
+    expect(screen.getAllByText('Excluding major public holidays.')).toHaveLength(1);
+    expect(screen.getByRole('radio', { name: /Borzo/ })).not.toHaveTextContent(/days/);
+    rerender(<DeliverySheet open options={[{ ...OPTS[0]!, eta: '' }]} selectedId={null} onClose={() => {}} onChoose={() => {}} />);
+    expect(screen.queryByText(/Excluding/)).toBeNull();
+  });
+
   it('no options → an honest empty message, no radios', () => {
     render(<DeliverySheet open options={[]} selectedId={null} onClose={() => {}} onChoose={() => {}} />);
     expect(screen.getByText(/No delivery options for this address/i)).toBeInTheDocument();

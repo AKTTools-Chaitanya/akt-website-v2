@@ -8,22 +8,12 @@ import { legal } from './legal';
  */
 type BorzoZone = 'DELHI' | 'NCR';
 export type DeliveryAnswer =
-  | { result: 'yes'; city: string; days: string; borzo: BorzoZone | null }
+  | { result: 'yes'; city: string; normal: boolean; borzo: BorzoZone | null }
   | { result: 'unknown-pincode' }
   | { result: 'none' };
 
 /** Weight for the couriers: 0.5 kg when the product has none (as the old site does), in steps of 0.5 kg. */
 export const courierWeight = (kg: number) => (kg > 0 ? Math.ceil(kg * 2 - 1e-9) / 2 : 0.5);
-
-/** The courier's own number of days, counted from shipping. Anything else is left out, never a guess: a date
- *  could be before our packing time or a closed day is over, so it would promise more than we know. */
-export function courierDays(etd: unknown): string {
-  const n = /^(\d{1,2})(?:\s*-\s*(\d{1,2}))?(?:\s*days?)?$/i.exec(String(etd ?? '').trim());
-  if (!n) return '';
-  const [a, b] = [Number(n[1]), Number(n[2] ?? n[1])];
-  if (a < 1 || b < a || b > 45) return '';
-  return a === b ? `${a} ${a === 1 ? 'day' : 'days'}` : `${a} to ${b} days`;
-}
 
 /** Major holidays: Borzo does not deliver. Owner, 28 Dec 2026: "Borzo deliver all the days expct major holidays". */
 const HOLIDAYS = ['2027-01-01'];
@@ -44,11 +34,12 @@ export function borzoPromise(zone: BorzoZone, now: number): 'today' | 'tomorrow'
 
 /** The exact name the backend uses, and the name customers see at checkout. */
 const BORZO = 'Borzo Shipping Service';
+export const isBorzo = (courier: string) => /borzo/i.test(courier);
 
 /** Borzo gives no price without a phone number: ask with the shop's own public one, never the customer's. */
 const SHOP_PHONE = legal.phone.replace(/\D/g, '').slice(-10);
 
-async function askCouriers(pincode: string, kg: number, place: { city: string; state: string }): Promise<{ days: string; borzo: BorzoZone | null } | null> {
+async function askCouriers(pincode: string, kg: number, place: { city: string; state: string }): Promise<{ normal: boolean; borzo: BorzoZone | null } | null> {
   const res = await fetch(`${config.apiBase}/api-show-courier-charges`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -62,20 +53,19 @@ async function askCouriers(pincode: string, kg: number, place: { city: string; s
     if (/not serviceable/i.test(String(json?.message ?? ''))) return null;
     throw new Error('courier check failed');
   }
-  const named = (o: unknown): o is { courier_name: string; shippingrate?: unknown; etd?: unknown } => !!(o as { courier_name?: unknown } | null)?.courier_name;
+  const named = (o: unknown): o is { courier_name: string; shippingrate?: unknown } => !!(o as { courier_name?: unknown } | null)?.courier_name;
   const common = Array.isArray(json.data?.common_shipping_charges) ? json.data.common_shipping_charges.filter(named) : [];
   if (!common.length && !named(json.data?.fast_delivery_charges)) return null;
-  // The zone is the backend's own. Delhi NCR: fast delivery only with Borzo, never the days of a normal courier.
+  // The zone is the backend's own. Delhi NCR: fast delivery only with Borzo, never the time of a normal courier.
   const { zone, closed_day: closed } = json.data?.delivery ?? {};
   if (zone === 'DELHI' || zone === 'NCR') {
     const offered = closed !== true && common.some((o) => o.courier_name === BORZO && Number(o.shippingrate) > 0);
-    return { days: '', borzo: offered ? zone : null };
+    return { normal: false, borzo: offered ? zone : null };
   }
   // No zone, or one that does not fit the pin code (the backend's zone switch is off): no time at all.
-  if (zone !== 'OTHER' || /delhi/i.test(place.state)) return { days: '', borzo: null };
-  // The rest of India: the cheapest standard courier.
-  const first = [...common].sort((a, b) => Number(a.shippingrate) - Number(b.shippingrate))[0];
-  return { days: courierDays(first?.etd), borzo: null };
+  if (zone !== 'OTHER' || /delhi/i.test(place.state)) return { normal: false, borzo: null };
+  // The rest of India: our promise, when a normal courier goes there.
+  return { normal: common.some((o) => !isBorzo(o.courier_name)), borzo: null };
 }
 
 const HOUR = 3_600_000;
@@ -93,7 +83,7 @@ async function ask(pincode: string, kg: number): Promise<DeliveryAnswer> {
   const place = await resolvePincode(pincode);
   if (!place) return { result: 'unknown-pincode' };
   const hit = await askCouriers(pincode, kg, place);
-  return hit ? { result: 'yes', city: place.city.trim(), days: hit.days, borzo: hit.borzo } : { result: 'none' };
+  return hit ? { result: 'yes', city: place.city.trim(), normal: hit.normal, borzo: hit.borzo } : { result: 'none' };
 }
 
 /** A saved answer, if there is one. Two customers asking the same thing share one courier call. */

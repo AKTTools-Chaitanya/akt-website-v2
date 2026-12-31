@@ -38,6 +38,12 @@ export const storeHours = 'Tuesday to Sunday, 10 AM to 8 PM';
  *  from the item reaching the warehouse and being checked. Shown on /return-policy and /faq. */
 export const returnPolicy = { reportHours: 24, sendBackDays: 3, refundDays: '5 to 10 working days' };
 
+const time = '3 to 8 working days';
+const holidays = 'major public holidays';
+/** What we promise for every normal courier, the same as in the order SMS (owner, 31 Dec 2026). Never a courier's own number.
+ *  The days count from the order. Not for Borzo. The one place for these words: the pin code check, checkout, /faq, /llms.txt and /shipping-payment-policy read it. */
+export const deliveryPromise = { time, except: `Excluding ${holidays}.`, sentence: `Delivery in ${time}, excluding ${holidays}.`, fromOrder: `Delivery in ${time} from your order, excluding ${holidays}.` };
+
 /** The info/policy routes, for cross-linking and the footer. */
 export const POLICY_LINKS: { href: string; label: string }[] = [
   { href: '/about-us', label: 'About us' },

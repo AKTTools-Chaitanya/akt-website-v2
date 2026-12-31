@@ -17,6 +17,7 @@
 
 import { Sheet } from '@/components/ui/Sheet';
 import type { ShippingOption } from '@/lib/cart-types';
+import { deliveryPromise } from '@/lib/legal';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 const rate = (paise: number) => (paise === 0 ? 'Free' : inr(paise / 100));
@@ -120,6 +121,7 @@ export function DeliverySheet({ open, onClose, options, selectedId, onChoose, bu
           </div>
         )}
       </div>
+      {ranked.some((o) => o.eta) && <p className="border-t border-surface-border px-4 py-3 text-[12px] text-ink-muted">{deliveryPromise.except}</p>}
     </Sheet>
   );
 }

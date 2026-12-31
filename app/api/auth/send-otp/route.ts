@@ -24,5 +24,5 @@ export async function POST(req: Request) {
     );
   }
   // resendAfterSec drives the client's resend countdown (L2) — derived from the backend's cooldown rules.
-  return NextResponse.json({ ok: true, resendAfterSec: r.resendAfterSec }, { status: 200, headers: NO_STORE });
+  return NextResponse.json({ ok: true, resendAfterSec: r.resendAfterSec, whatsapp: r.whatsapp }, { status: 200, headers: NO_STORE });
 }

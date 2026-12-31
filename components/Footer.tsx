@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
@@ -43,9 +44,11 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
 ];
 
 /** Rich dark footer — brand, utility columns, contact, payment/shipping trust, and social. */
-/** `year` comes from the server: a page saved in December and opened in January must not disagree with itself. */
-export function Footer({ year }: { year: number }) {
+/** `year` comes from the server, so a saved page does not disagree with itself; the visitor's own clock then corrects it in January. */
+export function Footer({ year: savedYear }: { year: number }) {
   const pathname = usePathname();
+  const [year, setYear] = useState(savedYear);
+  useEffect(() => setYear(new Date().getFullYear()), []);
   // Focused flows (checkout + its steps, account task pages, login/OTP) are distraction-free: no
   // marketing footer. These are exactly the routes where the shared chrome hides the bottom nav, and
   // where the fixed Place-Order / action bar would otherwise overlap the footer's last rows (F5).

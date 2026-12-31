@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { validatedSession } from '@/lib/session';
+import { resolveSession } from '@/lib/session';
 import { getInvoiceHtml, getOrderDetail, type OrderDetail } from '@/lib/orders-api';
 import { SetMobileTitle } from '@/lib/mobile-header';
 import { InvoiceFrame } from '@/components/account/InvoiceFrame';
+import { InvoiceSignIn } from '@/components/account/InvoiceSignIn';
 
 /**
  * Invoice page (server). PAID ORDERS ONLY: an unpaid order is redirected back to its detail before
@@ -14,13 +15,21 @@ export const dynamic = 'force-dynamic';
 
 export default async function InvoicePage({ params }: { params: { id: string } }) {
   const id = params.id;
-  const session = await validatedSession();
-  if (!session) redirect('/account');
+  const s = await resolveSession();
+  if (s.state === 'guest' || s.state === 'expired') {
+    return (
+      <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
+        <SetMobileTitle title="Invoice" />
+        <InvoiceSignIn />
+      </main>
+    );
+  }
 
   let detail: OrderDetail | null = null;
   let failed = false;
   try {
-    detail = await getOrderDetail(session.token, session.user.id, id);
+    if (s.state === 'network') throw new Error('session unknown'); // not signed out: "try again in a moment"
+    detail = await getOrderDetail(s.session.token, s.session.user.id, id);
   } catch {
     failed = true;
   }
@@ -33,9 +42,9 @@ export default async function InvoicePage({ params }: { params: { id: string } }
   }
 
   let html = '';
-  if (!failed) {
+  if (!failed && s.state === 'auth') {
     try {
-      html = await getInvoiceHtml(session.token, session.user.id, id);
+      html = await getInvoiceHtml(s.session.token, s.session.user.id, id);
     } catch {
       failed = true;
     }

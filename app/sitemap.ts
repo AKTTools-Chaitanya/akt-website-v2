@@ -3,6 +3,7 @@ import { config, productUrl, categoryUrl, brandUrl, isListed } from '@/lib/confi
 import { absoluteUrl } from '@/lib/seo';
 import { getAllProductSlugs } from '@/lib/search';
 import { getBrands, getCategoriesMeta, getCategoryNav } from '@/lib/catalog';
+import { getAllGuides } from '@/lib/guide';
 import { POLICY_LINKS } from '@/lib/legal';
 
 // Built on request, for the reason given in app/feed.xml/route.ts.
@@ -15,11 +16,12 @@ export const dynamic = 'force-dynamic';
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
-  const [slugs, cats, brands, nav] = await Promise.all([
+  const [slugs, cats, brands, nav, guides] = await Promise.all([
     getAllProductSlugs().catch(() => [] as string[]),
     getCategoriesMeta().catch(() => []),
     getBrands().catch(() => []),
     getCategoryNav().catch(() => []),
+    getAllGuides().catch(() => []), // a few pages: never a reason to lose the whole sitemap
   ]);
   // Answer with an error, which Google retries, rather than a sitemap that has lost its pages.
   if (!slugs.length || !cats.length || !brands.length || !nav.length) throw new Error('Sitemap data unavailable');
@@ -65,5 +67,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
-  return [...staticPages, ...categoryPages, ...subcategoryPages, ...brandPages, ...productPages];
+  const guidePages: MetadataRoute.Sitemap = guides.length
+    ? ['/blog', ...guides.map((g) => g.href)].map((path) => ({ url: absoluteUrl(path), changeFrequency: 'monthly' as const, priority: 0.6 }))
+    : [];
+
+  return [...staticPages, ...categoryPages, ...subcategoryPages, ...brandPages, ...productPages, ...guidePages];
 }

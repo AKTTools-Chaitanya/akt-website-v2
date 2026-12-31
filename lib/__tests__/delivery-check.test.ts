@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { borzoPromise, courierDays, courierWeight } from '../delivery-check';
+import { borzoPromise, courierWeight } from '../delivery-check';
 import { splitFaq } from '../product-faq';
 
 let n = 0; // a new pin code each time: answers are kept
@@ -21,16 +21,15 @@ function backend(states: unknown, charges: unknown) {
 beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
 const post = async (body: unknown, ip?: string) => { const { POST } = await import('@/app/api/delivery/check/route'); const r = await POST(req(body, ip)); return { status: r.status, ...(await r.json()) }; };
 
-describe('courierDays: only what the courier says', () => {
-  it.each([['4', '4 days'], [1, '1 day'], ['3-5 days', '3 to 5 days'], ['Jan 02, 2027', ''], ['', ''], [null, ''], ['0', ''], ['99', ''], ['soon', ''], ['5-3', '']])('%s → %s', (a, b) => expect(courierDays(a)).toBe(b));
+describe('courierWeight', () => {
   it('weight: 0.5 kg when missing, half kilos up', () => expect([0, -1, NaN, 0.1, 0.5, 0.51, 6].map(courierWeight)).toEqual([0.5, 0.5, 0.5, 0.5, 0.5, 1, 6]));
 });
 
 describe('POST /api/delivery/check', () => {
-  it('answers with city and days of the cheapest courier, sends no customer details, and keeps the answer', async () => {
+  it('answers with the city and that a normal courier goes there, sends no customer details, and keeps the answer', async () => {
     backend(place, courier([{ courier_name: 'B', shippingrate: 90, etd: '2' }, { courier_name: 'A', shippingrate: 60, etd: '5' }]));
     const p = pin();
-    expect(await post({ pincode: p, weight: 0, phone: '999' })).toMatchObject({ status: 200, ok: true, result: 'yes', city: 'Mumbai', days: '5 days', borzo: null });
+    expect(await post({ pincode: p, weight: 0, phone: '999' })).toMatchObject({ status: 200, ok: true, result: 'yes', city: 'Mumbai', normal: true, borzo: null });
     expect(calls[1]!.body).toBe(`total_weight=0.5&delivery_postcode=${p}&address=Mumbai%2C+MAHARASHTRA&phone=9640057000`); // the shop's number
     await post({ pincode: p, weight: 0.3 });
     expect(calls).toHaveLength(2);
@@ -44,7 +43,7 @@ describe('POST /api/delivery/check', () => {
     backend(place, { status: false, message: 'Pincode is not serviceable' }); expect(await post({ pincode: pin() })).toMatchObject({ ok: true, result: 'none' });
     for (const c of [new Error('down'), { status: false, message: 'An unexpected error occurred.' }, null]) { backend(place, c); expect(await post({ pincode: pin() })).toMatchObject({ status: 502, ok: false }); }
     backend({ status: true, data: { states: { StateName: 'TELANGANA' } } }, courier([], { courier_name: 'Fast' }));
-    expect(await post({ pincode: pin() })).toMatchObject({ ok: true, result: 'yes', city: '', days: '' });
+    expect(await post({ pincode: pin() })).toMatchObject({ ok: true, result: 'yes', city: '', normal: false });
   });
   it('a failure is not kept; a visitor is limited, saved answers still work', async () => {
     const p = pin();
@@ -123,8 +122,8 @@ describe('Delhi NCR: a time only with Borzo', () => {
   };
   const TUE = '2026-12-29T10:00:00';
   it('Delhi and Noida with Borzo', async () => {
-    expect(await ask(TUE, delhi, courier([borzo, normal], null, { zone: 'DELHI' }))).toMatchObject({ result: 'yes', city: 'Delhi', days: '', borzo: 'today' });
-    expect(await ask(TUE, at('Noida', 'UTTAR PRADESH'), courier([borzo, normal], null, { zone: 'NCR' }))).toMatchObject({ city: 'Noida', days: '', borzo: 'available' });
+    expect(await ask(TUE, delhi, courier([borzo, normal], null, { zone: 'DELHI' }))).toMatchObject({ result: 'yes', city: 'Delhi', normal: false, borzo: 'today' });
+    expect(await ask(TUE, at('Noida', 'UTTAR PRADESH'), courier([borzo, normal], null, { zone: 'NCR' }))).toMatchObject({ city: 'Noida', normal: false, borzo: 'available' });
   });
   it.each([
     ['without Borzo', courier([normal], null, { zone: 'DELHI' })],
@@ -133,9 +132,12 @@ describe('Delhi NCR: a time only with Borzo', () => {
     ['the backend says closed', courier([borzo], null, { zone: 'DELHI', closed_day: true })],
     ['no delivery info', courier([borzo, normal], null, null)],
     ['zone does not fit', courier([normal], borzo, { zone: 'OTHER' })],
-  ])('Delhi, no time: %s', async (_, c) => expect(await ask(TUE, delhi, c)).toMatchObject({ result: 'yes', city: 'Delhi', days: '', borzo: null }));
-  it('Mumbai keeps the courier days and gets no Borzo time', async () =>
-    expect(await ask(TUE, place, courier([normal], borzo))).toMatchObject({ city: 'Mumbai', days: '4 days', borzo: null }));
+  ])('Delhi, no time: %s', async (_, c) => expect(await ask(TUE, delhi, c)).toMatchObject({ result: 'yes', city: 'Delhi', normal: false, borzo: null }));
+  it('Mumbai gets the normal promise and no Borzo time', async () =>
+    expect(await ask(TUE, place, courier([normal], borzo))).toMatchObject({ city: 'Mumbai', normal: true, borzo: null }));
+  it('only Borzo or only a fast option outside Delhi: yes, but no promise of a normal courier', async () => {
+    for (const c of [courier([borzo]), courier([], borzo)]) expect(await ask(TUE, place, c)).toMatchObject({ result: 'yes', normal: false, borzo: null });
+  });
   it('a saved answer from 11:55 says the right thing at 12:05, without a new courier call', async () => {
     const p = pin(); const c = courier([borzo], null, { zone: 'DELHI' });
     expect(await ask('2026-12-29T11:55:00', delhi, c, p)).toMatchObject({ borzo: 'today' });
