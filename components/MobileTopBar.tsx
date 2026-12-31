@@ -42,7 +42,7 @@ export function MobileTopBar() {
   const isHome = pathname === '/';
   const title = (entry && entry.path === pathname ? entry.title : TITLES[pathname]) ?? 'AKTTOOLS';
   // The product page and the repair guide have their own h1; this bar must not be a second one.
-  const TitleTag = uiCards && (pathname === '/blog' || pathname.startsWith('/product/details/')) ? 'p' : 'h1';
+  const TitleTag = uiCards && (/^\/blog(\/|$)/.test(pathname) || pathname.startsWith('/product/details/')) ? 'p' : 'h1';
   const chrome = chromeFor(pathname); // central per-route config (search icon + cart visibility)
 
   // Browse / search screens (a full-width search field sits right below) carry their back arrow and

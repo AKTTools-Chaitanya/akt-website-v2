@@ -4,7 +4,7 @@ import { parse } from '@/lib/validate';
 import { borzoPromise, checkDelivery, courierWeight, mayAsk, savedAnswer } from '@/lib/delivery-check';
 
 /**
- * POST { pincode, weight } → { ok, result: 'yes' | 'unknown-pincode' | 'none', city?, days?, borzo? }. No sign-in and no
+ * POST { pincode, weight } → { ok, result: 'yes' | 'unknown-pincode' | 'none', city?, normal?, borzo? }. No sign-in and no
  * customer details. A failed check answers ok:false, never "no delivery". Same-origin via middleware.
  */
 export const dynamic = 'force-dynamic';

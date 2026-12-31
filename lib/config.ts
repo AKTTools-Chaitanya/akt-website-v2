@@ -36,6 +36,8 @@ export function selfSignedTlsDecision(
 export const config = {
   /** Existing react-api base (staging while building). */
   apiBase: process.env.API_BASE_URL ?? 'https://mrtechnobaba.co.in',
+  /** Where the repair guide is read. Only V2 sets it: its test shop has just a few of the articles. */
+  guideBase: process.env.GUIDE_BASE_URL || process.env.API_BASE_URL || 'https://mrtechnobaba.co.in',
   /** Canonical public origin of this V2 site. */
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://v2.mrtechnobaba.co.in',
   // Holds the shared react-api `app_access_token` (Phase 4B.2). Renamed from the old storefront_v2

@@ -17,5 +17,5 @@ export async function POST(req: Request) {
       { status: r.networkError ? 502 : 400, headers: NO_STORE },
     );
   }
-  return NextResponse.json({ ok: true, resendAfterSec: r.resendAfterSec }, { status: 200, headers: NO_STORE });
+  return NextResponse.json({ ok: true, resendAfterSec: r.resendAfterSec, whatsapp: r.whatsapp }, { status: 200, headers: NO_STORE });
 }

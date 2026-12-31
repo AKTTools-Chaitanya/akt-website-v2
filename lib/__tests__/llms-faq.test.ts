@@ -9,7 +9,7 @@ import { GET } from '../../app/llms.txt/route';
 import { getBrands, getCategoryNav } from '../catalog';
 import { bench } from '../config';
 import { faqs } from '../faq';
-import { storeHours } from '../legal';
+import { deliveryPromise, storeHours } from '../legal';
 
 describe('/llms.txt', () => {
   it('lists live categories, brands and every FAQ answer with absolute links', async () => {
@@ -36,6 +36,9 @@ describe('/llms.txt', () => {
 
 it('FAQ states the current returns rule and none of the old site claims', () => {
   const all = JSON.stringify(faqs);
+  expect(deliveryPromise.sentence).toBe('Delivery in 3 to 8 working days, excluding major public holidays.');
+  expect(deliveryPromise.fromOrder).toBe('Delivery in 3 to 8 working days from your order, excluding major public holidays.');
+  expect(all).toContain(`${deliveryPromise.fromOrder} In Delhi, faster delivery with Borzo may be available at checkout.`);
   expect(all).toContain('within 24 hours of delivery');
   expect(all).toContain('within 3 days of reporting');
   expect(all).toContain('5 to 10 working days after it reaches our warehouse');

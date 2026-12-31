@@ -19,6 +19,7 @@ import { RESEND_AFTER_SEC, parseResendCooldownSec } from './otp';
  * Endpoints:
  *   api-mobile-login            {phone}                          → send OTP (new or existing)
  *   api-resend-otp              {phone}                          → resend OTP
+ *   api-otp-whatsapp            {phone}                          → send the current code on WhatsApp too
  *   api-verify-otp              {phone, otp_code, device_id}     → token OR "Please fill the email."
  *   api-verify-email-phone-otp  {phone, email, device_id}        → token (email-gate completion)
  *   api-get-profile             {user_id}            + raw token  → the token owner's profile
@@ -63,12 +64,15 @@ function extractToken(j: RawJson): string | undefined {
   return mirror || undefined;
 }
 
+type NetErr = { __networkError: true; status?: number };
+
 /** POST to the shared react-api. Raw token header when provided. No caching. */
 async function post(
   path: string,
   body: Record<string, string | undefined>,
   token?: string,
-): Promise<RawJson | { __networkError: true }> {
+  extra: { signal?: AbortSignal; headers?: Record<string, string> } = {},
+): Promise<RawJson | NetErr> {
   // Safety: never POST a write to a read-only (prod) target by accident.
   if (config.readOnly) {
     throw new Error(`[read-only guard] Blocked auth write "${path}" — API_READ_ONLY is on. Point at staging.`);
@@ -82,9 +86,11 @@ async function post(
         'Content-Type': 'application/x-www-form-urlencoded',
         // RAW token — the backend matches the Authorization header verbatim. Never "Bearer".
         ...(token ? { Authorization: token } : {}),
+        ...extra.headers,
       },
       body: form.toString(),
       cache: 'no-store',
+      signal: extra.signal,
     });
     // AKT-AUTHKEEP (B3, 2026-12-24): a genuine invalid/expired token is signalled by the backend as
     // HTTP 200 with `{status:false}` — `sendJson` never sets a non-200 code, so an auth failure is an
@@ -94,7 +100,7 @@ async function post(
     // reconciles. Without this, a transient non-2xx fell through to `status !== true` → `reason:'invalid'`
     // → `'expired'` → the customer was logged out mid-checkout on a recoverable blip. This does not weaken
     // auth: a truly dead token still returns 200+status:false and is still cleared.
-    if (!res.ok) return { __networkError: true };
+    if (!res.ok) return { __networkError: true, status: res.status };
     const j = (await res.json().catch(() => ({}))) as RawJson;
     return j && typeof j === 'object' ? j : {};
   } catch {
@@ -102,7 +108,7 @@ async function post(
   }
 }
 
-function isNetErr(j: RawJson | { __networkError: true }): j is { __networkError: true } {
+function isNetErr(j: RawJson | NetErr): j is NetErr {
   return (j as { __networkError?: true }).__networkError === true;
 }
 
@@ -116,6 +122,8 @@ export interface OtpSendResult {
   resendAfterSec?: number;
   /** On a server throttle ("Please wait N seconds…"): the seconds the server demands — it WINS. */
   retryAfterSec?: number;
+  /** Only while the backend's switch for "Get code on WhatsApp" is on. */
+  whatsapp?: { available: boolean; smsFailed: boolean };
 }
 
 /**
@@ -123,9 +131,9 @@ export interface OtpSendResult {
  * success we surface the parity default (RESEND_AFTER_SEC, from the 30 s controller + 60 s rate-limit
  * rules); on a throttle we parse the exact seconds out of the server's own message so it wins.
  */
-export function toOtpSendResult(j: RawJson | { __networkError: true }): OtpSendResult {
+export function toOtpSendResult(j: RawJson | NetErr): OtpSendResult {
   if (isNetErr(j)) return { ok: false, networkError: true, message: 'Network error. Please try again.' };
-  if (j.status === true) return { ok: true, resendAfterSec: RESEND_AFTER_SEC };
+  if (j.status === true) return { ok: true, resendAfterSec: RESEND_AFTER_SEC, ...(('sms_failed' in j || 'whatsapp_available' in j) && { whatsapp: { available: j.whatsapp_available === true, smsFailed: j.sms_failed === true } }) };
   const message = str(j.message) || undefined;
   const retryAfterSec = parseResendCooldownSec(message);
   return { ok: false, message, ...(retryAfterSec != null ? { retryAfterSec } : {}) };
@@ -139,6 +147,23 @@ export async function requestOtp(phone: string): Promise<OtpSendResult> {
 /** api-resend-otp — resend an OTP (same throttle contract as send). */
 export async function resendOtp(phone: string): Promise<OtpSendResult> {
   return toOtpSendResult(await post('api-resend-otp', { phone }));
+}
+
+const WHATSAPP_OTP = ['sent', 'no_code', 'limit', 'not_on_whatsapp', 'send_failed', 'unavailable'] as const;
+export type WhatsAppOtpResult = (typeof WHATSAPP_OTP)[number];
+
+/**
+ * api-otp-whatsapp — the current code, also on WhatsApp; never a new code and never an SMS. The backend sees every
+ * website request coming from this server, so it gets the visitor's address for its limit per address.
+ */
+export async function sendOtpOnWhatsApp(phone: string, visitorIp: string | null): Promise<WhatsAppOtpResult> {
+  const j = await post('api-otp-whatsapp', { phone }, undefined, {
+    signal: AbortSignal.timeout(15_000),
+    headers: visitorIp ? { 'X-AKT-Client-IP': visitorIp } : {},
+  });
+  if (isNetErr(j)) return j.status === 404 ? 'unavailable' : 'send_failed'; // 404: switched off
+  if (j.reason === 'already_sent') return 'sent';
+  return WHATSAPP_OTP.find((r) => r === j.reason) ?? 'send_failed';
 }
 
 /* ------------------------------------- Verify ------------------------------------- */
@@ -186,7 +211,7 @@ export type ProfileResult =
   | { ok: false; reason: 'invalid' | 'network' };
 
 /** Pure classifier of the api-get-profile reply, split out so the invalid/network distinction is unit-tested. */
-export function toProfileResult(j: RawJson | { __networkError: true }): ProfileResult {
+export function toProfileResult(j: RawJson | NetErr): ProfileResult {
   if (isNetErr(j)) return { ok: false, reason: 'network' };
   const user = j.status === true ? pickUser(j.user) : undefined;
   return user ? { ok: true, user } : { ok: false, reason: 'invalid' };

@@ -91,14 +91,14 @@ describe('delivery check', () => {
     return { text, f };
   };
   it('has a message for every answer, and never says "no" when the check failed', async () => {
-    const yes = await ask('110001', { ok: true, result: 'yes', city: 'Delhi', days: '2 days' });
-    expect(yes.text).toBe('Yes, we deliver to Delhi.Usually 2 days after we ship it.');
+    const yes = await ask('110001', { ok: true, result: 'yes', city: 'Mumbai', normal: true });
+    expect(yes.text).toBe('Yes, we deliver to Mumbai.Delivery in 3 to 8 working days, excluding major public holidays.');
     expect(JSON.parse((yes.f.mock.calls as unknown as [string, { body: string }][])[0]![1].body)).toEqual({ pincode: '110001', weight: 1.5 });
-    expect((await ask('110001', { ok: true, result: 'yes', city: 'Delhi', days: '' })).text).toBe('Yes, we deliver to Delhi.');
-    expect((await ask('110001', { ok: true, result: 'yes', city: 'Delhi', days: '', borzo: 'today' })).text).toBe('Yes, we deliver to Delhi.Fast delivery: order before 12 noon to get it today, or by tomorrow at the latest.Choose Borzo at checkout.');
-    expect((await ask('201301', { ok: true, result: 'yes', city: 'Noida', days: '', borzo: 'available' })).text).toBe('Yes, we deliver to Noida.Fast delivery available.Choose Borzo at checkout.');
-    expect((await ask('110001', { ok: true, result: 'yes', city: 'Delhi', days: '', borzo: 'tomorrow' })).text).toBe('Yes, we deliver to Delhi.Fast delivery: get it by tomorrow at the latest.Choose Borzo at checkout.');
-    expect((await ask('999999', { ok: true, result: 'yes', city: '', days: '' })).text).toBe('Yes, we deliver to this pin code.');
+    expect((await ask('110001', { ok: true, result: 'yes', city: 'Delhi', normal: false })).text).toBe('Yes, we deliver to Delhi.');
+    expect((await ask('110001', { ok: true, result: 'yes', city: 'Delhi', normal: false, borzo: 'today' })).text).toBe('Yes, we deliver to Delhi.Fast delivery: order before 12 noon to get it today, or by tomorrow at the latest.Choose Borzo at checkout.');
+    expect((await ask('201301', { ok: true, result: 'yes', city: 'Noida', normal: false, borzo: 'available' })).text).toBe('Yes, we deliver to Noida.Fast delivery available.Choose Borzo at checkout.');
+    expect((await ask('110001', { ok: true, result: 'yes', city: 'Delhi', normal: false, borzo: 'tomorrow' })).text).toBe('Yes, we deliver to Delhi.Fast delivery: get it by tomorrow at the latest.Choose Borzo at checkout.');
+    expect((await ask('999999', { ok: true, result: 'yes', city: '', normal: false })).text).toBe('Yes, we deliver to this pin code.');
     const short = await ask('1100', {}); expect(short.text).toBe('Please enter all 6 digits.'); expect(short.f).not.toHaveBeenCalled();
     expect((await ask('000000', { ok: true, result: 'unknown-pincode' })).text).toMatch(/could not find this pin code/);
     expect((await ask('110001', { ok: true, result: 'none' })).text).toMatch(/could not find a delivery option.*You can still order/);
@@ -111,7 +111,7 @@ describe('delivery check', () => {
 
 describe('delivery check and quantity', () => {
   it('another weight clears the old answer', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200, json: async () => ({ ok: true, result: 'yes', city: 'Delhi', days: '' }) })));
+    vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200, json: async () => ({ ok: true, result: 'yes', city: 'Delhi', normal: false }) })));
     const { rerender } = render(<DeliveryCheck weightKg={1} />);
     fireEvent.change(screen.getByLabelText('Check delivery to your area'), { target: { value: '110001' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
@@ -125,7 +125,7 @@ describe('delivery check left open', () => {
   it('the Borzo time goes away when noon passes', async () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-12-29T11:55:00+05:30'));
     try {
-      vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200, json: async () => ({ ok: true, result: 'yes', city: 'Delhi', days: '', borzo: 'today' }) })));
+      vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200, json: async () => ({ ok: true, result: 'yes', city: 'Delhi', normal: false, borzo: 'today' }) })));
       render(<DeliveryCheck weightKg={1} />);
       fireEvent.change(screen.getByLabelText('Check delivery to your area'), { target: { value: '110001' } });
       fireEvent.click(screen.getByRole('button', { name: 'Check' }));
@@ -145,7 +145,7 @@ describe('delivery check asked just before noon', () => {
     try {
       vi.stubGlobal('fetch', vi.fn(async () => {
         vi.setSystemTime(Date.parse('2026-12-29T12:00:02+05:30'));
-        return { status: 200, json: async () => ({ ok: true, result: 'yes', city: 'Delhi', days: '', borzo: 'today' }) };
+        return { status: 200, json: async () => ({ ok: true, result: 'yes', city: 'Delhi', normal: false, borzo: 'today' }) };
       }));
       render(<DeliveryCheck weightKg={1} />);
       fireEvent.change(screen.getByLabelText('Check delivery to your area'), { target: { value: '110001' } });

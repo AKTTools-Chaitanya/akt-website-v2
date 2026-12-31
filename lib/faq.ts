@@ -1,5 +1,5 @@
 import { bench } from './config';
-import { legal, returnPolicy, storeHours } from './legal';
+import { deliveryPromise, legal, returnPolicy, storeHours } from './legal';
 
 export interface Faq { question: string; answer: string; links?: { href: string; label: string }[] }
 
@@ -8,7 +8,7 @@ const support = { href: '/account/support', label: 'Help & Support' };
 
 /**
  * Customer questions, shown on /faq and repeated in /llms.txt so the two can never disagree. Every answer comes
- * from the policy pages, this site's checkout, or the owner (dispatch time and returns rule, 26 Dec 2026).
+ * from the policy pages, this site's checkout, or the owner (dispatch time and returns rule, 26 Dec 2026; delivery time, 31 Dec 2026).
  */
 export const faqs: Faq[] = [
   { question: 'How can I pay?', answer: 'Pay online by UPI, card, net banking or wallet. Payments are processed securely by our payment partner, and we never see or store your full card details.' },
@@ -16,6 +16,7 @@ export const faqs: Faq[] = [
   { question: 'Is there a minimum order value?', answer: 'Yes, ₹699. Your cart shows how much more to add if you are below it.' },
   { question: 'Do prices include GST?', answer: 'Yes. Prices include all taxes, and a GST invoice is available for your order.' },
   { question: 'When will my order be shipped?', answer: `We ship the same day or the next working day from ${bench.dispatchCity}. Working days are Tuesday to Sunday.` },
+  { question: 'How long does delivery take?', answer: `${deliveryPromise.fromOrder} In Delhi, faster delivery with Borzo may be available at checkout.`, links: [{ href: '/shipping-payment-policy', label: 'Shipping & Payment' }] },
   { question: 'How much is delivery?', answer: 'It depends on your address and what you order. You see the exact charge at checkout before you pay. We deliver across India.', links: [{ href: '/shipping-payment-policy', label: 'Shipping & Payment' }] },
   { question: 'How do I track my order?', answer: 'Sign in and open My Orders. Tracking appears there once your order has been shipped.', links: [{ href: '/account/orders', label: 'My Orders' }] },
   { question: 'How do I cancel an order?', answer: 'Contact us with your order number while the order is still pending or on review. If we miss your call, sign in, open Help & Support and send a request under Other Support.', links: [contact, support] },

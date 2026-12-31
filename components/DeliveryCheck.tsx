@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { deliveryPromise } from '@/lib/legal';
 
-type State = { s: 'idle' | 'wait' | 'short' | 'unknown' | 'none' | 'failed' | 'many' } | { s: 'yes'; city: string; days: string; borzo: string | null; asked: number };
+type State = { s: 'idle' | 'wait' | 'short' | 'unknown' | 'none' | 'failed' | 'many' } | { s: 'yes'; city: string; normal: boolean; borzo: string | null; asked: number };
 
 /** Changes at midnight and at 12 noon in India, when a Borzo time stops being true. */
 const halfDay = () => Math.floor((Date.now() + 5.5 * 3_600_000) / 43_200_000);
@@ -40,7 +41,7 @@ export function DeliveryCheck({ weightKg }: { weightKg: number }) {
         signal: AbortSignal.timeout?.(20_000),
       });
       const j = await res.json();
-      if (j?.ok && j.result === 'yes') next = { s: 'yes', city: String(j.city ?? ''), days: String(j.days ?? ''), borzo: j.borzo ?? null, asked };
+      if (j?.ok && j.result === 'yes') next = { s: 'yes', city: String(j.city ?? ''), normal: j.normal === true, borzo: j.borzo ?? null, asked };
       else if (j?.ok && j.result === 'unknown-pincode') next = { s: 'unknown' };
       else if (j?.ok && j.result === 'none') next = { s: 'none' };
       else if (res.status === 429) next = { s: 'many' };
@@ -89,7 +90,7 @@ export function DeliveryCheck({ weightKg }: { weightKg: number }) {
                 <br />Choose Borzo at checkout.
               </>
             )}
-            {state.days && <><br />Usually {state.days} after we ship it.</>}
+            {state.normal && <><br />{deliveryPromise.sentence}</>}
           </>
         )}
       </p>

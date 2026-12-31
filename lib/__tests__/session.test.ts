@@ -63,6 +63,14 @@ describe('validatedSession / resolveSession', () => {
     expect(setAuthNotice).toHaveBeenCalledWith('expired');
   });
 
+  it('DEAD token while a page is drawn (cookie writes throw) → null, no crash', async () => {
+    getAuthToken.mockReturnValue('stale');
+    getProfile.mockResolvedValue({ ok: false, reason: 'invalid' });
+    clearAuthToken.mockImplementationOnce(() => { throw new Error('Cookies can only be modified in a Server Action or Route Handler.'); });
+    expect(await resolveSession()).toEqual({ state: 'expired' });
+    expect(setAuthNotice).not.toHaveBeenCalled(); // left for the next API call, which can write cookies
+  });
+
   it('NETWORK fault → returns null for THIS read but NEVER clears the token/identity or claims expiry', async () => {
     getAuthToken.mockReturnValue('tok');
     getProfile.mockResolvedValue({ ok: false, reason: 'network' });

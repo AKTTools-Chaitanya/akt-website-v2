@@ -254,6 +254,18 @@ describe('courierCharges + helpers', () => {
     expect(shippingRateParam(opts[1])).toBe('99-Delhivery');
   });
 
+  it('shows our promise for normal couriers, never their own number, and no time for Borzo', async () => {
+    const rows = [['Xpressbees', '5'], ['Blue Dart', 3], ['DTDC', '3-5'], ['Ekart', 'Jan 02, 2027'], ['Delhivery', ''], ['Borzo Shipping Service', ''], ['Borzo', '1']] as const;
+    stub({ status: true, data: {
+      fast_delivery_charges: { courier_name: 'Borzo Shipping Service', shippingrate: 150, etd: '1' },
+      common_shipping_charges: rows.map(([courier_name, etd], i) => ({ courier_name, shippingrate: 90 + i, etd })),
+    } });
+    const opts = await courierCharges({ weightKg: 1, pincode: '560001', address: 'x', phone: '9' });
+    expect(opts.map((o) => o.eta)).toEqual(['', ...Array(5).fill('3 to 8 working days'), '', '']);
+    // Order, price and what is sent to the backend stay the couriers' own.
+    expect(opts.map((o) => shippingRateParam(o))).toEqual(['150-Borzo Shipping Service', ...rows.map(([c], i) => `${90 + i}-${c}`)]);
+  });
+
   it('isCouponExpired mirrors the server <= rule (TODAY is expired; blank is expired)', () => {
     expect(isCouponExpired('2020-01-01', '2026-12-01')).toBe(true);
     expect(isCouponExpired('2026-12-01', '2026-12-01')).toBe(true); // <=

@@ -1,5 +1,7 @@
 import { config } from './config';
 import type { UnavailableLine } from './cart-types';
+import { isBorzo } from './delivery-check';
+import { deliveryPromise } from './legal';
 
 /**
  * Central server-side CHECKOUT client over the shared New-App "react-api" (one backend, one
@@ -181,6 +183,7 @@ function emptyTotals(): CheckoutTotalsView {
 
 /* --------------------------------------------------------------------- courier / delivery charges */
 
+/** `eta` is only shown, never sent back: our promise for a normal courier, empty for Borzo. Never the courier's own number. */
 export interface CourierOption { id: string; courier: string; charge: number; kind: 'standard' | 'fast'; eta: string }
 
 /**
@@ -199,7 +202,7 @@ export async function courierCharges(q: { weightKg: number; pincode: string; add
     const o = row as Record<string, unknown>;
     const courier = str(o.courier_name).trim();
     if (!courier) return null;
-    return { id: `${kind}:${courier}`, courier, charge: num(o.shippingrate), kind, eta: str(o.etd ?? o.eta) };
+    return { id: `${kind}:${courier}`, courier, charge: num(o.shippingrate), kind, eta: kind === 'fast' || isBorzo(courier) ? '' : deliveryPromise.time };
   };
   const fast = toOpt(d.fast_delivery_charges, 'fast');
   if (fast) opts.push(fast);

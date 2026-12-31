@@ -17,8 +17,11 @@ vi.mock('../catalog', () => ({
   ]),
 }));
 
+vi.mock('../guide', () => ({ getAllGuides: vi.fn(async () => [{ href: '/blog/ic-guide' }]) }));
+
 import sitemap from '../../app/sitemap';
 import { getCategoriesMeta } from '../catalog';
+import { getAllGuides } from '../guide';
 import { getAllProductSlugs } from '../search';
 
 afterEach(() => vi.clearAllMocks());
@@ -56,5 +59,16 @@ describe('sitemap inclusion / exclusion', () => {
   ])('errors instead of dropping pages when %s', async (_name, breakIt) => {
     breakIt();
     await expect(sitemap()).rejects.toThrow('Sitemap data unavailable');
+  });
+});
+
+describe('repair guide', () => {
+  it('lists every article, and a fault there never costs the other pages', async () => {
+    const paths = async () => (await sitemap()).map((e) => new URL(e.url).pathname);
+    expect(await paths()).toEqual(expect.arrayContaining(['/blog', '/blog/ic-guide']));
+    vi.mocked(getAllGuides).mockRejectedValueOnce(new Error('down'));
+    const without = await paths();
+    expect(without.some((p) => p.startsWith('/blog'))).toBe(false);
+    expect(without).toContain('/product/details/solder-wire');
   });
 });

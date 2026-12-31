@@ -142,7 +142,7 @@ export default function CartPage() {
           <CartIcon />
         </div>
         <h1 className="text-lg font-semibold text-ink">Your cart is empty</h1>
-        <p className="mt-1.5 text-sm text-ink-muted">Add the parts you need — dispatched same day from Delhi.</p>
+        <p className="mt-1.5 text-sm text-ink-muted">Add the parts you need. Ships the same or next working day from Delhi.</p>
         <Link href="/categories" className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white active:scale-[0.98]">
           Browse parts
         </Link>

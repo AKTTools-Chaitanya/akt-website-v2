@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
-import { OldSiteLink } from '@/components/OldSiteLink';
 import { Pagination } from '@/components/Pagination';
 import { GUIDE, getGuides, type Guide } from '@/lib/guide';
 import { parseCatalogParams } from '@/lib/query';
@@ -37,10 +36,9 @@ export default async function RepairGuidePage(props: Props) {
   );
 }
 
-/** Each guide opens at its own address, still a page of the older site. */
 function GuideCard({ g, first }: { g: Guide; first: boolean }) {
   return (
-    <OldSiteLink href={g.href} className="flex flex-col overflow-hidden rounded-2xl border border-surface-border bg-surface transition">
+    <Link href={g.href} className="flex flex-col overflow-hidden rounded-2xl border border-surface-border bg-surface transition">
       {/* Close to the shape of most guide pictures, which are banners with words on them: each is shown whole. */}
       <span className="relative grid aspect-[2/1] place-items-center overflow-hidden border-b border-surface-border bg-white">
         {g.image ? (
@@ -57,6 +55,6 @@ function GuideCard({ g, first }: { g: Guide; first: boolean }) {
         {g.excerpt && <span className="mt-1.5 text-[13.5px] leading-relaxed text-ink-soft">{g.excerpt}</span>}
         <span className="mt-auto pt-3 text-[12px] text-ink-muted">{g.by}</span>
       </span>
-    </OldSiteLink>
+    </Link>
   );
 }

@@ -5,11 +5,20 @@ import { useAuthModal } from '@/lib/auth-modal';
 import { useCart } from '@/lib/cart';
 import { Sheet } from '@/components/ui/Sheet';
 import { OtpInput } from '@/components/OtpInput';
+import { WhatsAppCode } from '@/components/WhatsAppCode';
 import { useWebOtp } from '@/lib/useWebOtp';
 import { OTP_LENGTH, RESEND_AFTER_SEC, sanitizeOtp, shouldSubmitOtp } from '@/lib/otp';
 import { readResumableEmailGate, rememberEmailGate, clearEmailGate } from '@/lib/email-gate';
 
 type Step = 'phone' | 'otp' | 'email';
+
+/** The SMS company may take 10 seconds to answer, so the wait has to look alive. */
+const Working = ({ children }: { children: string }) => (
+  <span className="inline-flex items-center gap-2">
+    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+    {children}
+  </span>
+);
 
 /**
  * OTP login modal — on the shared New-App auth (Phase 4B.2; G3 Login Redesign L1). Phone → OTP →
@@ -44,10 +53,14 @@ export function LoginModal() {
   const [email, setEmail] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false); // busy with a new SMS, not with checking a code
   const [resendIn, setResendIn] = useState(0); // seconds until resend is allowed (backend-driven, L2)
   const [rearmKey, setRearmKey] = useState(0); // bump to re-arm WebOTP for a re-sent SMS
+  // "Get code on WhatsApp": null while the backend switch is off, or with nothing to say. `n` is new for every SMS request.
+  const [whatsapp, setWhatsapp] = useState<{ available: boolean; smsFailed: boolean; n: number } | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const deadline = useRef(0);                  // absolute resend deadline (robust to a backgrounded tab)
+  const asked = useRef(0);                     // the newest send/resend; an answer to an older one is dropped
   const inFlight = useRef(false);              // ONE complete OTP → ONE verify request, whatever fires it
   const lastSubmitted = useRef<string | null>(null);
   const lastRetryable = useRef(false);         // a transport/server failure lets the same code be retried
@@ -71,6 +84,10 @@ export function LoginModal() {
     }, 1000);
   }
 
+  function offerWhatsApp(o?: { available: boolean; smsFailed: boolean }) {
+    setWhatsapp((w) => (o?.available || o?.smsFailed ? { ...o, n: (w?.n ?? 0) + 1 } : null));
+  }
+
   function resetOtpState() {
     setOtp(''); lastSubmitted.current = null; lastRetryable.current = false;
   }
@@ -84,7 +101,8 @@ export function LoginModal() {
       const gate = readResumableEmailGate();
       if (gate) { setPhone(gate.phone); setStep('email'); } else { setStep('phone'); }
     } else {
-      setStep('phone'); setOtp(''); setEmail(''); setErr(''); setBusy(false); setResendIn(0);
+      setStep('phone'); setOtp(''); setEmail(''); setErr(''); setBusy(false); setResending(false); setResendIn(0);
+      asked.current++; // closed while waiting: drop that answer
       lastSubmitted.current = null; lastRetryable.current = false; inFlight.current = false; deadline.current = 0;
       if (timer.current) { clearInterval(timer.current); timer.current = null; }
       clearReason();
@@ -132,9 +150,11 @@ export function LoginModal() {
     setErr('');
     const clean = cleanPhone();
     if (!/^[6-9]\d{9}$/.test(clean)) { setErr('Enter a valid 10-digit mobile number.'); return; }
+    const n = ++asked.current;
     setBusy(true);
     try {
       const { r, j } = await post('/api/auth/send-otp', { phone: clean });
+      if (n !== asked.current) return;
       if (!r.ok || !j.ok) {
         if (typeof j.retryAfterSec === 'number') startCooldown(j.retryAfterSec); // a server throttle wins
         setErr(j.message || 'Could not send OTP. Please try again.');
@@ -142,27 +162,31 @@ export function LoginModal() {
       }
       resetOtpState();
       setStep('otp');
+      offerWhatsApp(j.whatsapp);
       startCooldown(j.resendAfterSec ?? RESEND_AFTER_SEC);
-    } catch { setErr('Network error. Please try again.'); }
-    finally { setBusy(false); }
+    } catch { if (n === asked.current) setErr('Network error. Please try again.'); }
+    finally { if (n === asked.current) setBusy(false); }
   }
 
   async function resend() {
     if (resendIn > 0 || busy) return; // duplicate-resend prevention (server cooldown stays authoritative)
     setErr('');
     resetOtpState();
-    setBusy(true);
+    const n = ++asked.current;
+    setBusy(true); setResending(true);
     try {
       const { r, j } = await post('/api/auth/resend-otp', { phone: cleanPhone() });
+      if (n !== asked.current) return;
       if (!r.ok || !j.ok) {
         if (typeof j.retryAfterSec === 'number') startCooldown(j.retryAfterSec); // "Please wait N seconds" wins
         setErr(j.message || 'Could not resend OTP.');
         return;
       }
       startCooldown(j.resendAfterSec ?? RESEND_AFTER_SEC);
+      offerWhatsApp(j.whatsapp);
       setRearmKey((k) => k + 1); // WebOTP is one-shot per request — listen again for the re-sent SMS
-    } catch { setErr('Network error. Please try again.'); }
-    finally { setBusy(false); }
+    } catch { if (n === asked.current) setErr('Network error. Please try again.'); }
+    finally { if (n === asked.current) { setBusy(false); setResending(false); } }
   }
 
   // The ONE verification path for every code source — typed, pasted, `one-time-code` autofill and
@@ -195,6 +219,7 @@ export function LoginModal() {
   }
 
   function changeNumber() {
+    if (resending) { asked.current++; setBusy(false); setResending(false); } // stop waiting for the new SMS
     resetOtpState();
     setErr('');
     setStep('phone'); // leaving the OTP step flips WebOTP `enabled` false → the pending request aborts
@@ -230,7 +255,7 @@ export function LoginModal() {
   const title = step === 'phone' ? 'Sign in or create an account' : step === 'otp' ? 'Enter OTP' : 'One last step';
   const sub =
     step === 'phone' ? 'We’ll text a one-time code to verify your number.'
-    : step === 'otp' ? `Sent to +91 ${cleanPhone()}`
+    : step === 'otp' ? `${whatsapp?.smsFailed ? 'Code for' : 'Sent to'} +91 ${cleanPhone()}`
     : 'Add your email to finish creating your account (used for order invoices).';
 
   return (
@@ -319,7 +344,7 @@ export function LoginModal() {
                 <span className="pl-3 pr-2 text-sm text-ink-muted" aria-hidden>+91</span>
                 <input
                   autoFocus inputMode="numeric" type="tel" value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => { if (!busy) setPhone(e.target.value); }} // not `readOnly`: that can close a phone's keyboard
                   aria-label="Mobile number"
                   placeholder="10-digit mobile number"
                   className="w-full rounded-r-lg bg-transparent py-3 pr-3 text-sm text-ink outline-none placeholder:text-ink-muted"
@@ -327,7 +352,7 @@ export function LoginModal() {
               </div>
               {err && <p className="text-[13px] text-danger" role="alert">{err}</p>}
               <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-                {busy ? 'Sending…' : 'Send OTP'}
+                {busy ? <Working>Sending…</Working> : 'Send OTP'}
               </button>
               {devLoginEnabled && (
                 <button
@@ -366,16 +391,17 @@ export function LoginModal() {
                 <p role="status" className="text-[12px] text-ink-muted">Waiting for the SMS — the code fills in automatically.</p>
               )}
               <button type="submit" disabled={busy || otp.length !== OTP_LENGTH} className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
-                {busy ? 'Verifying…' : 'Verify & continue'}
+                {busy && !resending ? 'Verifying…' : 'Verify & continue'}
               </button>
               <div className="flex items-center justify-between text-[13px]">
                 <button type="button" onClick={changeNumber} className="text-ink-muted hover:text-ink">
                   Change number
                 </button>
                 <button type="button" onClick={resend} disabled={resendIn > 0 || busy} className="text-brand disabled:text-ink-muted">
-                  {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend OTP'}
+                  {resending ? <Working>Sending…</Working> : resendIn > 0 ? `Resend ${whatsapp ? 'SMS ' : ''}in ${resendIn}s` : whatsapp ? 'Resend SMS' : 'Resend OTP'}
                 </button>
               </div>
+              {whatsapp && <WhatsAppCode key={whatsapp.n} phone={cleanPhone()} available={whatsapp.available} smsFailed={whatsapp.smsFailed} disabled={busy} />}
             </form>
           )}
 

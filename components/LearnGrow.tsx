@@ -1,25 +1,26 @@
 import Image from 'next/image';
+import Link from 'next/link';
 import { SectionHead } from './SectionHead';
 
 /**
  * Learn & Grow — the New App's guides block (shellContent LEARN): two real articles from AKT's own
  * blog, each a 16:9 featured image + a badge (GUIDE / BUYING GUIDE), the title, and a red "Read →".
- * The content is website-specific (SEO), and links out to the existing akinfotools.com blog.
+ * The content is website-specific (SEO), and links to the repair guide.
  */
 const LEARN = {
   title: 'Learn & Grow',
-  allHref: 'https://akinfotools.com/blog',
+  allHref: '/blog',
   cards: [
     {
       title: '7 best mobile repair tools you need in 2026',
       badge: 'Guide',
-      href: 'https://akinfotools.com/blog/7-best-mobile-repair-tools-you-need-in-2026',
+      href: '/blog/7-best-mobile-repair-tools-you-need-in-2026',
       image: 'https://akinfotools.com/assets/blog/blog_20260913_149d838a78de7227.png',
     },
     {
       title: 'Microscopes for mobile repairing: trinocular & stereo',
       badge: 'Buying guide',
-      href: 'https://akinfotools.com/blog/microscopes-for-mobile-repairing-trinocular-stereo-microscopes-2026',
+      href: '/blog/microscopes-for-mobile-repairing-trinocular-stereo-microscopes-2026',
       image: 'https://akinfotools.com/assets/blog/blog_20260915_298820842d4c44d7.png',
     },
   ],
@@ -33,11 +34,9 @@ export function LearnGrow() {
           copy right) so the row stays short instead of two tall, bulky blocks. */}
       <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-5">
         {LEARN.cards.map((c) => (
-          <a
+          <Link
             key={c.href}
             href={c.href}
-            target="_blank"
-            rel="noopener noreferrer"
             className="group flex flex-col overflow-hidden rounded-card border border-surface-border bg-surface transition hover:border-brand/40 sm:flex-row"
           >
             <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-surface-alt sm:aspect-auto sm:w-[42%] sm:self-stretch">
@@ -51,7 +50,7 @@ export function LearnGrow() {
                 <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>
               </span>
             </div>
-          </a>
+          </Link>
         ))}
       </div>
     </section>
