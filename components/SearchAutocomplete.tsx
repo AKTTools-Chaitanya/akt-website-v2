@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback, type FormEvent, type KeyboardEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useRef, useEffect, useCallback, type FormEvent, type KeyboardEvent } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { track } from '@/lib/gtm';
 import { getRecentSearches, pushRecentSearch, removeRecentSearch, clearRecentSearches } from '@/lib/recent-searches';
 import { MovingSearchText, SEARCH_HINT } from './MovingSearchText';
@@ -11,6 +11,16 @@ interface Suggestion {
   label: string;
   image?: string;
   href: string;
+}
+
+/** Tells the box which words the results page is showing. Alone in a Suspense, so saved pages stay saved. */
+function SearchedWords({ onWords }: { onWords: (words: string) => void }) {
+  const onResults = usePathname() === '/search';
+  const words = useSearchParams().get('q') ?? '';
+  useEffect(() => {
+    if (onResults) onWords(words);
+  }, [onResults, words, onWords]);
+  return null;
 }
 
 /**
@@ -47,14 +57,43 @@ export function SearchAutocomplete({
   // The empty, untouched box shows the moving text instead of the placeholder (false until we can see the box).
   const [idle, setIdle] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const el = inputRef.current;
-    setIdle(!!el && document.activeElement !== el && !el.value);
-  }, []);
   const moving = idle && !q;
   const boxRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Only typing asks for suggestions: words put back after a search must not open the list over the results.
+  const typed = useRef(false);
+  const type = (words: string) => { typed.current = true; setQ(words); };
+  const stopSuggest = useCallback(() => {
+    typed.current = false;
+    clearTimeout(timerRef.current);
+    abortRef.current?.abort();
+  }, []);
+  // The search this box has just asked for, until its results open.
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    const el = inputRef.current;
+    setIdle(!!el && document.activeElement !== el && !el.value);
+    if (el?.value) { // typed before the page was ready
+      type(el.value);
+      asked.current = new URLSearchParams(window.location.search).get('q');
+    }
+    const onBackOrForward = () => { asked.current = null; };
+    window.addEventListener('popstate', onBackOrForward);
+    return () => window.removeEventListener('popstate', onBackOrForward);
+  }, []);
+  const showWords = useCallback((words: string) => {
+    stopSuggest();
+    setQ(words);
+    setItems([]);
+    setOpen(false);
+  }, [stopSuggest]);
+  // Results have opened. Words typed while they were loading stay; Back, Forward and links show that search's words.
+  const onResults = useCallback((words: string) => {
+    const keep = typed.current && asked.current === words;
+    asked.current = null;
+    if (!keep) showWords(words);
+  }, [showWords]);
 
   useEffect(() => {
     const term = q.trim();
@@ -63,6 +102,7 @@ export function SearchAutocomplete({
       setOpen(false);
       return;
     }
+    if (!typed.current) return;
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       abortRef.current?.abort();
@@ -91,21 +131,23 @@ export function SearchAutocomplete({
   }, []);
 
   const go = useCallback(
-    (href: string) => {
-      setOpen(false);
+    (href: string, words: string) => {
+      showWords(words);
+      asked.current = words;
       router.push(href);
+      onClose?.(); // also when the results page was already open behind the sheet
     },
-    [router],
+    [router, showWords, onClose],
   );
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (active >= 0 && items[active]) return go(items[active].href);
+    if (active >= 0 && items[active]) return go(items[active].href, items[active].label);
     const term = q.trim();
     if (term) {
       track.search(term); // GA4 search — once per real submission (term only, no PII)
       pushRecentSearch(term); // remember the typed query for the "Recent" chips (local only)
-      go(`/search?q=${encodeURIComponent(term)}`);
+      go(`/search?q=${encodeURIComponent(term)}`, term);
     }
   };
 
@@ -127,7 +169,7 @@ export function SearchAutocomplete({
     if (!t) return;
     track.search(t);
     pushRecentSearch(t); // chip tap / "Search for X" also promotes the term in history
-    go(`/search?q=${encodeURIComponent(t)}`);
+    go(`/search?q=${encodeURIComponent(t)}`, t);
   };
 
   const onRemoveRecent = (term: string) => setRecents(removeRecentSearch(term));
@@ -160,7 +202,7 @@ export function SearchAutocomplete({
                 autoComplete="off"
                 autoFocus={autoFocus}
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
+                onChange={(e) => type(e.target.value)}
                 onKeyDown={onKeyDown}
                 onFocus={() => { refreshRecents(); if (items.length > 0) setOpen(true); }}
                 placeholder={SEARCH_HINT}
@@ -233,7 +275,7 @@ export function SearchAutocomplete({
                   <button
                     type="button"
                     onMouseEnter={() => setActive(i)}
-                    onClick={() => go(s.href)}
+                    onClick={() => go(s.href, s.label)}
                     className={'flex w-full items-center gap-3 border-b border-surface-border px-4 py-3 text-left text-sm transition ' + (i === active ? 'bg-surface-alt' : 'active:bg-surface-alt')}
                   >
                     {s.image ? (
@@ -268,6 +310,7 @@ export function SearchAutocomplete({
 
   return (
     <div ref={boxRef} className="relative">
+      <Suspense fallback={null}><SearchedWords onWords={onResults} /></Suspense>
       <form action="/search" onSubmit={onSubmit} role="search">
         <div className="flex items-center gap-2.5 rounded-2xl bg-surface-alt px-4 py-3">
           <svg className="pointer-events-none h-5 w-5 shrink-0 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -282,7 +325,7 @@ export function SearchAutocomplete({
               autoComplete="off"
               autoFocus={autoFocus}
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => type(e.target.value)}
               onKeyDown={onKeyDown}
               onFocus={() => { setIdle(false); if (items.length > 0) setOpen(true); }}
               onBlur={() => setIdle(true)}
@@ -292,16 +335,15 @@ export function SearchAutocomplete({
               aria-expanded={open}
               aria-autocomplete="list"
               aria-controls="search-suggestions"
-              className={`block w-full bg-transparent text-[15px] text-ink outline-none ${moving ? 'placeholder:text-transparent' : 'placeholder:text-ink-soft'}`}
+              className={`block w-full bg-transparent text-[15px] text-ink outline-none ${moving ? 'placeholder:text-transparent' : 'placeholder:text-ink-soft'} [&::-webkit-search-cancel-button]:appearance-none`}
             />
             {moving && <span className="pointer-events-none absolute inset-0 flex items-center text-[15px] text-ink-soft"><MovingSearchText /></span>}
           </div>
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-ink-soft" aria-hidden>
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-          </span>
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-ink-soft" aria-hidden>
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L8 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-4l-1.5-2Z" /><circle cx="12" cy="13" r="3.5" /></svg>
-          </span>
+          {q.length > 0 && (
+            <button type="button" onClick={() => { showWords(''); inputRef.current?.focus(); }} aria-label="Clear search" className="-my-2 -mr-3 grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-soft transition hover:text-ink">
+              <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+          )}
         </div>
       </form>
 
@@ -312,7 +354,7 @@ export function SearchAutocomplete({
               <button
                 type="button"
                 onMouseEnter={() => setActive(i)}
-                onClick={() => go(s.href)}
+                onClick={() => go(s.href, s.label)}
                 className={'flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition ' + (i === active ? 'bg-surface-alt' : 'hover:bg-surface-alt')}
               >
                 {/* Ephemeral 28px dropdown thumbs: a plain tag avoids a /_next/image round-trip per keystroke. */}

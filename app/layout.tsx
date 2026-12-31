@@ -22,6 +22,7 @@ import '@/styles/snow.css';
 import { uiCards, uiSnow } from '@/lib/theme';
 import { NewYearStrip } from '@/components/NewYearStrip';
 import { NEW_YEAR_END, PAGE_MARKS } from '@/lib/new-year';
+import { LINE_MARK } from '@/lib/whatsapp';
 import { SnowFall } from '@/components/SnowFall';
 
 // Clean, quiet, premium — the UI stays neutral so the red logo is the brand.
@@ -70,7 +71,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={sans.variable} data-ui={uiCards ? 'cards' : undefined} data-snow={uiSnow ? 'on' : undefined} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: PAGE_MARKS }} />
+        <script dangerouslySetInnerHTML={{ __html: PAGE_MARKS + ';' + LINE_MARK }} />
         <Analytics />
         <JsonLd data={[organizationSchema(), websiteSchema(), localBusinessSchema()]} />
       </head>

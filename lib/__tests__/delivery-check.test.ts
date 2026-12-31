@@ -89,6 +89,7 @@ describe('splitFaq', () => {
 });
 
 describe('Delhi NCR: a time only with Borzo', () => {
+  beforeEach(() => vi.resetModules()); // the request limit must not remember today's clock from the tests above
   const ist = (t: string) => Date.parse(`${t}+05:30`);
   it.each([
     ['Tuesday 11:59', '2026-12-29T11:59:59', 'today'],

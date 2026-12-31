@@ -89,6 +89,16 @@ export const track = {
   whatsappClick() {
     ga4Event('contact', { method: 'whatsapp' });
   },
+  // The WhatsApp Channel (news, not support). `placement` only: no customer data.
+  channelView(placement: string) {
+    ga4Event('whatsapp_channel_promo_view', { placement });
+  },
+  channelTap(placement: string) {
+    ga4Event('whatsapp_channel_join_click', { placement });
+  },
+  channelClose(placement: string) {
+    ga4Event('whatsapp_channel_promo_dismiss', { placement });
+  },
   signUp(method = 'otp') {
     ga4Event('sign_up', { method });
   },

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { CatalogView } from '@/components/CatalogView';
 import { CatalogError } from '@/components/CatalogError';
+import { NoResults } from '@/components/NoResults';
 import { appSearch, SearchUnavailableError } from '@/lib/app-search';
 import { parseCatalogParams, isEmptyBrowse } from '@/lib/query';
 import type { SearchResult } from '@/lib/search';
@@ -39,6 +40,10 @@ export default async function SearchPage({ searchParams }: { searchParams: SP })
     if (err instanceof SearchUnavailableError) return <CatalogError heading={heading} />;
     throw err;
   }
+
+  // Nothing matched the words themselves (with a filter on, CatalogView offers to remove it).
+  const filtered = params.brands.length > 0 || params.categories.length > 0 || params.instock;
+  if (params.q && result.total === 0 && !filtered) return <NoResults q={params.q} />;
 
   return (
     <CatalogView
