@@ -34,6 +34,30 @@ describe('the brand in the hidden page data', () => {
     expect(schemaBrand('Combo Offer', 'Relife blade + Mechanic wire')).toBeUndefined();
     expect(schemaBrand('Combo Offer', 'Jitongxue JTX blade')).toBe('JTX');
   });
+  it('sends MAX GOLD, but never MAX for a chip', () => {
+    expect(schemaBrand('', 'MAX GOLD 550 SOLDERING IRON BIT')).toBe('MAX GOLD');
+    expect(schemaBrand('', 'MAX 77849EWB SMALL POWER IC')).toBeUndefined();
+    expect(schemaBrand('', 'MAX 77932B IC')).toBeUndefined();
+  });
+  it('needs both words of a two-word maker', () => {
+    expect(schemaBrand('Other', 'Borneo Schematics 1 year')).toBe('Borneo Schematics');
+    expect(schemaBrand('Other', 'Borneo 2 user 3 month')).toBeUndefined();
+    expect(schemaBrand('Other', 'Cheetah print cover')).toBeUndefined();
+  });
+  it.each(['Mechanic Stencil', 'Mechanic', '', 'Other'])('sends Amaoe for a Mechanic/Amaoe stencil listed as %j', (listed) => {
+    for (const name of ['MECHANIC /AMAOE EU-1 STENCIL', 'Mechanic-Amaoe Sam 7 Stencil', 'Mechanic Amaoe X/8P/8 Stencil', 'Mechanic/ Amaoe IP11pro/Max 12mm Middle Stencil']) {
+      expect(schemaBrand(listed, name)).toBe('Amaoe');
+    }
+  });
+  it.each(['Mechanic Stencil', ''])('sends none for the AD series and the 11/PRO/MAX, listed as %j', (listed) => {
+    for (const name of ['Mechanic /Amaoe AD02 Stencil', 'MECHANIC /AMAOE AD03 STENCIL', 'Mechanic /Amaoe AD04 Stencil', 'Mechanic /Amaoe Ad05 Stencil', 'Mechanic Amaoe 11/PRO/MAX Stencil']) {
+      expect(schemaBrand(listed, name)).toBeUndefined();
+    }
+  });
+  it('leaves other Mechanic stencils and other brands alone', () => {
+    expect(schemaBrand('Mechanic Stencil', 'MECHANIC S24-22 STENCIL')).toBe('Mechanic');
+    expect(schemaBrand('Relife', 'Mechanic /Amaoe EU-1 Stencil')).toBe('Relife');
+  });
   it('can find every maker in the list', () => {
     for (const [word, sent] of Object.entries(MAKERS)) expect(schemaBrand('', `${word.toUpperCase()} item`)).toBe(sent);
   });
