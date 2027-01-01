@@ -12,6 +12,7 @@ const END = /[\s/]*>/y;
 /**
  * An article's HTML written again from what a browser would read in it, without scripts and without links that are
  * not links. The shop already cleans it; this is the second lock, for what slips through there.
+ * In the result every "<" begins a tag, also inside a value, so parseArticle may look for tags with text patterns.
  */
 export function safeHtml(html: string): string {
   const source = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|iframe|object|embed|form|noscript)\b[\s\S]*?<\/\1\s*>/gi, '');
@@ -35,7 +36,7 @@ export function safeHtml(html: string): string {
       const name = m[1].toLowerCase();
       const value = (m[2] ?? '').replace(/^(["'])([\s\S]*)\1$/, '$2');
       if (!/^[a-z][a-z0-9-]*$/.test(name) || name.startsWith('on') || (name === 'href' && !LINK.test(value.trim()))) continue;
-      attributes.push(` ${name}="${value.replace(/"/g, '&quot;')}"`);
+      attributes.push(` ${name}="${value.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"`);
     }
     if (!read(END)) return out; // a tag that never ends: a browser shows nothing of it either
     const tag = start[2].toLowerCase();

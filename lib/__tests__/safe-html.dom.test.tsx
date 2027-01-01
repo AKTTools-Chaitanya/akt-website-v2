@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { parseArticle } from '../guide';
 import { safeHtml } from '../safe-html';
+
+/** The article as the page shows it: cleaned, and then changed by parseArticle. */
+const article = (content: string) => parseArticle(`<h1>T</h1><div class="content">${content}</div>`, 's')!.body;
 
 /** What a browser really builds from the cleaned text. */
 describe('safeHtml', () => {
@@ -25,6 +29,17 @@ describe('safeHtml', () => {
   it('a plain "<" is text, and a tag without an end is nothing', () => {
     expect(safeHtml('<p>1 < 2 <3</p>')).toBe('<p>1 &lt; 2 &lt;3</p>');
     expect(safeHtml('<p>a</p><img src="/a.png" onerror="x()')).toBe('<p>a</p>');
+  });
+  it('a tag written inside a value stays text, also after the article page has changed the HTML', () => {
+    expect(safeHtml('<img src="/a.png" alt="1 < 2 > 0">')).toBe('<img src="/a.png" alt="1 &lt; 2 &gt; 0">');
+    for (const inner of ['<img onerror=x() ', '<table onclick=x() ', '<a href=x onclick=x() ', '</table><img onerror=x() ']) {
+      for (const html of [`<img src="/a.png" alt="${inner}">`, `<p title='${inner}'>t</p>`, `<table title="${inner}"><tr><td>1</td></tr></table>`]) {
+        const doc = new DOMParser().parseFromString(article(html), 'text/html');
+        const all = [...doc.querySelectorAll('*')];
+        expect(all.flatMap((e) => e.getAttributeNames()).filter((n) => n.startsWith('on')), html).toEqual([]);
+        expect(all.some((e) => [e.getAttribute('alt'), e.getAttribute('title')].includes(inner)), html).toBe(true);
+      }
+    }
   });
   it('odd quotes cannot hide a tag: no program in what the browser builds', () => {
     const bad = ['<p a=b"c="><img src=x onerror=x()>">', `<p a'><img src=x onerror=x()>'>`, `<p a=b" c=' "><img src=x onerror=x()>' >`, '<a title=x" onclick=x() y=">z</a>', '<p title="<img src=x onerror=x()>">t</p>', '<<img src=x onerror=x()>', '</p onclick=x()>'];
