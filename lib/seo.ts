@@ -1,3 +1,4 @@
+import { schemaBrand } from './schema-brand';
 import type { Metadata } from 'next';
 import { config, org, productUrl } from './config';
 import type { Product } from './types';
@@ -197,7 +198,9 @@ export function productSchema(
 ) {
   const pv = priceView(p);
   const images = opts.images?.length ? opts.images : allImages(p.pro_image);
-  const brand = opts.brandName || ((p as any).brand_name as string | undefined);
+  const listed = opts.brandName || ((p as any).brand_name as string | undefined);
+  // A brand id whose name could not be looked up is unknown, not blank: then send none.
+  const brand = !listed && Number(p.brand_id) > 0 ? undefined : schemaBrand(listed, p.pro_name);
   const rating = Number((p as any).rating) || 0;
   const reviews = Number((p as any).total_review) || 0;
   const desc = (opts.description || String(p.pro_short_description || '') || p.pro_name).slice(0, 500);
