@@ -106,6 +106,10 @@ html[data-ios] .app-card { display: none; }
 html:not([data-wa-line]) .wa-line,
 html[data-wa-preview] .new-year-strip { display: none; }
 
+/* After a tap on Follow, in any place (lib/whatsapp) */
+html[data-wa-followed] .wa-account { display: none; }
+html[data-wa-followed] .wa-paid-row { visibility: hidden; }
+
 /* The next product name in the empty search box (MovingSearchText) */
 @keyframes search-name-in { from { opacity: 0; } }
 .search-name-in { animation: search-name-in 220ms ease-out; }
