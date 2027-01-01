@@ -6,6 +6,7 @@ import { findProduct } from '@/lib/product-lookup';
 import { getBrands, getCategoriesMeta } from '@/lib/catalog';
 import { toProductDetailView, toPlainText, type PdpSpec } from '@/lib/product-detail';
 import { withDealPrices } from '@/lib/deal-prices';
+import { relatedProducts } from '@/lib/related';
 import { priceView, formatINR, firstImage, inStock } from '@/lib/price';
 import { productUrl, bench, importer } from '@/lib/config';
 import { importerText } from '@/lib/origin';
@@ -75,7 +76,7 @@ export default async function ProductPage({ params }: Params) {
   const [brand, category, related] = await Promise.all([
     resolveBrand(view.brandId),
     resolveCategory((p as { cat_id?: unknown }).cat_id),
-    withDealPrices((data.related_products ?? []).slice(0, 5)),
+    withDealPrices(relatedProducts(data.related_products, p.pro_id)),
   ]);
 
   const visibleBrand = brand && showBrand(brand.name) ? brand : null; // display only; analytics + schema keep `brand`
