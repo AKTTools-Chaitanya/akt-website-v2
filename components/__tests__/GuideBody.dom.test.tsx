@@ -34,6 +34,14 @@ it('leaves other pages, other sites and new tabs to the browser', () => {
   expect(push).not.toHaveBeenCalled();
 });
 
+it('an e-mail, a phone number, a place on this page and a link taken away do nothing else', () => {
+  history.scrollRestoration = 'manual';
+  show('<a href="mailto:a@b.test">mail</a><a href="tel:+91123">call</a><a href="#part">part</a><a>gone</a>');
+  for (const name of ['mail', 'call', 'part', 'gone']) expect(clickOpens(name)).toBe(true);
+  expect(push).not.toHaveBeenCalled();
+  expect(history.scrollRestoration).toBe('manual');
+});
+
 it('takes a picture away that cannot be loaded', () => {
   show('<img src="/a.png" alt="A">');
   fireEvent.error(screen.getByAltText('A'));

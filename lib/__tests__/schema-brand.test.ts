@@ -39,6 +39,11 @@ describe('the brand in the hidden page data', () => {
     expect(schemaBrand('', 'MAX 77849EWB SMALL POWER IC')).toBeUndefined();
     expect(schemaBrand('', 'MAX 77932B IC')).toBeUndefined();
   });
+  it('sends UMT for its dongle and codes, but not for a chip', () => {
+    expect(schemaBrand('', 'UMT BLANK DONGLE')).toBe('UMT');
+    expect(schemaBrand('', 'UMT 1 Year Activation')).toBe('UMT');
+    for (const name of ['UMT 9620 IC', 'UMT-9620 IC', 'UMT9620 IC']) expect(schemaBrand('', name)).toBeUndefined();
+  });
   it('needs both words of a two-word maker', () => {
     expect(schemaBrand('Other', 'Borneo Schematics 1 year')).toBe('Borneo Schematics');
     expect(schemaBrand('Other', 'Borneo 2 user 3 month')).toBeUndefined();

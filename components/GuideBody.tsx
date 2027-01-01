@@ -29,9 +29,11 @@ export function GuideBody({ className, children }: { className?: string; childre
   }, []);
 
   const onClick = (e: MouseEvent) => {
-    const a = (e.target as Element).closest('a');
+    const a = (e.target as Element).closest<HTMLAnchorElement>('a[href]');
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target) return;
     const url = new URL(a.href, location.href);
+    // An e-mail, a phone number or a place on this page: the customer stays here.
+    if (!/^https?:$/.test(url.protocol) || (url.hash && url.href.split('#')[0] === location.href.split('#')[0])) return;
     if (url.origin === location.origin && OURS.test(url.pathname)) {
       e.preventDefault();
       router.push(url.pathname + url.search);

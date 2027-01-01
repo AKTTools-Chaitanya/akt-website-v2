@@ -29,6 +29,9 @@ const PLACEHOLDERS = new Set(['', 'other', 'combo offer', 'refurbished', 'black 
 const TWO_NAME_STENCIL = /^mechanic amaoe /;
 const NO_BRAND_STENCIL = /^mechanic amaoe (ad\d|11 pro max )/;
 
+/** A chip, not the maker UMT: "UMT 9620 IC". */
+const CHIP = /^umt \d{3}/;
+
 const COPY = /\b(copy|duplicate|replica)\b/i;
 const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
 /** Small letters and single spaces only, so that whole words can be compared. */
@@ -38,6 +41,7 @@ const words = (s: string) => `${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
 function makerInName(productName: string): string | undefined {
   if (COPY.test(productName)) return undefined;
   const name = words(productName);
+  if (CHIP.test(name)) return undefined;
   if (TWO_NAME_STENCIL.test(name)) return NO_BRAND_STENCIL.test(name) ? undefined : 'Amaoe';
   const found = Object.keys(MAKERS).filter((word) => ` ${name}`.includes(` ${word} `));
   const first = found.find((word) => name.startsWith(`${word} `));
