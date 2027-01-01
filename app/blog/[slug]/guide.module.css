@@ -7,7 +7,7 @@
 .guide ul { list-style: disc; }
 .guide ol { list-style: decimal; }
 .guide li { margin: 6px 0; }
-.guide a { color: #c81018; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.guide a[href] { color: #c81018; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .guide hr { display: none; }
 .guide blockquote { margin: 0 0 16px; border-left: 4px solid #e3e8ee; padding: 4px 0 4px 14px; }
 .guide pre { margin: 0 0 16px; overflow-x: auto; border-radius: 12px; background: #f3f7fb; padding: 12px 14px; font-size: 14px; }

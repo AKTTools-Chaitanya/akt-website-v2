@@ -36,7 +36,7 @@ const LIVE_LINKS = [
   { href: '/account/support', label: 'Help & Support', sub: 'Order status, tracking and support requests', d: HUB_D.help },
 ];
 
-/** The WhatsApp Channel row: the same look as the rows above it, but it opens WhatsApp. */
+/** The WhatsApp Channel row: the same look as the rows above it, but it opens WhatsApp. globals.css hides it after Follow. */
 const channelWords = (
   <>
     <span className="min-w-0 flex-1">
@@ -166,7 +166,7 @@ export default function AccountPage() {
                 <span aria-hidden className="text-ink-muted transition group-hover:translate-x-0.5">›</span>
               </Link>
             ))}
-            <ChannelLink place="account" className="group flex items-center gap-3.5 rounded-2xl border border-surface-border bg-surface p-5 transition hover:border-ink/20 hover:shadow-card">
+            <ChannelLink place="account" className="wa-account group flex items-center gap-3.5 rounded-2xl border border-surface-border bg-surface p-5 transition hover:border-ink/20 hover:shadow-card">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-alt"><WhatsAppIcon className="h-[21px] w-[21px]" /></span>
               {channelWords}
             </ChannelLink>
@@ -187,7 +187,7 @@ export default function AccountPage() {
                   <span aria-hidden className="text-ink-muted">›</span>
                 </Link>
               ))}
-              <ChannelLink place="account" className="flex items-center gap-3 rounded-xl border border-surface-border bg-surface px-4 py-3.5 active:bg-surface-strong/40">
+              <ChannelLink place="account" className="wa-account flex items-center gap-3 rounded-xl border border-surface-border bg-surface px-4 py-3.5 active:bg-surface-strong/40">
                 <WhatsAppIcon className="h-[21px] w-[21px]" />
                 {channelWords}
               </ChannelLink>

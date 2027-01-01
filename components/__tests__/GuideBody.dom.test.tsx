@@ -34,6 +34,22 @@ it('leaves other pages, other sites and new tabs to the browser', () => {
   expect(push).not.toHaveBeenCalled();
 });
 
+it('an e-mail, a phone number and a link taken away do nothing else', () => {
+  history.scrollRestoration = 'manual';
+  show('<a href="mailto:a@b.test">mail</a><a href="tel:+91123">call</a><a>gone</a>');
+  for (const name of ['mail', 'call', 'gone']) expect(clickOpens(name)).toBe(true);
+  expect(push).not.toHaveBeenCalled();
+  expect(history.scrollRestoration).toBe('manual');
+});
+
+it('a place on this page opens through the router, so Back works; a missing place does nothing', () => {
+  history.scrollRestoration = 'manual';
+  show('<a href="#part">id</a><a href="#old">name</a><a href="#top">up</a><a href="#none">none</a><a href="#%E0">odd</a><h2 id="part">P</h2><a name="old"></a><a href="/blog/x#part">other</a>');
+  for (const name of ['id', 'name', 'up', 'none', 'odd', 'other']) expect(clickOpens(name), name).toBe(false);
+  expect(push.mock.calls.map(([to]) => to)).toEqual(['/#part', '/#old', '/#top', '/blog/x#part']);
+  expect(history.scrollRestoration).toBe('manual');
+});
+
 it('takes a picture away that cannot be loaded', () => {
   show('<img src="/a.png" alt="A">');
   fireEvent.error(screen.getByAltText('A'));

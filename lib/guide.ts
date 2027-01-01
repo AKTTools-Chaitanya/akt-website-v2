@@ -1,4 +1,5 @@
 import { config } from './config';
+import { safeHtml } from './safe-html';
 
 /** The repair guide's heading and first line, exactly as the shop's own guide page has them. */
 export const GUIDE = {
@@ -92,7 +93,7 @@ export interface Article {
   shareImage?: string;
   /** The shop's own Article data; the page adds its address. */
   schema: Record<string, unknown>;
-  /** The shop's HTML: its controller lets only text tags, tables, links and pictures through. */
+  /** The shop's HTML: text tags, tables, links and pictures only (safeHtml). */
   body: string;
   /** Photos written into the text itself (one article has 1.4 MB of them); the page loads them on their own. */
   photos: { type: string; base64: string }[];
@@ -109,8 +110,7 @@ export function parseArticle(html: string, slug: string): Article | null {
   if (!title || !raw?.trim()) return null;
 
   const photos: Article['photos'] = [];
-  const body = raw
-    .replace(/<(script|style|iframe|object|embed|form)\b[\s\S]*?<\/\1\s*>/gi, '')
+  const body = safeHtml(raw)
     .replace(/(<img\b[^>]*?\ssrc=")data:(image\/(?:jpeg|png|webp|gif));base64,([^"]*)"/gi, (_, tag, type, base64) => {
       photos.push({ type: type.toLowerCase(), base64 });
       return `${tag}${guidePhotoUrl(slug, photos.length - 1)}"`;

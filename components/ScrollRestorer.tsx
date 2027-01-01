@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { usePathname } from 'next/navigation';
 
 /**
  * Scroll restoration for the App Router — restores the listing scroll position on Back/Forward with no
@@ -22,8 +23,15 @@ import { useEffect } from 'react';
  * (ResizeObserver/MutationObserver — layout events, not a timer loop), while forcing the router's
  * container `focus()` to `preventScroll` during the short restore window so the reset is removed and
  * the position lands in ONE step with no 0 -> target flash. Any real user gesture aborts immediately.
+ *
+ * A page that was never scrolled has no saved position. Arriving there from ANOTHER page (Forward to a
+ * product) means its top; without that it opened at the place where the list had been.
  */
 export function ScrollRestorer() {
+  const pathname = usePathname();
+  const shown = useRef(pathname); // the page on screen; on Back/Forward the address changes before it does
+  useEffect(() => { shown.current = pathname; }, [pathname]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
@@ -77,8 +85,8 @@ export function ScrollRestorer() {
     const gestureEvents: (keyof WindowEventMap)[] = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 
     const onPop = () => {
-      const target = pos.get(keyOf());
-      if (typeof target !== 'number' || target <= 0) {
+      const target = pos.get(keyOf()) ?? 0;
+      if (target <= 0 && window.location.pathname === shown.current) {
         blocked = false; // new entry, nothing to restore — allow saving again
         return;
       }

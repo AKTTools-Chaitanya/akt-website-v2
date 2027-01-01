@@ -1,8 +1,8 @@
 'use client';
 
 import Image from 'next/image';
-import { useEffect, useRef, type ReactNode } from 'react';
-import { HIDE_AFTER_CLOSE, HIDE_AFTER_FOLLOW, channel, hideLine, markLine, type ChannelPlace } from '@/lib/whatsapp';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { channel, hasFollowed, markChannel, rememberClose, rememberFollow, type ChannelPlace } from '@/lib/whatsapp';
 import { track } from '@/lib/gtm';
 
 /** Every WhatsApp Channel invitation and link. The address and the words are in lib/whatsapp. */
@@ -15,10 +15,26 @@ export function WhatsAppIcon({ className }: { className: string }) {
   );
 }
 
-/** The only link to the channel. A tap is counted once; it is not a follow, which only WhatsApp can see. */
-export function ChannelLink({ place, className, onFollow, children }: { place: ChannelPlace; className?: string; onFollow?: () => void; children: ReactNode }) {
+/** Before the browser paints; on the server there is nothing to paint. */
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+/**
+ * The only link to the channel. A tap is counted once; it is not a follow, which only WhatsApp can see.
+ * The tap is remembered at once, but places hide only when the customer leaves or comes back,
+ * so nothing vanishes under the finger or moves while they read.
+ */
+export function ChannelLink({ place, className, children }: { place: ChannelPlace; className?: string; children: ReactNode }) {
+  useBeforePaint(() => {
+    markChannel();
+    document.addEventListener('visibilitychange', markChannel);
+    window.addEventListener('pageshow', markChannel);
+    return () => {
+      document.removeEventListener('visibilitychange', markChannel);
+      window.removeEventListener('pageshow', markChannel);
+    };
+  }, []);
   if (!channel.url) return null;
-  const tapped = () => { track.channelTap(place); onFollow?.(); };
+  const tapped = () => { track.channelTap(place); rememberFollow(); };
   return (
     <a href={channel.url} target="_blank" rel="noopener noreferrer" className={className} onClick={tapped} onAuxClick={(e) => { if (e.button === 1) tapped(); }}>
       {children}
@@ -64,22 +80,12 @@ function Scanner({ className = '' }: { className?: string }) {
 /** One slim line on the homepage, in the New Year strip's place. globals.css shows it only with LINE_MARK's mark. */
 export function WhatsAppLine() {
   const ref = useSeen<HTMLElement>('home_top');
-  // A page left open: the line changes when the customer leaves or comes back, so nothing moves while they read.
-  useEffect(() => {
-    markLine();
-    document.addEventListener('visibilitychange', markLine);
-    window.addEventListener('pageshow', markLine);
-    return () => {
-      document.removeEventListener('visibilitychange', markLine);
-      window.removeEventListener('pageshow', markLine);
-    };
-  }, []);
   if (!channel.url) return null;
-  const close = () => { track.channelClose('home_top'); hideLine(HIDE_AFTER_CLOSE); markLine(); };
+  const close = () => { track.channelClose('home_top'); rememberClose(); markChannel(); };
   return (
     <section ref={ref} aria-label={channel.name} data-nosnippet="" className="wa-line container-x pt-2 sm:pt-3.5 print:hidden">
       <div className="flex h-11 items-center justify-between rounded-[14px] border border-frost-border bg-frost">
-        <ChannelLink place="home_top" onFollow={() => hideLine(HIDE_AFTER_FOLLOW)} className="flex h-full min-w-0 flex-1 items-center gap-2 pl-[11px] max-[374px]:gap-[7px] max-[374px]:pl-[9px] sm:flex-none sm:gap-3 sm:pl-[18px]">
+        <ChannelLink place="home_top" className="flex h-full min-w-0 flex-1 items-center gap-2 pl-[11px] max-[374px]:gap-[7px] max-[374px]:pl-[9px] sm:flex-none sm:gap-3 sm:pl-[18px]">
           <WhatsAppIcon className="h-5 w-5" />
           <span className="min-w-0 truncate text-sm font-bold text-ink max-[374px]:text-[13px] max-[339px]:text-[12.5px] sm:text-[15px]">
             <span className="sm:hidden">{channel.line.phone}</span>
@@ -128,12 +134,17 @@ function RowWords({ title, text }: { title: string; text: readonly string[] }) {
   );
 }
 
-/** One quiet row under the buttons of a paid order. Display only. */
+/**
+ * One quiet row under the buttons of a paid order. Display only. After Follow it is not there on the next paid
+ * order; on the page that is open it only turns invisible (globals.css) and keeps its space, so nothing moves.
+ */
 export function WhatsAppPaidRow() {
   const ref = useSeen<HTMLDivElement>('order_success');
-  if (!channel.url) return null;
+  const [followed, setFollowed] = useState(false);
+  useBeforePaint(() => setFollowed(hasFollowed()), []);
+  if (!channel.url || followed) return null;
   return (
-    <div ref={ref} className="mt-7 w-full">
+    <div ref={ref} className="wa-paid-row mt-7 w-full">
       <ChannelLink place="order_success" className={ROW}>
         <WhatsAppIcon className="h-7 w-7" />
         <RowWords {...channel.paid} />{' '}

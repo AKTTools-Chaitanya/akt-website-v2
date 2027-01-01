@@ -63,7 +63,7 @@ it('keeps link addresses, only without the shop name in front', () => {
 it('gives a photo inside the text its own address, and a wide table its own box', () => {
   const a = parseArticle(article('<img alt="" src="data:image/png;base64,QUJD" /><table><tr><th>1</th><th>2</th><th>3</th><th>4</th></tr></table><table><tr><td>1</td><td>2</td></tr></table><script>alert(1)</script>'), 's')!;
   expect(a.photos).toEqual([{ type: 'image/png', base64: 'QUJD' }]);
-  expect(a.body).toContain('<img loading="lazy" alt="" src="/api/guide-photo/s/0" />');
+  expect(a.body).toContain('<img loading="lazy" alt="" src="/api/guide-photo/s/0">');
   expect(a.body).toContain('<div class="guide-table guide-wide" tabindex="0" role="region" aria-label="Table"><table>');
   expect(a.body).toContain('<div class="guide-table"><table>');
   expect(a.body).not.toContain('alert');
